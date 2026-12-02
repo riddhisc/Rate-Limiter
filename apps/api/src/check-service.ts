@@ -1,0 +1,186 @@
+import { randomUUID } from "node:crypto";
+import type { CheckResult, Limiter, LimitSpec, QuotaSpec } from "@gatekeeper/core";
+import { buildKeys, monthlyPeriod, subjectTag, verifyChallengeToken } from "@gatekeeper/core";
+import type { EventPublisher } from "./events.js";
+import { NOOP_EVENTS } from "./events.js";
+import { ListMatcher } from "./lists.js";
+import type { Metrics } from "./metrics.js";
+import { selectRule } from "./route-match.js";
+import type { CheckRequest, CheckResponse, ProjectConfig, Rule, Subject } from "./types.js";
+import { HttpError } from "./types.js";
+
+export interface CheckServiceOptions {
+  readonly limiter: Limiter;
+  readonly challengeSecret: string;
+  readonly metrics: Metrics;
+  readonly events?: EventPublisher;
+  readonly clock?: () => number;
+}
+
+interface CompiledLists {
+  readonly allow: ListMatcher;
+  readonly deny: ListMatcher;
+}
+
+const LEASE_SEPARATOR = "~";
+
+export class CheckService {
+  private readonly limiter: Limiter;
+  private readonly clock: () => number;
+  private readonly events: EventPublisher;
+  private readonly compiled = new WeakMap<ProjectConfig, CompiledLists>();
+
+  constructor(private readonly options: CheckServiceOptions) {
+    this.limiter = options.limiter;
+    this.clock = options.clock ?? Date.now;
+    this.events = options.events ?? NOOP_EVENTS;
+  }
+
+  async check(project: ProjectConfig, req: CheckRequest): Promise<CheckResponse> {
+    const started = performance.now();
+    const response = await this.decide(project, req);
+    const elapsedMs = performance.now() - started;
+    this.options.metrics.checks.inc({ decision: response.decision, reason: response.reason });
+    this.options.metrics.checkDuration.observe(elapsedMs / 1000);
+    const subject = resolveSubject(req.subject);
+    this.events.publish({
+      ts: this.clock(),
+      projectId: project.id,
+      ruleId: response.ruleId,
+      route: req.route,
+      method: req.method,
+      subjectType: subject.type,
+      subject: subject.value,
+      decision: response.decision,
+      reason: response.reason,
+      latencyMs: Math.round(elapsedMs * 1000) / 1000,
+      plan: req.plan ?? "",
+    });
+    return response;
+  }
+
+  async release(project: ProjectConfig, lease: string): Promise<void> {
+    const [ruleId, tag, id] = lease.split(LEASE_SEPARATOR);
+    if (ruleId === undefined || tag === undefined || id === undefined) throw new HttpError(400, "invalid_lease", "malformed lease");
+    // A lease is only valid for the project that issued it.
+    if (!tag.startsWith(`${project.id}:`)) throw new HttpError(403, "lease_forbidden", "lease belongs to another project");
+    const keys = buildKeys(tag, ruleId, "0");
+    await this.limiter.release(keys.state, id);
+  }
+
+  private async decide(project: ProjectConfig, req: CheckRequest): Promise<CheckResponse> {
+    const nowMs = this.clock();
+    const subject = resolveSubject(req.subject);
+    const lists = this.listsFor(project);
+
+    if (lists.deny.matches(subject)) return passthrough(project, "deny", "denylisted", "denylist");
+    if (lists.allow.matches(subject)) return passthrough(project, "allow", "allowlisted", "allowlist");
+
+    const rule = selectRule(project.rules, req.route, req.method);
+    if (rule === undefined) return passthrough(project, "allow", "ok", "none");
+
+    const planOverride = req.plan === undefined ? undefined : rule.plans?.[req.plan];
+    let limit = planOverride?.limit ?? rule.limit;
+    const monthlyQuota = planOverride?.monthlyQuota ?? rule.monthlyQuota;
+    const tag = subjectTag(project.id, subject.type, subject.value);
+
+    if (req.challengeToken !== undefined && rule.challenge !== undefined) {
+      const claims = verifyChallengeToken(this.options.challengeSecret, req.challengeToken, {
+        projectId: project.id,
+        subject: tag,
+        nowMs,
+      });
+      if (claims !== null) limit = Math.floor(limit * Math.min(claims.mult, rule.challenge.multiplier));
+    }
+
+    const cost = req.cost ?? 1;
+    const capacity = rule.algorithm === "token_bucket" ? limit + rule.burst : limit;
+    if (rule.algorithm !== "concurrency" && cost > capacity) {
+      throw new HttpError(400, "cost_exceeds_limit", `cost ${String(cost)} exceeds capacity ${String(capacity)}`);
+    }
+
+    const period = monthlyPeriod(nowMs);
+    const keys = buildKeys(tag, rule.id, period.key);
+    const quota: QuotaSpec | undefined =
+      monthlyQuota === undefined ? undefined : { limit: monthlyQuota, resetsAtMs: period.resetsAtMs };
+    const leaseId = rule.algorithm === "concurrency" ? randomUUID() : undefined;
+    const spec = toSpec(rule, limit);
+
+    const result = await this.limiter.check({
+      keys,
+      spec,
+      cost,
+      ...(quota === undefined ? {} : { quota }),
+      ...(leaseId === undefined ? {} : { leaseId }),
+    });
+    return toResponse(project, rule, spec, result, quota, leaseId === undefined ? undefined : `${rule.id}${LEASE_SEPARATOR}${tag}${LEASE_SEPARATOR}${leaseId}`);
+  }
+
+  private listsFor(project: ProjectConfig): CompiledLists {
+    let c = this.compiled.get(project);
+    if (c === undefined) {
+      c = { allow: new ListMatcher(project.allowlist), deny: new ListMatcher(project.denylist) };
+      this.compiled.set(project, c);
+    }
+    return c;
+  }
+}
+
+function resolveSubject(subject: Subject): Subject {
+  if (subject.type !== "composite") return subject;
+  const parts = subject.parts;
+  if (parts === undefined || Object.keys(parts).length === 0) {
+    throw new HttpError(400, "invalid_subject", "composite subject requires parts");
+  }
+  const value = Object.keys(parts)
+    .sort()
+    .map((k) => `${k}=${parts[k] ?? ""}`)
+    .join("|");
+  return { type: "composite", value, parts };
+}
+
+function toSpec(rule: Rule, limit: number): LimitSpec {
+  return {
+    algorithm: rule.algorithm,
+    limit,
+    windowMs: rule.windowMs,
+    burst: rule.burst,
+    leaseTtlMs: rule.leaseTtlMs,
+    penalty: rule.penalty,
+  };
+}
+
+function passthrough(
+  project: ProjectConfig,
+  decision: "allow" | "deny",
+  reason: "denylisted" | "allowlisted" | "ok",
+  ruleId: string,
+): CheckResponse {
+  return { decision, reason, ruleId, ruleVersion: project.version, limit: 0, remaining: 0, resetMs: 0, retryAfterMs: 0 };
+}
+
+function toResponse(
+  project: ProjectConfig,
+  rule: Rule,
+  spec: LimitSpec,
+  r: CheckResult,
+  quota: QuotaSpec | undefined,
+  lease: string | undefined,
+): CheckResponse {
+  return {
+    decision: r.decision,
+    reason: r.reason,
+    ruleId: rule.id,
+    ruleVersion: project.version,
+    limit: r.limit,
+    remaining: r.remaining,
+    resetMs: r.resetMs,
+    retryAfterMs: r.retryAfterMs,
+    policy: `${String(spec.limit)};w=${String(Math.max(1, Math.round(spec.windowMs / 1000)))}`,
+    ...(r.banUntilMs > 0 ? { banUntil: new Date(r.banUntilMs).toISOString() } : {}),
+    ...(lease !== undefined && r.decision === "allow" ? { lease } : {}),
+    ...(quota === undefined
+      ? {}
+      : { quota: { used: r.quotaUsed, limit: quota.limit, resetsAt: new Date(quota.resetsAtMs).toISOString() } }),
+  };
+}

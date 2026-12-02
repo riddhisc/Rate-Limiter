@@ -25,4 +25,6 @@ pnpm 9 + Turborepo monorepo, Node 22, strict TypeScript. Fastify (apps/api), Nex
 ## PROGRESS
 Update at the end of every session.
 
-- 2026-12-02: Phase 0 files written (scaffold, CI, compose, ADRs 001-011, proposal amendments). **Not yet verified**: the build sandbox had no network, so `pnpm install` could not run; lockfile not generated. Next: run `pnpm install && pnpm verify` where network is available, commit lockfile, then start Phase 1.
+- 2026-12-02 (session 1): Phase 0 scaffold, CI, compose, ADRs 001-011, proposal amendments.
+- 2026-12-02 (session 2): Phase 1 built. `packages/core` (4 algorithms Lua+TS, penalty ladder, quota, key projection, challenge tokens) and `apps/api` service layer (auth, rule matching, lists, check service, handlers, metrics, events) are verified: 144 + 21 tests pass against a real Redis 7, strict tsc clean. **Unverified** (no network in the build sandbox): Fastify/Zod/ioredis glue (`server.ts`, `main.ts`, `schemas.ts`, `config.ts`, `ioredis-client.ts`, `seed.ts`), the lockfile, ESLint/Prettier, real Vitest, Testcontainers. See `docs/PHASE-1.md` for the exact commands and expected fixes.
+- Next: user runs `pnpm install && pnpm verify`, pastes errors; fix glue; commit lockfile; then Phase 2 (SDK + examples/nextjs-saas). Phase 1 is NOT done until `pnpm verify` is green.

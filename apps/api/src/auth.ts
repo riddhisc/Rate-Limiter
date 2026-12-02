@@ -1,0 +1,74 @@
+import type { KeyProjection, RedisClient } from "@gatekeeper/core";
+import { hashApiKey, parseApiKey, readKeyProjection } from "@gatekeeper/core";
+
+export type AuthResult =
+  | { readonly ok: true; readonly projection: KeyProjection }
+  | { readonly ok: false; readonly reason: "missing" | "malformed" | "unknown" | "revoked" };
+
+interface CacheEntry {
+  readonly projection: KeyProjection | null;
+  readonly expiresAt: number;
+}
+
+export interface KeyAuthenticatorOptions {
+  readonly redis: RedisClient;
+  readonly pepper: string;
+  /** How long a positive lookup is trusted. This bounds revocation latency. Default 30s. */
+  readonly ttlMs?: number;
+  /** How long an unknown key is remembered, so junk keys cannot hammer Redis. Default 5s. */
+  readonly negativeTtlMs?: number;
+  readonly maxEntries?: number;
+  readonly clock?: () => number;
+}
+
+export class KeyAuthenticator {
+  private readonly cache = new Map<string, CacheEntry>();
+  private readonly ttlMs: number;
+  private readonly negativeTtlMs: number;
+  private readonly maxEntries: number;
+  private readonly clock: () => number;
+
+  constructor(private readonly options: KeyAuthenticatorOptions) {
+    this.ttlMs = options.ttlMs ?? 30_000;
+    this.negativeTtlMs = options.negativeTtlMs ?? 5000;
+    this.maxEntries = options.maxEntries ?? 10_000;
+    this.clock = options.clock ?? Date.now;
+  }
+
+  async authenticate(authorization: string | undefined): Promise<AuthResult> {
+    if (authorization === undefined || authorization === "") return { ok: false, reason: "missing" };
+    const match = /^Bearer\s+(\S+)$/i.exec(authorization);
+    const raw = match?.[1];
+    if (raw === undefined || parseApiKey(raw) === null) return { ok: false, reason: "malformed" };
+
+    const hash = hashApiKey(raw, this.options.pepper);
+    const now = this.clock();
+    let entry = this.cache.get(hash);
+    if (entry === undefined || entry.expiresAt <= now) {
+      const projection = await readKeyProjection(this.options.redis, hash);
+      entry = { projection, expiresAt: now + (projection === null ? this.negativeTtlMs : this.ttlMs) };
+      this.remember(hash, entry);
+    }
+    if (entry.projection === null) return { ok: false, reason: "unknown" };
+    if (entry.projection.status === "revoked") return { ok: false, reason: "revoked" };
+    return { ok: true, projection: entry.projection };
+  }
+
+  /** Called when a pub/sub invalidation arrives so revocation is near-instant instead of TTL-bound. */
+  invalidate(hash: string): void {
+    this.cache.delete(hash);
+  }
+
+  invalidateAll(): void {
+    this.cache.clear();
+  }
+
+  private remember(hash: string, entry: CacheEntry): void {
+    this.cache.delete(hash);
+    this.cache.set(hash, entry);
+    if (this.cache.size > this.maxEntries) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+  }
+}
