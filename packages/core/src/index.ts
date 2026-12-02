@@ -6,3 +6,8 @@ export * from "./keys.js";
 export * from "./key-projection.js";
 export * from "./challenge-token.js";
 export { buildScript, type ClockMode } from "./lua.js";
+export * from "./config.js";
+export * from "./data-plane-publisher.js";
+export * from "./live-config.js";
+export * from "./rule-validation.js";
+export * from "./simulate.js";

@@ -1,5 +1,5 @@
 import type { KeyProjection, RedisClient } from "@gatekeeper/core";
-import { hashApiKey, parseApiKey, readKeyProjection } from "@gatekeeper/core";
+import { CHANNELS, hashApiKey, parseApiKey, readKeyProjection } from "@gatekeeper/core";
 
 export type AuthResult =
   | { readonly ok: true; readonly projection: KeyProjection }
@@ -70,5 +70,20 @@ export class KeyAuthenticator {
       const oldest = this.cache.keys().next().value;
       if (oldest !== undefined) this.cache.delete(oldest);
     }
+  }
+
+  /**
+   * Subscribes to key revocation notices so a revoked key stops working in milliseconds instead of
+   * after the cache TTL. Delivery is best effort; the TTL remains the guaranteed upper bound.
+   */
+  subscribeToInvalidations(onError?: (error: unknown) => void): Promise<() => void> {
+    return this.options.redis.subscribe(CHANNELS.keys, (message) => {
+      try {
+        const { hash } = JSON.parse(message) as { hash?: unknown };
+        if (typeof hash === "string") this.invalidate(hash);
+      } catch (error) {
+        onError?.(error);
+      }
+    });
   }
 }

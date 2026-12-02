@@ -14,7 +14,11 @@ export class RespClient implements RedisClient {
   private buffer: Buffer = Buffer.alloc(0);
   private readonly pending: Pending[] = [];
 
-  private constructor(private readonly socket: net.Socket) {
+  private constructor(
+    private readonly socket: net.Socket,
+    private readonly host: string,
+    private readonly port: number,
+  ) {
     socket.on("data", (chunk: Buffer) => {
       this.buffer = Buffer.concat([this.buffer, chunk]);
       this.drain();
@@ -28,7 +32,7 @@ export class RespClient implements RedisClient {
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host, port }, () => {
         socket.setNoDelay(true);
-        resolve(new RespClient(socket));
+        resolve(new RespClient(socket, host, port));
       });
       socket.once("error", reject);
     });
@@ -66,6 +70,35 @@ export class RespClient implements RedisClient {
   }
   async ping(): Promise<void> {
     await this.command("PING");
+  }
+  async publish(channel: string, message: string): Promise<void> {
+    await this.command("PUBLISH", channel, message);
+  }
+  /** Opens a dedicated connection in subscriber mode (a RESP connection cannot do both). */
+  subscribe(channel: string, handler: (message: string) => void): Promise<() => void> {
+    return new Promise((resolve, reject) => {
+      const socket = net.connect({ host: this.host, port: this.port }, () => {
+        socket.write(`*2\r\n$9\r\nSUBSCRIBE\r\n$${String(Buffer.byteLength(channel))}\r\n${channel}\r\n`);
+      });
+      let buf: Buffer = Buffer.alloc(0);
+      let confirmed = false;
+      socket.on("error", reject);
+      socket.on("data", (chunk: Buffer) => {
+        buf = Buffer.concat([buf, chunk]);
+        for (;;) {
+          const parsed = parse(buf, 0);
+          if (parsed === null) return;
+          buf = buf.subarray(parsed.next);
+          const v = parsed.value;
+          if (Array.isArray(v) && v[0] === "subscribe" && !confirmed) {
+            confirmed = true;
+            resolve(() => { socket.destroy(); });
+          } else if (Array.isArray(v) && v[0] === "message" && typeof v[2] === "string") {
+            handler(v[2]);
+          }
+        }
+      });
+    });
   }
   async flushAll(): Promise<void> {
     await this.command("FLUSHALL");

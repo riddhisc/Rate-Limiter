@@ -26,4 +26,13 @@ export class IoRedisClient implements RedisClient {
   async ping(): Promise<void> {
     await this.redis.ping();
   }
+  async publish(channel: string, message: string): Promise<void> {
+    await this.redis.publish(channel, message);
+  }
+  async subscribe(channel: string, handler: (message: string) => void): Promise<() => void> {
+    const sub = this.redis.duplicate(); // a connection in subscriber mode cannot run other commands
+    sub.on("message", (_channel: string, message: string) => { handler(message); });
+    await sub.subscribe(channel);
+    return () => { sub.disconnect(); };
+  }
 }

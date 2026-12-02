@@ -7,6 +7,9 @@ export interface RedisClient {
   del(key: string): Promise<void>;
   xadd(stream: string, maxLen: number, fields: Readonly<Record<string, string>>): Promise<void>;
   ping(): Promise<void>;
+  publish(channel: string, message: string): Promise<void>;
+  /** Returns an unsubscribe function. Delivery is best effort: always pair with polling. */
+  subscribe(channel: string, handler: (message: string) => void): Promise<() => void>;
 }
 
 export class StoreUnavailableError extends Error {

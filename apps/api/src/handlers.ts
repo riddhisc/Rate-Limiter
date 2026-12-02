@@ -12,7 +12,7 @@ export interface HttpResult {
 }
 
 export interface ProjectDirectory {
-  get(projectId: string): ProjectConfig | undefined;
+  get(projectId: string): ProjectConfig | undefined | Promise<ProjectConfig | undefined>;
 }
 
 export interface HandlerDeps {
@@ -42,7 +42,7 @@ async function authorise(deps: HandlerDeps, authorization: string | undefined): 
   if (!auth.projection.scopes.includes("check")) {
     return { ok: false, result: problem(403, "insufficient_scope", "Key lacks the check scope") };
   }
-  const project = deps.projects.get(auth.projection.projectId);
+  const project = await deps.projects.get(auth.projection.projectId);
   if (project === undefined) return { ok: false, result: problem(403, "project_not_configured", "Project has no configuration") };
   return { ok: true, project };
 }
