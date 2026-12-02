@@ -1,1 +1,5 @@
-{ "extends": "../config/tsconfig.lib.json", "include": ["src"], "exclude": ["src/**/*.test.ts"] }
+{
+  "extends": "../config/tsconfig.lib.json",
+  "compilerOptions": { "noEmit": true, "types": ["node"] },
+  "include": ["src"]
+}
