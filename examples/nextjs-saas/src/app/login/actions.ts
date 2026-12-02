@@ -1,0 +1,33 @@
+"use server";
+
+import { headers } from "next/headers";
+import { protectAction, RateLimitError } from "@gatekeeper/sdk";
+import { checkCredentials } from "@/lib/auth";
+import { gatekeeper } from "@/lib/gatekeeper";
+
+export interface LoginState {
+  message: string;
+}
+
+async function authenticate(_prev: LoginState, form: FormData): Promise<LoginState> {
+  const ok = checkCredentials(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
+  return { message: ok ? "Welcome back!" : "Wrong email or password." };
+}
+
+const guarded = protectAction(gatekeeper, authenticate, {
+  route: "/login",
+  getHeaders: () => headers(),
+});
+
+export async function loginAction(prev: LoginState, form: FormData): Promise<LoginState> {
+  try {
+    return await guarded(prev, form);
+  } catch (error) {
+    if (error instanceof RateLimitError) {
+      const d = error.decision;
+      const what = d.decision === "challenge" ? "Please complete a verification challenge, or wait" : "Too many attempts. Try again";
+      return { message: `${what} in ${String(error.retryAfterSeconds)}s.` };
+    }
+    throw error;
+  }
+}
