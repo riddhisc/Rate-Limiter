@@ -1,0 +1,28 @@
+# Gatekeeper
+
+Multi-tenant API protection and usage-control platform (rate limiting, quotas, abuse prevention) with SDKs and a dashboard. Self-hostable. Goals: show strong full-stack engineering and Forward Deployed Engineer skills (integration, debugging, runbooks, measured impact).
+
+Source of truth for design: `docs/PROPOSAL.md` (approved, with amendments in section 11) and `docs/adr/`.
+
+## Stack
+pnpm 9 + Turborepo monorepo, Node 22, strict TypeScript. Fastify (apps/api), Next.js App Router (apps/dashboard), BullMQ (apps/worker), Redis 7, PostgreSQL 16, Drizzle, Better Auth, Vitest, Testcontainers, Playwright, k6.
+
+## Conventions
+- Strict TypeScript, **no `any`** (lint enforces). Small modules, meaningful names, comments only where intent is not obvious.
+- Conventional commits (commitlint). Small commits. Each commit builds.
+- Hot path (`POST /v1/check`) touches only Redis and process memory, never Postgres.
+- Redis is the clock (Lua `TIME`). One Lua script, one round trip per check.
+- Every algorithm has a Lua implementation and a TS reference implementation behind one interface; property tests compare them.
+- Validate all external input with Zod. Secrets server-side only.
+- New significant decision => new ADR in `docs/adr/`.
+
+## Verify
+`pnpm verify` (lint, typecheck, test, build). Integration tests need Docker (Testcontainers). Local services: `docker compose -f infra/docker-compose.yml up -d`.
+
+## Phases
+0 scaffold, 1 core+API+Redis, 2 SDK+example, 3a control-plane foundations, 3b rules, 4 analytics+worker+alerts, 5 CLI+docs+FDE, 6a proof, 6b ship. End of Phase 2 is the first safe stopping point. After each phase: give verify commands and interview talking points.
+
+## PROGRESS
+Update at the end of every session.
+
+- 2026-12-02: Phase 0 files written (scaffold, CI, compose, ADRs 001-011, proposal amendments). **Not yet verified**: the build sandbox had no network, so `pnpm install` could not run; lockfile not generated. Next: run `pnpm install && pnpm verify` where network is available, commit lockfile, then start Phase 1.
