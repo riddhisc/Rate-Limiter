@@ -6,33 +6,70 @@
       "version": 1,
       "failMode": "open",
       "trustedProxyDepth": 1,
-      "allowlist": [{ "type": "ip", "value": "127.0.0.1" }],
+      "allowlist": [],
       "denylist": [],
       "rules": [
         {
           "id": "login",
-          "routes": ["/login", "/api/login"],
-          "methods": ["POST"],
+          "routes": [
+            "/login",
+            "/api/login"
+          ],
+          "methods": [
+            "POST"
+          ],
           "algorithm": "fixed_window",
           "limit": 5,
           "windowMs": 60000,
-          "penalty": { "challengeAfter": 2, "banAfter": 5, "decayMs": 600000, "banLadderMs": [60000, 600000, 3600000] }
+          "penalty": {
+            "challengeAfter": 2,
+            "banAfter": 5,
+            "decayMs": 600000,
+            "banLadderMs": [
+              60000,
+              600000,
+              3600000
+            ]
+          }
         },
         {
           "id": "ai-chat",
-          "routes": ["/api/ai/*"],
+          "routes": [
+            "/api/ai/*"
+          ],
           "algorithm": "token_bucket",
           "limit": 20,
           "windowMs": 60000,
           "burst": 10,
           "monthlyQuota": 1000,
-          "plans": { "pro": { "limit": 100, "monthlyQuota": 50000 }, "enterprise": { "limit": 600, "monthlyQuota": 1000000 } },
-          "challenge": { "multiplier": 2 },
-          "penalty": { "challengeAfter": 3, "banAfter": 8, "decayMs": 600000, "banLadderMs": [60000, 600000] }
+          "plans": {
+            "pro": {
+              "limit": 100,
+              "monthlyQuota": 50000
+            },
+            "enterprise": {
+              "limit": 600,
+              "monthlyQuota": 1000000
+            }
+          },
+          "challenge": {
+            "multiplier": 2
+          },
+          "penalty": {
+            "challengeAfter": 3,
+            "banAfter": 8,
+            "decayMs": 600000,
+            "banLadderMs": [
+              60000,
+              600000
+            ]
+          }
         },
         {
           "id": "api-default",
-          "routes": ["/api/*"],
+          "routes": [
+            "/api/*"
+          ],
           "algorithm": "sliding_window_counter",
           "limit": 100,
           "windowMs": 60000

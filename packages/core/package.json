@@ -13,6 +13,10 @@
     "./testing": {
       "types": "./dist/test-support/index.d.ts",
       "default": "./dist/test-support/index.js"
+    },
+    "./local": {
+      "types": "./dist/local.d.ts",
+      "default": "./dist/local.js"
     }
   },
   "scripts": {
