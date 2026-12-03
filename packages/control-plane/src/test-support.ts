@@ -1,0 +1,65 @@
+import type { DataPlanePublisher, KeyProjection, ProjectConfig } from "@gatekeeper/core";
+import { ControlPlane } from "./control-plane.js";
+import { MemoryControlStore } from "./memory-store.js";
+import type { Actor, Organization, Project } from "./types.js";
+
+export class FakePublisher implements DataPlanePublisher {
+  snapshots: ProjectConfig[] = [];
+  projections: { hash: string; projection: KeyProjection }[] = [];
+  revoked: string[] = [];
+  failing = false;
+  private check(): void {
+    if (this.failing) throw new Error("redis down");
+  }
+  publishSnapshot(config: ProjectConfig): Promise<void> {
+    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    this.snapshots.push(config);
+    return Promise.resolve();
+  }
+  setKeyProjection(hash: string, projection: KeyProjection): Promise<void> {
+    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    this.projections.push({ hash, projection });
+    return Promise.resolve();
+  }
+  revokeKey(hash: string): Promise<void> {
+    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    this.revoked.push(hash);
+    return Promise.resolve();
+  }
+  get calls(): number {
+    return this.snapshots.length + this.projections.length + this.revoked.length;
+  }
+}
+
+export interface World {
+  readonly cp: ControlPlane;
+  readonly store: MemoryControlStore;
+  readonly publisher: FakePublisher;
+  readonly clock: { now: number };
+  readonly orgA: Organization;
+  readonly orgB: Organization;
+  readonly ownerA: Actor;
+  readonly adminA: Actor;
+  readonly viewerA: Actor;
+  readonly ownerB: Actor;
+  readonly projectA: Project;
+}
+
+export const RULE = { id: "login", routes: ["/api/login"], algorithm: "fixed_window", limit: 5, windowMs: 60_000 } as const;
+
+export async function makeWorld(options: { rateLimit?: ConstructorParameters<typeof ControlPlane>[0]["rateLimit"] } = {}): Promise<World> {
+  const store = new MemoryControlStore();
+  const publisher = new FakePublisher();
+  const clock = { now: 1_700_000_000_000 };
+  const cp = new ControlPlane({ store, publisher, pepper: "pepper", clock: () => clock.now, rotationGraceMs: 1000, ...(options.rateLimit === undefined ? {} : { rateLimit: options.rateLimit }) });
+  const orgA = await cp.createOrg("ownerA", "Org A", "org-a");
+  const orgB = await cp.createOrg("ownerB", "Org B", "org-b");
+  const ownerA: Actor = { userId: "ownerA", orgId: orgA.id };
+  const ownerB: Actor = { userId: "ownerB", orgId: orgB.id };
+  await cp.setMember(ownerA, "adminA", "admin");
+  await cp.setMember(ownerA, "viewerA", "viewer");
+  const adminA: Actor = { userId: "adminA", orgId: orgA.id };
+  const viewerA: Actor = { userId: "viewerA", orgId: orgA.id };
+  const { project: projectA } = await cp.createProject(adminA, { slug: "shop", name: "Shop" });
+  return { cp, store, publisher, clock, orgA, orgB, ownerA, adminA, viewerA, ownerB, projectA };
+}

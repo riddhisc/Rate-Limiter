@@ -3,7 +3,7 @@ import type { RedisClient } from "./redis-client.js";
 
 export interface LiveConfigOptions {
   readonly redis: RedisClient;
-  /** Safety-net poll, because pub/sub drops messages. Staleness is bounded by this. Default 5000ms. */
+  /** Safety-net poll, because pub/sub drops messages. Staleness is bounded by this. Default 2000ms. */
   readonly pollMs?: number;
   /** Used until a project has a snapshot in Redis (local dev with a rules file). */
   readonly bootstrap?: { get(projectId: string): ProjectConfig | undefined };
@@ -29,7 +29,7 @@ export class LiveConfig {
   private readonly pollMs: number;
 
   constructor(private readonly options: LiveConfigOptions) {
-    this.pollMs = options.pollMs ?? 5000;
+    this.pollMs = options.pollMs ?? 2000;
   }
 
   async start(): Promise<void> {

@@ -16,6 +16,8 @@ export interface ProjectDirectory {
 }
 
 export interface HandlerDeps {
+  /** Called once per project per process when a key first works (powers the onboarding wizard). */
+  readonly tracker?: { note(projectId: string): void };
   readonly auth: KeyAuthenticator;
   readonly projects: ProjectDirectory;
   readonly service: CheckService;
@@ -65,6 +67,7 @@ export async function handleCheck(
   const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({ ok: false as const, result: toProblem(deps, e) }));
   if (!authed.ok) return authed.result;
   try {
+    deps.tracker?.note(authed.project.id);
     const r = await deps.service.check(authed.project, input.body);
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (r.limit > 0) {
@@ -100,6 +103,7 @@ export async function handleConnectionTest(
 ): Promise<HttpResult> {
   const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({ ok: false as const, result: toProblem(deps, e) }));
   if (!authed.ok) return authed.result;
+  deps.tracker?.note(authed.project.id);
   return {
     status: 200,
     headers: { "content-type": "application/json" },

@@ -39,3 +39,6 @@ export interface ProjectConfig {
 export const CHANNELS = { config: "gk:events:config", keys: "gk:events:keys" } as const;
 export const snapshotKey = (projectId: string): string => `gk:cfg:${projectId}`;
 export const versionKey = (projectId: string): string => `gk:cfgver:${projectId}`;
+
+/** Set by the data plane when a project's key is first seen working; read by the onboarding wizard. */
+export const seenKey = (projectId: string): string => `gk:seen:${projectId}`;

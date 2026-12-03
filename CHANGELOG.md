@@ -10,3 +10,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 - API service layer: key auth with revocation, route rules, allow/denylists, metrics, decision events.
 - `@gatekeeper/sdk`: timeout, circuit breaker, fail-open/closed, local fallback, Express and Next.js adapters.
 - `examples/nextjs-saas` demo app.
+- Control-plane core (`packages/control-plane`): orgs/roles, projects, API keys (shown once, rotation with grace, revocation), versioned rules (If-Match, Idempotency-Key), simulator, append-only audit, transactional outbox, cross-tenant test matrix.
+- Data plane: `/v1/challenge/verify` with Turnstile verifier (mockable), connection-test first-check marker, live config propagation (pub/sub + 2s version poll).
+- Postgres migration with RLS, partitioned rollups (`packages/db`).
+
