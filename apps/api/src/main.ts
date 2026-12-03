@@ -1,5 +1,5 @@
 import { Redis } from "ioredis";
-import { LiveConfig, RedisLimiter } from "@gatekeeper/core";
+import { hashApiKey, LiveConfig, RedisLimiter, writeKeyProjection } from "@gatekeeper/core";
 import { KeyAuthenticator } from "./auth.js";
 import { CheckService } from "./check-service.js";
 import { StaticProjectDirectory } from "./config.js";

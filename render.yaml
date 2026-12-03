@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: gatekeeper-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: gatekeeper-redis
+          property: connectionString
+      - key: KEY_PEPPER
+        generateValue: true
+      - key: CHALLENGE_SECRET
+        generateValue: true
+      - key: BOOTSTRAP_PROJECT_ID
+        value: demo
+      - key: BOOTSTRAP_API_KEY
+        sync: false
+
+  - type: keyvalue
+    name: gatekeeper-redis
+    plan: free
+    ipAllowList: []
