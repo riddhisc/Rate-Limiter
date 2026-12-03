@@ -20,11 +20,15 @@ interface ApiCheckResponse {
 function parseApiResponse(value: unknown): ApiCheckResponse {
   const v = value as Record<string, unknown> | null;
   if (
-    typeof v !== "object" || v === null ||
-    typeof v.decision !== "string" || !DECISIONS.includes(v.decision) ||
+    typeof v !== "object" ||
+    v === null ||
+    typeof v.decision !== "string" ||
+    !DECISIONS.includes(v.decision) ||
     typeof v.reason !== "string" ||
-    typeof v.limit !== "number" || typeof v.remaining !== "number" ||
-    typeof v.resetMs !== "number" || typeof v.retryAfterMs !== "number"
+    typeof v.limit !== "number" ||
+    typeof v.remaining !== "number" ||
+    typeof v.resetMs !== "number" ||
+    typeof v.retryAfterMs !== "number"
   ) {
     throw new GatekeeperError("bad_response", "unexpected response shape from Gatekeeper API");
   }
@@ -43,22 +47,36 @@ export class Gatekeeper {
   private readonly warned = new Set<string>();
 
   constructor(private readonly options: GatekeeperOptions) {
-    if (options.apiUrl === "" || options.apiKey === "") throw new Error("Gatekeeper: apiUrl and apiKey are required");
+    if (options.apiUrl === "" || options.apiKey === "")
+      throw new Error("Gatekeeper: apiUrl and apiKey are required");
     this.baseUrl = options.apiUrl.replace(/\/+$/, "");
     this.timeoutMs = options.timeoutMs ?? 100;
     this.failMode = options.failMode ?? "open";
     this.trustedProxyDepth = options.trustedProxyDepth ?? 0;
     this.clientIpHeader = options.clientIpHeader;
     this.fetchImpl = options.fetch ?? fetch;
-    this.breaker = new CircuitBreaker({ ...options.circuitBreaker, ...(options.clock ? { clock: options.clock } : {}) });
+    this.breaker = new CircuitBreaker({
+      ...options.circuitBreaker,
+      ...(options.clock ? { clock: options.clock } : {}),
+    });
     this.fallback =
-      options.fallback === undefined ? null : new LocalFallback(options.fallback.rules, { ...(options.fallback.maxSubjects === undefined ? {} : { maxSubjects: options.fallback.maxSubjects }) });
+      options.fallback === undefined
+        ? null
+        : new LocalFallback(options.fallback.rules, {
+            ...(options.fallback.maxSubjects === undefined
+              ? {}
+              : { maxSubjects: options.fallback.maxSubjects }),
+          });
   }
 
   /** Never throws. If the API cannot answer, the result reflects the configured failure behaviour. */
   async check(params: CheckParams): Promise<Decision> {
     if (!this.breaker.canAttempt()) {
-      return this.degrade(params, new GatekeeperError("circuit_open", "circuit breaker is open; skipping the API"), false);
+      return this.degrade(
+        params,
+        new GatekeeperError("circuit_open", "circuit breaker is open; skipping the API"),
+        false,
+      );
     }
     try {
       const body = await this.post("/v1/check", params);
@@ -78,7 +96,8 @@ export class Gatekeeper {
         ...(r.lease === undefined ? {} : { lease: r.lease }),
       };
     } catch (error) {
-      const e = error instanceof GatekeeperError ? error : new GatekeeperError("network", String(error));
+      const e =
+        error instanceof GatekeeperError ? error : new GatekeeperError("network", String(error));
       if (e.tripsBreaker) this.breaker.recordFailure();
       else this.breaker.recordSuccess(); // a 4xx proves the API is reachable
       return this.degrade(params, e, true);
@@ -118,7 +137,17 @@ export class Gatekeeper {
     }
     const local = this.fallback?.evaluate(params) ?? null;
     if (local !== null) return { ...local, degradedBecause };
-    return { allowed: true, decision: "allow", reason: "fail_open", limit: 0, remaining: 0, resetMs: 0, retryAfterMs: 0, source: "fail-open", degradedBecause };
+    return {
+      allowed: true,
+      decision: "allow",
+      reason: "fail_open",
+      limit: 0,
+      remaining: 0,
+      resetMs: 0,
+      retryAfterMs: 0,
+      source: "fail-open",
+      degradedBecause,
+    };
   }
 
   private report(error: GatekeeperError): void {
@@ -143,17 +172,27 @@ export class Gatekeeper {
       try {
         res = await this.fetchImpl(`${this.baseUrl}${path}`, {
           method: "POST",
-          headers: { authorization: `Bearer ${this.options.apiKey}`, "content-type": "application/json" },
+          headers: {
+            authorization: `Bearer ${this.options.apiKey}`,
+            "content-type": "application/json",
+          },
           body: JSON.stringify(body),
           signal: controller.signal,
         });
       } catch (error) {
-        throw new GatekeeperError("network", error instanceof Error ? error.message : String(error));
+        throw new GatekeeperError(
+          "network",
+          error instanceof Error ? error.message : String(error),
+        );
       }
       if (res.status === 204) return null;
       if (!res.ok) {
         const code = res.status >= 500 ? "http_5xx" : res.status === 429 ? "http_429" : "http_4xx";
-        throw new GatekeeperError(code, `Gatekeeper API responded ${String(res.status)}`, res.status);
+        throw new GatekeeperError(
+          code,
+          `Gatekeeper API responded ${String(res.status)}`,
+          res.status,
+        );
       }
       try {
         return (await res.json()) as unknown;

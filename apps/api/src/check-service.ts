@@ -61,9 +61,11 @@ export class CheckService {
 
   async release(project: ProjectConfig, lease: string): Promise<void> {
     const [ruleId, tag, id] = lease.split(LEASE_SEPARATOR);
-    if (ruleId === undefined || tag === undefined || id === undefined) throw new HttpError(400, "invalid_lease", "malformed lease");
+    if (ruleId === undefined || tag === undefined || id === undefined)
+      throw new HttpError(400, "invalid_lease", "malformed lease");
     // A lease is only valid for the project that issued it.
-    if (!tag.startsWith(`${project.id}:`)) throw new HttpError(403, "lease_forbidden", "lease belongs to another project");
+    if (!tag.startsWith(`${project.id}:`))
+      throw new HttpError(403, "lease_forbidden", "lease belongs to another project");
     const keys = buildKeys(tag, ruleId, "0");
     await this.limiter.release(keys.state, id);
   }
@@ -74,7 +76,8 @@ export class CheckService {
     const lists = this.listsFor(project);
 
     if (lists.deny.matches(subject)) return passthrough(project, "deny", "denylisted", "denylist");
-    if (lists.allow.matches(subject)) return passthrough(project, "allow", "allowlisted", "allowlist");
+    if (lists.allow.matches(subject))
+      return passthrough(project, "allow", "allowlisted", "allowlist");
 
     const rule = selectRule(project.rules, req.route, req.method);
     if (rule === undefined) return passthrough(project, "allow", "ok", "none");
@@ -90,19 +93,26 @@ export class CheckService {
         subject: tag,
         nowMs,
       });
-      if (claims !== null) limit = Math.floor(limit * Math.min(claims.mult, rule.challenge.multiplier));
+      if (claims !== null)
+        limit = Math.floor(limit * Math.min(claims.mult, rule.challenge.multiplier));
     }
 
     const cost = req.cost ?? 1;
     const capacity = rule.algorithm === "token_bucket" ? limit + rule.burst : limit;
     if (rule.algorithm !== "concurrency" && cost > capacity) {
-      throw new HttpError(400, "cost_exceeds_limit", `cost ${String(cost)} exceeds capacity ${String(capacity)}`);
+      throw new HttpError(
+        400,
+        "cost_exceeds_limit",
+        `cost ${String(cost)} exceeds capacity ${String(capacity)}`,
+      );
     }
 
     const period = monthlyPeriod(nowMs);
     const keys = buildKeys(tag, rule.id, period.key);
     const quota: QuotaSpec | undefined =
-      monthlyQuota === undefined ? undefined : { limit: monthlyQuota, resetsAtMs: period.resetsAtMs };
+      monthlyQuota === undefined
+        ? undefined
+        : { limit: monthlyQuota, resetsAtMs: period.resetsAtMs };
     const leaseId = rule.algorithm === "concurrency" ? randomUUID() : undefined;
     const spec = toSpec(rule, limit);
 
@@ -113,7 +123,16 @@ export class CheckService {
       ...(quota === undefined ? {} : { quota }),
       ...(leaseId === undefined ? {} : { leaseId }),
     });
-    return toResponse(project, rule, spec, result, quota, leaseId === undefined ? undefined : `${rule.id}${LEASE_SEPARATOR}${tag}${LEASE_SEPARATOR}${leaseId}`);
+    return toResponse(
+      project,
+      rule,
+      spec,
+      result,
+      quota,
+      leaseId === undefined
+        ? undefined
+        : `${rule.id}${LEASE_SEPARATOR}${tag}${LEASE_SEPARATOR}${leaseId}`,
+    );
   }
 
   private listsFor(project: ProjectConfig): CompiledLists {
@@ -156,7 +175,16 @@ function passthrough(
   reason: "denylisted" | "allowlisted" | "ok",
   ruleId: string,
 ): CheckResponse {
-  return { decision, reason, ruleId, ruleVersion: project.version, limit: 0, remaining: 0, resetMs: 0, retryAfterMs: 0 };
+  return {
+    decision,
+    reason,
+    ruleId,
+    ruleVersion: project.version,
+    limit: 0,
+    remaining: 0,
+    resetMs: 0,
+    retryAfterMs: 0,
+  };
 }
 
 function toResponse(
@@ -181,6 +209,12 @@ function toResponse(
     ...(lease !== undefined && r.decision === "allow" ? { lease } : {}),
     ...(quota === undefined
       ? {}
-      : { quota: { used: r.quotaUsed, limit: quota.limit, resetsAt: new Date(quota.resetsAtMs).toISOString() } }),
+      : {
+          quota: {
+            used: r.quotaUsed,
+            limit: quota.limit,
+            resetsAt: new Date(quota.resetsAtMs).toISOString(),
+          },
+        }),
   };
 }

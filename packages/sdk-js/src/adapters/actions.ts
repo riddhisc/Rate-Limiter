@@ -27,7 +27,12 @@ export function protectAction<A extends unknown[], R>(
     const ip = clientIp(gk, headers);
     const subject = options.subject ? await options.subject({ ip, args }) : ipSubject(ip);
     const plan = options.plan?.({ args });
-    const decision = await gk.check({ subject, route: options.route, method: "POST", ...(plan === undefined ? {} : { plan }) });
+    const decision = await gk.check({
+      subject,
+      route: options.route,
+      method: "POST",
+      ...(plan === undefined ? {} : { plan }),
+    });
     if (!decision.allowed) throw new RateLimitError(decision);
     return action(...args);
   };

@@ -1,4 +1,15 @@
-import type { ApiKeyRecord, AuditEntry, Lists, OutboxEntry, OutboxKind, Organization, Project, Role, RuleRecord, RuleVersionRecord } from "./types.js";
+import type {
+  ApiKeyRecord,
+  AuditEntry,
+  Lists,
+  OutboxEntry,
+  OutboxKind,
+  Organization,
+  Project,
+  Role,
+  RuleRecord,
+  RuleVersionRecord,
+} from "./types.js";
 
 /**
  * Persistence port. EVERY method takes the org id, and implementations must scope to it: the
@@ -37,13 +48,21 @@ export interface ControlStore {
   getLists(orgId: string, projectId: string): Promise<Lists>;
   setLists(orgId: string, projectId: string, lists: Lists): Promise<void>;
 
-  getIdempotent(orgId: string, key: string): Promise<{ requestHash: string; response: unknown } | null>;
+  getIdempotent(
+    orgId: string,
+    key: string,
+  ): Promise<{ requestHash: string; response: unknown } | null>;
   putIdempotent(orgId: string, key: string, requestHash: string, response: unknown): Promise<void>;
 
   appendAudit(entry: Omit<AuditEntry, "id">): Promise<void>;
   listAudit(orgId: string, limit: number): Promise<AuditEntry[]>;
 
-  enqueueOutbox(orgId: string, projectId: string, kind: OutboxKind, payload: unknown): Promise<void>;
+  enqueueOutbox(
+    orgId: string,
+    projectId: string,
+    kind: OutboxKind,
+    payload: unknown,
+  ): Promise<void>;
   pendingOutbox(orgId: string | null): Promise<OutboxEntry[]>;
   markDelivered(ids: readonly number[]): Promise<void>;
 }

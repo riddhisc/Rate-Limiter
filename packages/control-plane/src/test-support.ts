@@ -12,17 +12,29 @@ export class FakePublisher implements DataPlanePublisher {
     if (this.failing) throw new Error("redis down");
   }
   publishSnapshot(config: ProjectConfig): Promise<void> {
-    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    try {
+      this.check();
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
     this.snapshots.push(config);
     return Promise.resolve();
   }
   setKeyProjection(hash: string, projection: KeyProjection): Promise<void> {
-    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    try {
+      this.check();
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
     this.projections.push({ hash, projection });
     return Promise.resolve();
   }
   revokeKey(hash: string): Promise<void> {
-    try { this.check(); } catch (e) { return Promise.reject(e as Error); }
+    try {
+      this.check();
+    } catch (e) {
+      return Promise.reject(e as Error);
+    }
     this.revoked.push(hash);
     return Promise.resolve();
   }
@@ -45,13 +57,28 @@ export interface World {
   readonly projectA: Project;
 }
 
-export const RULE = { id: "login", routes: ["/api/login"], algorithm: "fixed_window", limit: 5, windowMs: 60_000 } as const;
+export const RULE = {
+  id: "login",
+  routes: ["/api/login"],
+  algorithm: "fixed_window",
+  limit: 5,
+  windowMs: 60_000,
+} as const;
 
-export async function makeWorld(options: { rateLimit?: ConstructorParameters<typeof ControlPlane>[0]["rateLimit"] } = {}): Promise<World> {
+export async function makeWorld(
+  options: { rateLimit?: ConstructorParameters<typeof ControlPlane>[0]["rateLimit"] } = {},
+): Promise<World> {
   const store = new MemoryControlStore();
   const publisher = new FakePublisher();
   const clock = { now: 1_700_000_000_000 };
-  const cp = new ControlPlane({ store, publisher, pepper: "pepper", clock: () => clock.now, rotationGraceMs: 1000, ...(options.rateLimit === undefined ? {} : { rateLimit: options.rateLimit }) });
+  const cp = new ControlPlane({
+    store,
+    publisher,
+    pepper: "pepper",
+    clock: () => clock.now,
+    rotationGraceMs: 1000,
+    ...(options.rateLimit === undefined ? {} : { rateLimit: options.rateLimit }),
+  });
   const orgA = await cp.createOrg("ownerA", "Org A", "org-a");
   const orgB = await cp.createOrg("ownerB", "Org B", "org-b");
   const ownerA: Actor = { userId: "ownerA", orgId: orgA.id };

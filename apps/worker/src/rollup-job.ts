@@ -25,7 +25,11 @@ export interface RollupResult {
   readonly cursor: string;
 }
 
-export async function runRollupOnce(source: EventSource, store: RollupStore, batchSize = 1000): Promise<RollupResult> {
+export async function runRollupOnce(
+  source: EventSource,
+  store: RollupStore,
+  batchSize = 1000,
+): Promise<RollupResult> {
   const cursor = await store.cursor();
   const entries = await source.readAfter(cursor, batchSize);
   if (entries.length === 0) return { read: 0, skippedMalformed: 0, cursor };
@@ -42,7 +46,11 @@ export async function runRollupOnce(source: EventSource, store: RollupStore, bat
 }
 
 /** Drains the stream; returns total entries consumed. */
-export async function drain(source: EventSource, store: RollupStore, batchSize = 1000): Promise<number> {
+export async function drain(
+  source: EventSource,
+  store: RollupStore,
+  batchSize = 1000,
+): Promise<number> {
   let total = 0;
   for (;;) {
     const r = await runRollupOnce(source, store, batchSize);

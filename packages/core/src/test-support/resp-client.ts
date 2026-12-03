@@ -60,13 +60,27 @@ export class RespClient implements RedisClient {
     return v === null ? null : String(v);
   }
   async set(key: string, value: string, pxMs?: number): Promise<void> {
-    await (pxMs === undefined ? this.command("SET", key, value) : this.command("SET", key, value, "PX", pxMs));
+    await (pxMs === undefined
+      ? this.command("SET", key, value)
+      : this.command("SET", key, value, "PX", pxMs));
   }
   async del(key: string): Promise<void> {
     await this.command("DEL", key);
   }
-  async xadd(stream: string, maxLen: number, fields: Readonly<Record<string, string>>): Promise<void> {
-    await this.command("XADD", stream, "MAXLEN", "~", maxLen, "*", ...Object.entries(fields).flat());
+  async xadd(
+    stream: string,
+    maxLen: number,
+    fields: Readonly<Record<string, string>>,
+  ): Promise<void> {
+    await this.command(
+      "XADD",
+      stream,
+      "MAXLEN",
+      "~",
+      maxLen,
+      "*",
+      ...Object.entries(fields).flat(),
+    );
   }
   async ping(): Promise<void> {
     await this.command("PING");
@@ -78,7 +92,9 @@ export class RespClient implements RedisClient {
   subscribe(channel: string, handler: (message: string) => void): Promise<() => void> {
     return new Promise((resolve, reject) => {
       const socket = net.connect({ host: this.host, port: this.port }, () => {
-        socket.write(`*2\r\n$9\r\nSUBSCRIBE\r\n$${String(Buffer.byteLength(channel))}\r\n${channel}\r\n`);
+        socket.write(
+          `*2\r\n$9\r\nSUBSCRIBE\r\n$${String(Buffer.byteLength(channel))}\r\n${channel}\r\n`,
+        );
       });
       let buf: Buffer = Buffer.alloc(0);
       let confirmed = false;
@@ -92,7 +108,9 @@ export class RespClient implements RedisClient {
           const v = parsed.value;
           if (Array.isArray(v) && v[0] === "subscribe" && !confirmed) {
             confirmed = true;
-            resolve(() => { socket.destroy(); });
+            resolve(() => {
+              socket.destroy();
+            });
           } else if (Array.isArray(v) && v[0] === "message" && typeof v[2] === "string") {
             handler(v[2]);
           }

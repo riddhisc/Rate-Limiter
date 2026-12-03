@@ -1,12 +1,37 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import type { DataPlanePublisher, ListEntry, ProjectConfig, Rule } from "@gatekeeper/core";
-import { hashApiKey, simulateRule, syntheticTraffic, validateRule, type TrafficPattern } from "@gatekeeper/core";
-import type { ControlStore } from "./store.js";
-import type { Actor, ApiKeyRecord, ApiKeyView, AuditEntry, KeyScope, Lists, Organization, Project, Role, RuleRecord, RuleVersionRecord } from "./types.js";
 import {
-  ConflictError, ForbiddenError, IdempotencyConflictError, KEY_SCOPES, NotFoundError, PreconditionFailedError,
-  PreconditionRequiredError, RateLimitedError, ValidationFailedError,
+  hashApiKey,
+  simulateRule,
+  syntheticTraffic,
+  validateRule,
+  type TrafficPattern,
+} from "@gatekeeper/core";
+import type { ControlStore } from "./store.js";
+import type {
+  Actor,
+  ApiKeyRecord,
+  ApiKeyView,
+  AuditEntry,
+  KeyScope,
+  Lists,
+  Organization,
+  Project,
+  Role,
+  RuleRecord,
+  RuleVersionRecord,
+} from "./types.js";
+import {
+  ConflictError,
+  ForbiddenError,
+  IdempotencyConflictError,
+  KEY_SCOPES,
+  NotFoundError,
+  PreconditionFailedError,
+  PreconditionRequiredError,
+  RateLimitedError,
+  ValidationFailedError,
 } from "./types.js";
 
 export interface ControlPlaneOptions {
@@ -18,7 +43,10 @@ export interface ControlPlaneOptions {
   /** Rotation overlap: the old key keeps working this long. Default 24h. */
   readonly rotationGraceMs?: number;
   /** Rate limits the control plane itself. The dashboard wires this to Gatekeeper (dogfooding). */
-  readonly rateLimit?: (actor: Actor, action: string) => Promise<{ allowed: boolean; retryAfterSeconds: number }>;
+  readonly rateLimit?: (
+    actor: Actor,
+    action: string,
+  ) => Promise<{ allowed: boolean; retryAfterSeconds: number }>;
 }
 
 export type Propagation = "published" | "pending";
@@ -30,7 +58,9 @@ const MAX_ACTIVE_KEYS = 20;
 const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, val: unknown) =>
     val !== null && typeof val === "object" && !Array.isArray(val)
-      ? Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      ? Object.fromEntries(
+          Object.entries(val as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)),
+        )
       : val,
   );
 const sha = (v: unknown): string => createHash("sha256").update(canonical(v)).digest("hex");
@@ -55,11 +85,24 @@ export class ControlPlane {
   // ---- organizations and members ------------------------------------------------------------
   async createOrg(userId: string, name: string, slug: string): Promise<Organization> {
     await this.limit({ userId, orgId: "" }, "org.create");
-    if (name.trim() === "" || name.length > 120) throw new ValidationFailedError([{ path: "name", message: "1-120 characters" }]);
-    if (!SLUG.test(slug)) throw new ValidationFailedError([{ path: "slug", message: "lowercase letters, digits and dashes, 2-63 chars" }]);
+    if (name.trim() === "" || name.length > 120)
+      throw new ValidationFailedError([{ path: "name", message: "1-120 characters" }]);
+    if (!SLUG.test(slug))
+      throw new ValidationFailedError([
+        { path: "slug", message: "lowercase letters, digits and dashes, 2-63 chars" },
+      ]);
     const org: Organization = { id: randomUUID(), name: name.trim(), slug };
     await this.store.createOrg(userId, org);
-    await this.store.appendAudit({ orgId: org.id, actorId: userId, action: "org.create", targetType: "org", targetId: org.id, diff: { name, slug }, ip: null, at: this.clock() });
+    await this.store.appendAudit({
+      orgId: org.id,
+      actorId: userId,
+      action: "org.create",
+      targetType: "org",
+      targetId: org.id,
+      diff: { name, slug },
+      ip: null,
+      at: this.clock(),
+    });
     return org;
   }
 
@@ -94,19 +137,38 @@ export class ControlPlane {
   }
 
   // ---- projects ------------------------------------------------------------------------------
-  async createProject(actor: Actor, input: { slug: string; name: string; failMode?: "open" | "closed"; trustedProxyDepth?: number }): Promise<{ project: Project; propagation: Propagation }> {
+  async createProject(
+    actor: Actor,
+    input: { slug: string; name: string; failMode?: "open" | "closed"; trustedProxyDepth?: number },
+  ): Promise<{ project: Project; propagation: Propagation }> {
     await this.begin(actor, "project.create", "admin");
     const issues: { path: string; message: string }[] = [];
-    if (!PROJECT_SLUG.test(input.slug)) issues.push({ path: "slug", message: "must match [A-Za-z0-9_-]{1,64}" });
-    if (input.name.trim() === "" || input.name.length > 120) issues.push({ path: "name", message: "1-120 characters" });
+    if (!PROJECT_SLUG.test(input.slug))
+      issues.push({ path: "slug", message: "must match [A-Za-z0-9_-]{1,64}" });
+    if (input.name.trim() === "" || input.name.length > 120)
+      issues.push({ path: "name", message: "1-120 characters" });
     const depth = input.trustedProxyDepth ?? 0;
-    if (!Number.isInteger(depth) || depth < 0 || depth > 10) issues.push({ path: "trustedProxyDepth", message: "integer 0-10" });
+    if (!Number.isInteger(depth) || depth < 0 || depth > 10)
+      issues.push({ path: "trustedProxyDepth", message: "integer 0-10" });
     if (issues.length > 0) throw new ValidationFailedError(issues);
-    const project: Project = { id: randomUUID(), orgId: actor.orgId, slug: input.slug, name: input.name.trim(), failMode: input.failMode ?? "open", trustedProxyDepth: depth, configVersion: 1 };
+    const project: Project = {
+      id: randomUUID(),
+      orgId: actor.orgId,
+      slug: input.slug,
+      name: input.name.trim(),
+      failMode: input.failMode ?? "open",
+      trustedProxyDepth: depth,
+      configVersion: 1,
+    };
     await this.store.transaction(actor.orgId, async (tx) => {
       await tx.insertProject(project);
       await this.audit(tx, actor, "project.create", "project", project.id, { after: project });
-      await tx.enqueueOutbox(actor.orgId, project.id, "config_snapshot", await this.snapshot(tx, project));
+      await tx.enqueueOutbox(
+        actor.orgId,
+        project.id,
+        "config_snapshot",
+        await this.snapshot(tx, project),
+      );
     });
     return { project, propagation: await this.flush(actor.orgId) };
   }
@@ -121,17 +183,38 @@ export class ControlPlane {
     return this.mustProject(this.store, actor.orgId, projectId);
   }
 
-  async updateProject(actor: Actor, projectId: string, patch: { name?: string; failMode?: "open" | "closed"; trustedProxyDepth?: number }): Promise<{ project: Project; propagation: Propagation }> {
+  async updateProject(
+    actor: Actor,
+    projectId: string,
+    patch: { name?: string; failMode?: "open" | "closed"; trustedProxyDepth?: number },
+  ): Promise<{ project: Project; propagation: Propagation }> {
     await this.begin(actor, "project.update", "admin");
     const issues: { path: string; message: string }[] = [];
-    if (patch.name !== undefined && (patch.name.trim() === "" || patch.name.length > 120)) issues.push({ path: "name", message: "1-120 characters" });
-    if (patch.trustedProxyDepth !== undefined && (!Number.isInteger(patch.trustedProxyDepth) || patch.trustedProxyDepth < 0 || patch.trustedProxyDepth > 10)) issues.push({ path: "trustedProxyDepth", message: "integer 0-10" });
+    if (patch.name !== undefined && (patch.name.trim() === "" || patch.name.length > 120))
+      issues.push({ path: "name", message: "1-120 characters" });
+    if (
+      patch.trustedProxyDepth !== undefined &&
+      (!Number.isInteger(patch.trustedProxyDepth) ||
+        patch.trustedProxyDepth < 0 ||
+        patch.trustedProxyDepth > 10)
+    )
+      issues.push({ path: "trustedProxyDepth", message: "integer 0-10" });
     if (issues.length > 0) throw new ValidationFailedError(issues);
     const project = await this.store.transaction(actor.orgId, async (tx) => {
       const before = await this.mustProject(tx, actor.orgId, projectId);
-      const next: Project = { ...before, ...(patch.name === undefined ? {} : { name: patch.name.trim() }), ...(patch.failMode === undefined ? {} : { failMode: patch.failMode }), ...(patch.trustedProxyDepth === undefined ? {} : { trustedProxyDepth: patch.trustedProxyDepth }) };
+      const next: Project = {
+        ...before,
+        ...(patch.name === undefined ? {} : { name: patch.name.trim() }),
+        ...(patch.failMode === undefined ? {} : { failMode: patch.failMode }),
+        ...(patch.trustedProxyDepth === undefined
+          ? {}
+          : { trustedProxyDepth: patch.trustedProxyDepth }),
+      };
       const bumped = await this.bump(tx, next);
-      await this.audit(tx, actor, "project.update", "project", projectId, { before, after: bumped });
+      await this.audit(tx, actor, "project.update", "project", projectId, {
+        before,
+        after: bumped,
+      });
       return bumped;
     });
     return { project, propagation: await this.flush(actor.orgId) };
@@ -142,10 +225,20 @@ export class ControlPlane {
     await this.store.transaction(actor.orgId, async (tx) => {
       const project = await this.mustProject(tx, actor.orgId, projectId);
       for (const k of await tx.listApiKeys(actor.orgId, projectId)) {
-        if (k.status === "active") await tx.enqueueOutbox(actor.orgId, projectId, "key_revoked", { hash: k.secretHash });
+        if (k.status === "active")
+          await tx.enqueueOutbox(actor.orgId, projectId, "key_revoked", { hash: k.secretHash });
       }
       await tx.deleteProject(actor.orgId, projectId);
-      const empty: ProjectConfig = { id: projectId, name: project.name, version: project.configVersion + 1, failMode: project.failMode, trustedProxyDepth: project.trustedProxyDepth, allowlist: [], denylist: [], rules: [] };
+      const empty: ProjectConfig = {
+        id: projectId,
+        name: project.name,
+        version: project.configVersion + 1,
+        failMode: project.failMode,
+        trustedProxyDepth: project.trustedProxyDepth,
+        allowlist: [],
+        denylist: [],
+        rules: [],
+      };
       await tx.enqueueOutbox(actor.orgId, projectId, "config_snapshot", empty);
       await this.audit(tx, actor, "project.delete", "project", projectId, { before: project });
     });
@@ -153,15 +246,29 @@ export class ControlPlane {
   }
 
   // ---- API keys ------------------------------------------------------------------------------
-  async createApiKey(actor: Actor, projectId: string, input: { label: string; scopes: readonly string[]; env?: "live" | "test" }): Promise<{ key: string; apiKey: ApiKeyView; propagation: Propagation }> {
+  async createApiKey(
+    actor: Actor,
+    projectId: string,
+    input: { label: string; scopes: readonly string[]; env?: "live" | "test" },
+  ): Promise<{ key: string; apiKey: ApiKeyView; propagation: Propagation }> {
     await this.begin(actor, "key.create", "admin");
     const scopes = this.validateScopes(input.scopes);
-    if (input.label.length > 80) throw new ValidationFailedError([{ path: "label", message: "at most 80 characters" }]);
+    if (input.label.length > 80)
+      throw new ValidationFailedError([{ path: "label", message: "at most 80 characters" }]);
     const result = await this.store.transaction(actor.orgId, async (tx) => {
       await this.mustProject(tx, actor.orgId, projectId);
       const existing = await tx.listApiKeys(actor.orgId, projectId);
-      if (existing.filter((k) => k.status === "active").length >= MAX_ACTIVE_KEYS) throw new ConflictError(`at most ${String(MAX_ACTIVE_KEYS)} active keys per project`);
-      return this.issueKey(tx, actor, projectId, input.label, scopes, input.env ?? "live", "key.create");
+      if (existing.filter((k) => k.status === "active").length >= MAX_ACTIVE_KEYS)
+        throw new ConflictError(`at most ${String(MAX_ACTIVE_KEYS)} active keys per project`);
+      return this.issueKey(
+        tx,
+        actor,
+        projectId,
+        input.label,
+        scopes,
+        input.env ?? "live",
+        "key.create",
+      );
     });
     return { ...result, propagation: await this.flush(actor.orgId) };
   }
@@ -173,7 +280,16 @@ export class ControlPlane {
   }
 
   /** Issues a replacement key; the old one keeps working for the grace period, then is revoked automatically. */
-  async rotateApiKey(actor: Actor, projectId: string, keyId: string): Promise<{ key: string; apiKey: ApiKeyView; oldKeyValidUntil: number; propagation: Propagation }> {
+  async rotateApiKey(
+    actor: Actor,
+    projectId: string,
+    keyId: string,
+  ): Promise<{
+    key: string;
+    apiKey: ApiKeyView;
+    oldKeyValidUntil: number;
+    propagation: Propagation;
+  }> {
     await this.begin(actor, "key.rotate", "admin");
     const out = await this.store.transaction(actor.orgId, async (tx) => {
       const old = await this.mustKey(tx, actor.orgId, projectId, keyId);
@@ -181,13 +297,26 @@ export class ControlPlane {
       if (old.rotatingUntil !== null) throw new ConflictError("key is already being rotated");
       const until = this.clock() + (this.options.rotationGraceMs ?? 24 * 3_600_000);
       await tx.saveApiKey({ ...old, rotatingUntil: until });
-      const issued = await this.issueKey(tx, actor, projectId, old.label === "" ? "rotated" : `${old.label} (rotated)`, old.scopes, "live", "key.rotate", { replaces: keyId, oldKeyValidUntil: until });
+      const issued = await this.issueKey(
+        tx,
+        actor,
+        projectId,
+        old.label === "" ? "rotated" : `${old.label} (rotated)`,
+        old.scopes,
+        "live",
+        "key.rotate",
+        { replaces: keyId, oldKeyValidUntil: until },
+      );
       return { ...issued, oldKeyValidUntil: until };
     });
     return { ...out, propagation: await this.flush(actor.orgId) };
   }
 
-  async revokeApiKey(actor: Actor, projectId: string, keyId: string): Promise<{ propagation: Propagation }> {
+  async revokeApiKey(
+    actor: Actor,
+    projectId: string,
+    keyId: string,
+  ): Promise<{ propagation: Propagation }> {
     await this.begin(actor, "key.revoke", "admin");
     await this.store.transaction(actor.orgId, async (tx) => {
       const k = await this.mustKey(tx, actor.orgId, projectId, keyId);
@@ -200,7 +329,9 @@ export class ControlPlane {
   async systemFinalizeRotations(): Promise<number> {
     const due = await this.store.listExpiredRotations(this.clock());
     for (const k of due) {
-      await this.store.transaction(k.orgId, (tx) => this.revokeInTx(tx, { userId: "system", orgId: k.orgId }, k, "rotation_expired"));
+      await this.store.transaction(k.orgId, (tx) =>
+        this.revokeInTx(tx, { userId: "system", orgId: k.orgId }, k, "rotation_expired"),
+      );
     }
     await this.flush(null);
     return due.length;
@@ -221,33 +352,65 @@ export class ControlPlane {
     return r;
   }
 
-  async listRuleVersions(actor: Actor, projectId: string, ruleKey: string): Promise<RuleVersionRecord[]> {
+  async listRuleVersions(
+    actor: Actor,
+    projectId: string,
+    ruleKey: string,
+  ): Promise<RuleVersionRecord[]> {
     await this.begin(actor, "rule.versions", "viewer");
     await this.mustProject(this.store, actor.orgId, projectId);
     return this.store.listRuleVersions(actor.orgId, projectId, ruleKey);
   }
 
-  async createRule(actor: Actor, projectId: string, input: unknown, opts: { idempotencyKey?: string } = {}): Promise<RuleWriteResult> {
+  async createRule(
+    actor: Actor,
+    projectId: string,
+    input: unknown,
+    opts: { idempotencyKey?: string } = {},
+  ): Promise<RuleWriteResult> {
     await this.begin(actor, "rule.create", "admin");
     const spec = this.validated(input);
     return this.writeRule(actor, "rule.create", projectId, spec, 0, opts.idempotencyKey);
   }
 
   /** `ifMatch` is the rule version the client loaded (HTTP If-Match). Required: no blind overwrites. */
-  async updateRule(actor: Actor, projectId: string, ruleKey: string, input: unknown, opts: { ifMatch?: number; idempotencyKey?: string }): Promise<RuleWriteResult> {
+  async updateRule(
+    actor: Actor,
+    projectId: string,
+    ruleKey: string,
+    input: unknown,
+    opts: { ifMatch?: number; idempotencyKey?: string },
+  ): Promise<RuleWriteResult> {
     await this.begin(actor, "rule.update", "admin");
     const spec = this.validated(input);
-    if (spec.id !== ruleKey) throw new ValidationFailedError([{ path: "id", message: "must equal the rule key in the URL" }]);
+    if (spec.id !== ruleKey)
+      throw new ValidationFailedError([
+        { path: "id", message: "must equal the rule key in the URL" },
+      ]);
     if (opts.ifMatch === undefined) throw new PreconditionRequiredError("If-Match is required");
     return this.writeRule(actor, "rule.update", projectId, spec, opts.ifMatch, opts.idempotencyKey);
   }
 
   /** "Test this rule": replays synthetic traffic against a draft without saving or publishing anything. */
-  async simulate(actor: Actor, projectId: string, input: unknown, options: { pattern?: TrafficPattern; subjects?: number; ratePerSecond?: number; durationMs?: number } = {}) {
+  async simulate(
+    actor: Actor,
+    projectId: string,
+    input: unknown,
+    options: {
+      pattern?: TrafficPattern;
+      subjects?: number;
+      ratePerSecond?: number;
+      durationMs?: number;
+    } = {},
+  ) {
     await this.begin(actor, "rule.simulate", "viewer");
     await this.mustProject(this.store, actor.orgId, projectId);
     const spec = this.validated(input);
-    const traffic = syntheticTraffic(options.pattern ?? "attack", { subjects: Math.min(options.subjects ?? 3, 50), ratePerSecond: Math.min(options.ratePerSecond ?? 1, 100), durationMs: Math.min(options.durationMs ?? 60_000, 3_600_000) });
+    const traffic = syntheticTraffic(options.pattern ?? "attack", {
+      subjects: Math.min(options.subjects ?? 3, 50),
+      ratePerSecond: Math.min(options.ratePerSecond ?? 1, 100),
+      durationMs: Math.min(options.durationMs ?? 60_000, 3_600_000),
+    });
     const { decisions, summary } = simulateRule(spec, traffic);
     return { summary, sample: decisions.slice(0, 200) };
   }
@@ -259,7 +422,11 @@ export class ControlPlane {
     return this.store.getLists(actor.orgId, projectId);
   }
 
-  async setLists(actor: Actor, projectId: string, lists: Lists): Promise<{ propagation: Propagation }> {
+  async setLists(
+    actor: Actor,
+    projectId: string,
+    lists: Lists,
+  ): Promise<{ propagation: Propagation }> {
     await this.begin(actor, "lists.set", "admin");
     this.validateLists(lists);
     await this.store.transaction(actor.orgId, async (tx) => {
@@ -278,11 +445,23 @@ export class ControlPlane {
     return this.store.listAudit(actor.orgId, Math.min(Math.max(1, limit), 200));
   }
 
-  async getOnboardingStatus(actor: Actor, projectId: string, probe: { firstCheckSeenAt(projectId: string): Promise<number | null> }): Promise<{ hasActiveKey: boolean; hasRule: boolean; firstCheckSeenAt: number | null }> {
+  async getOnboardingStatus(
+    actor: Actor,
+    projectId: string,
+    probe: { firstCheckSeenAt(projectId: string): Promise<number | null> },
+  ): Promise<{ hasActiveKey: boolean; hasRule: boolean; firstCheckSeenAt: number | null }> {
     await this.begin(actor, "onboarding.status", "viewer");
     await this.mustProject(this.store, actor.orgId, projectId);
-    const [keys, rules, seen] = await Promise.all([this.store.listApiKeys(actor.orgId, projectId), this.store.listRules(actor.orgId, projectId), probe.firstCheckSeenAt(projectId)]);
-    return { hasActiveKey: keys.some((k) => k.status === "active"), hasRule: rules.length > 0, firstCheckSeenAt: seen };
+    const [keys, rules, seen] = await Promise.all([
+      this.store.listApiKeys(actor.orgId, projectId),
+      this.store.listRules(actor.orgId, projectId),
+      probe.firstCheckSeenAt(projectId),
+    ]);
+    return {
+      hasActiveKey: keys.some((k) => k.status === "active"),
+      hasRule: rules.length > 0,
+      firstCheckSeenAt: seen,
+    };
   }
 
   // ---- propagation ---------------------------------------------------------------------------
@@ -298,9 +477,13 @@ export class ControlPlane {
     try {
       for (const e of pending) {
         if (e.kind === "config_snapshot") {
-          if (newest.get(e.projectId) === e.id) await this.options.publisher.publishSnapshot(e.payload as ProjectConfig);
+          if (newest.get(e.projectId) === e.id)
+            await this.options.publisher.publishSnapshot(e.payload as ProjectConfig);
         } else if (e.kind === "key_projection") {
-          const p = e.payload as { hash: string; projection: Parameters<DataPlanePublisher["setKeyProjection"]>[1] };
+          const p = e.payload as {
+            hash: string;
+            projection: Parameters<DataPlanePublisher["setKeyProjection"]>[1];
+          };
           await this.options.publisher.setKeyProjection(p.hash, p.projection);
         } else {
           await this.options.publisher.revokeKey((e.payload as { hash: string }).hash);
@@ -327,8 +510,24 @@ export class ControlPlane {
     if (role === null || LEVEL[role] < LEVEL[need]) throw new ForbiddenError("forbidden");
   }
 
-  private async audit(tx: ControlStore, actor: Actor, action: string, targetType: string, targetId: string, diff: unknown): Promise<void> {
-    await tx.appendAudit({ orgId: actor.orgId, actorId: actor.userId, action, targetType, targetId, diff, ip: actor.ip ?? null, at: this.clock() });
+  private async audit(
+    tx: ControlStore,
+    actor: Actor,
+    action: string,
+    targetType: string,
+    targetId: string,
+    diff: unknown,
+  ): Promise<void> {
+    await tx.appendAudit({
+      orgId: actor.orgId,
+      actorId: actor.userId,
+      action,
+      targetType,
+      targetId,
+      diff,
+      ip: actor.ip ?? null,
+      at: this.clock(),
+    });
   }
 
   private async mustProject(s: ControlStore, orgId: string, projectId: string): Promise<Project> {
@@ -337,14 +536,20 @@ export class ControlPlane {
     return p;
   }
 
-  private async mustKey(s: ControlStore, orgId: string, projectId: string, keyId: string): Promise<ApiKeyRecord> {
+  private async mustKey(
+    s: ControlStore,
+    orgId: string,
+    projectId: string,
+    keyId: string,
+  ): Promise<ApiKeyRecord> {
     const k = await s.getApiKey(orgId, keyId);
     if (k === null || k.projectId !== projectId) throw new NotFoundError("key not found");
     return k;
   }
 
   private async assertNotLastOwner(tx: ControlStore, orgId: string): Promise<void> {
-    if ((await tx.listMembers(orgId)).filter((m) => m.role === "owner").length <= 1) throw new ConflictError("an organization must keep at least one owner");
+    if ((await tx.listMembers(orgId)).filter((m) => m.role === "owner").length <= 1)
+      throw new ConflictError("an organization must keep at least one owner");
   }
 
   private validated(input: unknown): Rule {
@@ -355,7 +560,13 @@ export class ControlPlane {
 
   private validateScopes(scopes: readonly string[]): KeyScope[] {
     const bad = scopes.filter((s) => !KEY_SCOPES.includes(s as KeyScope));
-    if (scopes.length === 0 || bad.length > 0) throw new ValidationFailedError([{ path: "scopes", message: `choose from ${KEY_SCOPES.join(", ")}${bad.length > 0 ? `; unknown: ${bad.join(", ")}` : ""}` }]);
+    if (scopes.length === 0 || bad.length > 0)
+      throw new ValidationFailedError([
+        {
+          path: "scopes",
+          message: `choose from ${KEY_SCOPES.join(", ")}${bad.length > 0 ? `; unknown: ${bad.join(", ")}` : ""}`,
+        },
+      ]);
     return [...new Set(scopes)] as KeyScope[];
   }
 
@@ -365,12 +576,19 @@ export class ControlPlane {
       if (entries.length > 1000) issues.push({ path: name, message: "at most 1000 entries" });
       entries.forEach((e, i) => {
         const path = `${name}[${String(i)}]`;
-        if (!["ip", "api_key", "user"].includes(e.type) || e.value === "" || e.value.length > 256) { issues.push({ path, message: "invalid entry" }); return; }
+        if (!["ip", "api_key", "user"].includes(e.type) || e.value === "" || e.value.length > 256) {
+          issues.push({ path, message: "invalid entry" });
+          return;
+        }
         if (e.type !== "ip") return;
         const [addr = "", prefix] = e.value.split("/");
         const family = isIP(addr);
         const max = family === 4 ? 32 : 128;
-        if (family === 0 || (prefix !== undefined && !(/^\d{1,3}$/.test(prefix) && Number(prefix) <= max))) issues.push({ path, message: "not a valid IP or CIDR" });
+        if (
+          family === 0 ||
+          (prefix !== undefined && !(/^\d{1,3}$/.test(prefix) && Number(prefix) <= max))
+        )
+          issues.push({ path, message: "not a valid IP or CIDR" });
       });
     };
     check(lists.allowlist, "allowlist");
@@ -379,10 +597,19 @@ export class ControlPlane {
   }
 
   private async snapshot(tx: ControlStore, project: Project): Promise<ProjectConfig> {
-    const [rules, lists] = await Promise.all([tx.listRules(project.orgId, project.id), tx.getLists(project.orgId, project.id)]);
+    const [rules, lists] = await Promise.all([
+      tx.listRules(project.orgId, project.id),
+      tx.getLists(project.orgId, project.id),
+    ]);
     return {
-      id: project.id, name: project.name, version: project.configVersion, failMode: project.failMode, trustedProxyDepth: project.trustedProxyDepth,
-      allowlist: lists.allowlist, denylist: lists.denylist, rules: rules.sort((a, b) => a.key.localeCompare(b.key)).map((r) => r.spec),
+      id: project.id,
+      name: project.name,
+      version: project.configVersion,
+      failMode: project.failMode,
+      trustedProxyDepth: project.trustedProxyDepth,
+      allowlist: lists.allowlist,
+      denylist: lists.denylist,
+      rules: rules.sort((a, b) => a.key.localeCompare(b.key)).map((r) => r.spec),
     };
   }
 
@@ -390,67 +617,136 @@ export class ControlPlane {
   private async bump(tx: ControlStore, project: Project): Promise<Project> {
     const next = { ...project, configVersion: project.configVersion + 1 };
     await tx.saveProject(next);
-    await tx.enqueueOutbox(project.orgId, project.id, "config_snapshot", await this.snapshot(tx, next));
+    await tx.enqueueOutbox(
+      project.orgId,
+      project.id,
+      "config_snapshot",
+      await this.snapshot(tx, next),
+    );
     return next;
   }
 
-  private async issueKey(tx: ControlStore, actor: Actor, projectId: string, label: string, scopes: readonly KeyScope[], env: "live" | "test", action: string, extra: Record<string, unknown> = {}): Promise<{ key: string; apiKey: ApiKeyView }> {
+  private async issueKey(
+    tx: ControlStore,
+    actor: Actor,
+    projectId: string,
+    label: string,
+    scopes: readonly KeyScope[],
+    env: "live" | "test",
+    action: string,
+    extra: Record<string, unknown> = {},
+  ): Promise<{ key: string; apiKey: ApiKeyView }> {
     let prefix = "";
-    do prefix = randomBytes(6).toString("hex").slice(0, 8); while (await tx.prefixExists(prefix));
+    do prefix = randomBytes(6).toString("hex").slice(0, 8);
+    while (await tx.prefixExists(prefix));
     const key = `gk_${env}_${prefix}_${randomBytes(32).toString("base64url")}`;
     const record: ApiKeyRecord = {
-      id: randomUUID(), orgId: actor.orgId, projectId, prefix, secretHash: hashApiKey(key, this.options.pepper), scopes, label,
-      status: "active", rotatingUntil: null, createdBy: actor.userId, createdAt: this.clock(), revokedAt: null,
+      id: randomUUID(),
+      orgId: actor.orgId,
+      projectId,
+      prefix,
+      secretHash: hashApiKey(key, this.options.pepper),
+      scopes,
+      label,
+      status: "active",
+      rotatingUntil: null,
+      createdBy: actor.userId,
+      createdAt: this.clock(),
+      revokedAt: null,
     };
     await tx.insertApiKey(record);
-    await tx.enqueueOutbox(actor.orgId, projectId, "key_projection", { hash: record.secretHash, projection: { keyId: record.id, projectId, scopes, status: "active" } });
+    await tx.enqueueOutbox(actor.orgId, projectId, "key_projection", {
+      hash: record.secretHash,
+      projection: { keyId: record.id, projectId, scopes, status: "active" },
+    });
     // The audit diff deliberately excludes the secret and its hash.
-    await this.audit(tx, actor, action, "api_key", record.id, { after: { prefix, label, scopes, env }, ...extra });
+    await this.audit(tx, actor, action, "api_key", record.id, {
+      after: { prefix, label, scopes, env },
+      ...extra,
+    });
     return { key, apiKey: view(record) };
   }
 
-  private async revokeInTx(tx: ControlStore, actor: Actor, k: ApiKeyRecord, reason?: string): Promise<void> {
+  private async revokeInTx(
+    tx: ControlStore,
+    actor: Actor,
+    k: ApiKeyRecord,
+    reason?: string,
+  ): Promise<void> {
     if (k.status === "revoked") return;
     await tx.saveApiKey({ ...k, status: "revoked", revokedAt: this.clock() });
     await tx.enqueueOutbox(k.orgId, k.projectId, "key_revoked", { hash: k.secretHash });
-    await this.audit(tx, actor, "key.revoke", "api_key", k.id, { before: { prefix: k.prefix, status: k.status }, ...(reason === undefined ? {} : { reason }) });
+    await this.audit(tx, actor, "key.revoke", "api_key", k.id, {
+      before: { prefix: k.prefix, status: k.status },
+      ...(reason === undefined ? {} : { reason }),
+    });
   }
 
-  private async writeRule(actor: Actor, action: string, projectId: string, spec: Rule, expected: number, idempotencyKey: string | undefined): Promise<RuleWriteResult> {
+  private async writeRule(
+    actor: Actor,
+    action: string,
+    projectId: string,
+    spec: Rule,
+    expected: number,
+    idempotencyKey: string | undefined,
+  ): Promise<RuleWriteResult> {
     const requestHash = sha({ action, projectId, expected, spec });
-    const result = await this.store.transaction(actor.orgId, async (tx): Promise<Omit<RuleWriteResult, "propagation">> => {
-      if (idempotencyKey !== undefined) {
-        const prior = await tx.getIdempotent(actor.orgId, idempotencyKey);
-        if (prior !== null) {
-          if (prior.requestHash !== requestHash) throw new IdempotencyConflictError("Idempotency-Key was already used with a different request");
-          return { ...(prior.response as Omit<RuleWriteResult, "propagation">), replayed: true };
+    const result = await this.store.transaction(
+      actor.orgId,
+      async (tx): Promise<Omit<RuleWriteResult, "propagation">> => {
+        if (idempotencyKey !== undefined) {
+          const prior = await tx.getIdempotent(actor.orgId, idempotencyKey);
+          if (prior !== null) {
+            if (prior.requestHash !== requestHash)
+              throw new IdempotencyConflictError(
+                "Idempotency-Key was already used with a different request",
+              );
+            return { ...(prior.response as Omit<RuleWriteResult, "propagation">), replayed: true };
+          }
         }
-      }
-      const project = await this.mustProject(tx, actor.orgId, projectId);
-      const existing = await tx.getRule(actor.orgId, projectId, spec.id);
-      if (expected === 0 && existing !== null) throw new ConflictError("rule already exists");
-      if (expected > 0 && existing === null) throw new NotFoundError("rule not found");
-      if (existing !== null && existing.version !== expected) throw new PreconditionFailedError(existing.version);
+        const project = await this.mustProject(tx, actor.orgId, projectId);
+        const existing = await tx.getRule(actor.orgId, projectId, spec.id);
+        if (expected === 0 && existing !== null) throw new ConflictError("rule already exists");
+        if (expected > 0 && existing === null) throw new NotFoundError("rule not found");
+        if (existing !== null && existing.version !== expected)
+          throw new PreconditionFailedError(existing.version);
 
-      let record: RuleRecord;
-      let configVersion = project.configVersion;
-      if (existing !== null && canonical(existing.spec) === canonical(spec)) {
-        record = existing; // saving an unchanged rule creates no version and propagates nothing
-      } else {
-        record = { orgId: actor.orgId, projectId, key: spec.id, version: expected + 1, spec, updatedBy: actor.userId, updatedAt: this.clock() };
-        try {
-          await tx.writeRuleVersion(record, expected);
-        } catch (error) {
-          if (error instanceof ConflictError) throw new PreconditionFailedError((await tx.getRule(actor.orgId, projectId, spec.id))?.version ?? 0);
-          throw error;
+        let record: RuleRecord;
+        let configVersion = project.configVersion;
+        if (existing !== null && canonical(existing.spec) === canonical(spec)) {
+          record = existing; // saving an unchanged rule creates no version and propagates nothing
+        } else {
+          record = {
+            orgId: actor.orgId,
+            projectId,
+            key: spec.id,
+            version: expected + 1,
+            spec,
+            updatedBy: actor.userId,
+            updatedAt: this.clock(),
+          };
+          try {
+            await tx.writeRuleVersion(record, expected);
+          } catch (error) {
+            if (error instanceof ConflictError)
+              throw new PreconditionFailedError(
+                (await tx.getRule(actor.orgId, projectId, spec.id))?.version ?? 0,
+              );
+            throw error;
+          }
+          configVersion = (await this.bump(tx, project)).configVersion;
+          await this.audit(tx, actor, action, "rule", `${projectId}/${spec.id}`, {
+            before: existing?.spec ?? null,
+            after: spec,
+            version: record.version,
+          });
         }
-        configVersion = (await this.bump(tx, project)).configVersion;
-        await this.audit(tx, actor, action, "rule", `${projectId}/${spec.id}`, { before: existing?.spec ?? null, after: spec, version: record.version });
-      }
-      const response = { rule: record, configVersion, replayed: false };
-      if (idempotencyKey !== undefined) await tx.putIdempotent(actor.orgId, idempotencyKey, requestHash, response);
-      return response;
-    });
+        const response = { rule: record, configVersion, replayed: false };
+        if (idempotencyKey !== undefined)
+          await tx.putIdempotent(actor.orgId, idempotencyKey, requestHash, response);
+        return response;
+      },
+    );
     return { ...result, propagation: await this.flush(actor.orgId) };
   }
 }

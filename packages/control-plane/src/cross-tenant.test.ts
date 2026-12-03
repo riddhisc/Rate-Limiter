@@ -19,37 +19,92 @@ const ACTOR_METHODS: Record<string, { kind: "resource" | "org"; call: Call }> = 
   listMembers: { kind: "org", call: (cp, a) => cp.listMembers(a) },
   setMember: { kind: "org", call: (cp, a) => cp.setMember(a, "evil", "owner") },
   removeMember: { kind: "org", call: (cp, a) => cp.removeMember(a, "ownerA") },
-  createProject: { kind: "org", call: (cp, a) => cp.createProject(a, { slug: "evil", name: "Evil" }) },
+  createProject: {
+    kind: "org",
+    call: (cp, a) => cp.createProject(a, { slug: "evil", name: "Evil" }),
+  },
   listProjects: { kind: "org", call: (cp, a) => cp.listProjects(a) },
   getProject: { kind: "resource", call: (cp, a, c) => cp.getProject(a, c.w.projectA.id) },
-  updateProject: { kind: "resource", call: (cp, a, c) => cp.updateProject(a, c.w.projectA.id, { failMode: "closed" }) },
+  updateProject: {
+    kind: "resource",
+    call: (cp, a, c) => cp.updateProject(a, c.w.projectA.id, { failMode: "closed" }),
+  },
   deleteProject: { kind: "resource", call: (cp, a, c) => cp.deleteProject(a, c.w.projectA.id) },
-  createApiKey: { kind: "resource", call: (cp, a, c) => cp.createApiKey(a, c.w.projectA.id, { label: "evil", scopes: ["check"] }) },
+  createApiKey: {
+    kind: "resource",
+    call: (cp, a, c) => cp.createApiKey(a, c.w.projectA.id, { label: "evil", scopes: ["check"] }),
+  },
   listApiKeys: { kind: "resource", call: (cp, a, c) => cp.listApiKeys(a, c.w.projectA.id) },
-  rotateApiKey: { kind: "resource", call: (cp, a, c) => cp.rotateApiKey(a, c.w.projectA.id, c.keyId) },
-  revokeApiKey: { kind: "resource", call: (cp, a, c) => cp.revokeApiKey(a, c.w.projectA.id, c.keyId) },
+  rotateApiKey: {
+    kind: "resource",
+    call: (cp, a, c) => cp.rotateApiKey(a, c.w.projectA.id, c.keyId),
+  },
+  revokeApiKey: {
+    kind: "resource",
+    call: (cp, a, c) => cp.revokeApiKey(a, c.w.projectA.id, c.keyId),
+  },
   listRules: { kind: "resource", call: (cp, a, c) => cp.listRules(a, c.w.projectA.id) },
   getRule: { kind: "resource", call: (cp, a, c) => cp.getRule(a, c.w.projectA.id, "login") },
-  listRuleVersions: { kind: "resource", call: (cp, a, c) => cp.listRuleVersions(a, c.w.projectA.id, "login") },
-  createRule: { kind: "resource", call: (cp, a, c) => cp.createRule(a, c.w.projectA.id, { ...RULE, id: "evil" }) },
-  updateRule: { kind: "resource", call: (cp, a, c) => cp.updateRule(a, c.w.projectA.id, "login", { ...RULE, limit: 1_000_000 }, { ifMatch: 1 }) },
+  listRuleVersions: {
+    kind: "resource",
+    call: (cp, a, c) => cp.listRuleVersions(a, c.w.projectA.id, "login"),
+  },
+  createRule: {
+    kind: "resource",
+    call: (cp, a, c) => cp.createRule(a, c.w.projectA.id, { ...RULE, id: "evil" }),
+  },
+  updateRule: {
+    kind: "resource",
+    call: (cp, a, c) =>
+      cp.updateRule(a, c.w.projectA.id, "login", { ...RULE, limit: 1_000_000 }, { ifMatch: 1 }),
+  },
   simulate: { kind: "resource", call: (cp, a, c) => cp.simulate(a, c.w.projectA.id, RULE) },
   getLists: { kind: "resource", call: (cp, a, c) => cp.getLists(a, c.w.projectA.id) },
-  setLists: { kind: "resource", call: (cp, a, c) => cp.setLists(a, c.w.projectA.id, { allowlist: [{ type: "ip", value: "0.0.0.0/0" }], denylist: [] }) },
+  setLists: {
+    kind: "resource",
+    call: (cp, a, c) =>
+      cp.setLists(a, c.w.projectA.id, {
+        allowlist: [{ type: "ip", value: "0.0.0.0/0" }],
+        denylist: [],
+      }),
+  },
   listAudit: { kind: "org", call: (cp, a) => cp.listAudit(a, 200) },
-  getOnboardingStatus: { kind: "resource", call: (cp, a, c) => cp.getOnboardingStatus(a, c.w.projectA.id, { firstCheckSeenAt: () => Promise.resolve(null) }) },
+  getOnboardingStatus: {
+    kind: "resource",
+    call: (cp, a, c) =>
+      cp.getOnboardingStatus(a, c.w.projectA.id, { firstCheckSeenAt: () => Promise.resolve(null) }),
+  },
 };
 
 // Not callable by an end user with an Actor: org bootstrap, background jobs, and private helpers.
 const NOT_ACTOR_METHODS = new Set([
-  "constructor", "createOrg", "listOrgs", "flush", "systemFinalizeRotations",
-  "limit", "begin", "audit", "mustProject", "mustKey", "assertNotLastOwner", "validated", "validateScopes",
-  "validateLists", "snapshot", "bump", "issueKey", "revokeInTx", "writeRule",
+  "constructor",
+  "createOrg",
+  "listOrgs",
+  "flush",
+  "systemFinalizeRotations",
+  "limit",
+  "begin",
+  "audit",
+  "mustProject",
+  "mustKey",
+  "assertNotLastOwner",
+  "validated",
+  "validateScopes",
+  "validateLists",
+  "snapshot",
+  "bump",
+  "issueKey",
+  "revokeInTx",
+  "writeRule",
 ]);
 
 async function setup(): Promise<{ w: World; ctx: Ctx }> {
   const w = await makeWorld();
-  const { apiKey } = await w.cp.createApiKey(w.adminA, w.projectA.id, { label: "prod", scopes: ["check"] });
+  const { apiKey } = await w.cp.createApiKey(w.adminA, w.projectA.id, {
+    label: "prod",
+    scopes: ["check"],
+  });
   await w.cp.createRule(w.adminA, w.projectA.id, RULE);
   return { w, ctx: { w, keyId: apiKey.id } };
 }
@@ -63,13 +118,18 @@ const state = async (w: World, keyId: string) => ({
   members: await w.store.listMembers(w.orgA.id),
   audit: (await w.store.listAudit(w.orgA.id, 1000)).length,
   // only org A's data-plane traffic: org B legitimately publishes its own changes
-  dataPlaneForA: w.publisher.snapshots.filter((s) => s.id === w.projectA.id).length + w.publisher.projections.filter((p) => p.projection.projectId === w.projectA.id).length + w.publisher.revoked.length,
+  dataPlaneForA:
+    w.publisher.snapshots.filter((s) => s.id === w.projectA.id).length +
+    w.publisher.projections.filter((p) => p.projection.projectId === w.projectA.id).length +
+    w.publisher.revoked.length,
   keyId,
 });
 
 describe("cross-tenant access", () => {
   it("every actor method is covered by this test (new methods must be added here)", () => {
-    const methods = Object.getOwnPropertyNames(ControlPlane.prototype).filter((n) => !NOT_ACTOR_METHODS.has(n));
+    const methods = Object.getOwnPropertyNames(ControlPlane.prototype).filter(
+      (n) => !NOT_ACTOR_METHODS.has(n),
+    );
     expect(methods.sort()).toEqual(Object.keys(ACTOR_METHODS).sort());
   });
 
@@ -90,7 +150,8 @@ describe("cross-tenant access", () => {
       } else {
         const result = await call(w.cp, w.ownerB, ctx).catch(() => undefined);
         const text = JSON.stringify(result ?? null);
-        for (const secret of [w.orgA.id, w.projectA.id, ctx.keyId, "ownerA", "adminA", "viewerA"]) expect(text).not.toContain(secret);
+        for (const secret of [w.orgA.id, w.projectA.id, ctx.keyId, "ownerA", "adminA", "viewerA"])
+          expect(text).not.toContain(secret);
       }
       expect(await state(w, ctx.keyId)).toEqual(before);
     });

@@ -23,7 +23,8 @@ export function quantile(hist: readonly number[], q: number): number {
   let seen = 0;
   for (let i = 0; i < HIST_LEN; i++) {
     seen += hist[i] ?? 0;
-    if (seen >= target) return LATENCY_BOUNDS_MS[i] ?? (LATENCY_BOUNDS_MS[HIST_LEN - 2] ?? 1000) * 2;
+    if (seen >= target)
+      return LATENCY_BOUNDS_MS[i] ?? (LATENCY_BOUNDS_MS[HIST_LEN - 2] ?? 1000) * 2;
   }
   return 0;
 }

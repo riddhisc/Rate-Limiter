@@ -3,7 +3,10 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
   "devDependencies": {
     "@gatekeeper/core": "workspace:*",
     "@gatekeeper/sdk": "workspace:*",

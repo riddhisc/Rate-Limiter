@@ -10,5 +10,7 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-export const randInt = (r: () => number, lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
-export const pick = <T>(r: () => number, items: readonly T[]): T => items[Math.floor(r() * items.length)] as T;
+export const randInt = (r: () => number, lo: number, hi: number): number =>
+  lo + Math.floor(r() * (hi - lo + 1));
+export const pick = <T>(r: () => number, items: readonly T[]): T =>
+  items[Math.floor(r() * items.length)] as T;

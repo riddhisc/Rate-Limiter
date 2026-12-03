@@ -12,6 +12,9 @@ import { guard, type GuardOptions, type GuardResult } from "./fetch.js";
  *     return NextResponse.next({ headers: g.headers });
  *   }
  */
-export function createGate(gk: Gatekeeper, options: GuardOptions = {}): (req: Request) => Promise<GuardResult> {
+export function createGate(
+  gk: Gatekeeper,
+  options: GuardOptions = {},
+): (req: Request) => Promise<GuardResult> {
   return (req) => guard(gk, req, options);
 }

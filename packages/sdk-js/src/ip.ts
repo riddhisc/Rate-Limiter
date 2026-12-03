@@ -1,4 +1,5 @@
-export type HeaderSource = { get(name: string): string | null } | Readonly<Record<string, string | string[] | undefined>>;
+export type HeaderSource =
+  { get(name: string): string | null } | Readonly<Record<string, string | string[] | undefined>>;
 
 export interface IpOptions {
   readonly trustedProxyDepth: number;
@@ -62,7 +63,10 @@ export function resolveClientIp(headers: HeaderSource, options: IpOptions): IpRe
   if (depth > 0) {
     const xff = header(headers, "x-forwarded-for");
     if (xff !== undefined && xff.trim() !== "") {
-      const entries = xff.split(",").map((e) => e.trim()).filter((e) => e !== "");
+      const entries = xff
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => e !== "");
       const picked = entries[entries.length - depth];
       const ip = picked === undefined ? null : normaliseIp(picked);
       if (ip !== null) return { ip, source: "x-forwarded-for" };
@@ -76,7 +80,11 @@ export function resolveClientIp(headers: HeaderSource, options: IpOptions): IpRe
       }
     }
     if (remote !== null) {
-      return { ip: remote, source: "remote-address", warning: `trustedProxyDepth is ${String(depth)} but no usable X-Forwarded-For was received; check the proxy sets it` };
+      return {
+        ip: remote,
+        source: "remote-address",
+        warning: `trustedProxyDepth is ${String(depth)} but no usable X-Forwarded-For was received; check the proxy sets it`,
+      };
     }
   }
 
@@ -84,6 +92,7 @@ export function resolveClientIp(headers: HeaderSource, options: IpOptions): IpRe
   return {
     ip: "unknown",
     source: "unknown",
-    warning: "could not determine the client IP; every request will share one bucket. Set trustedProxyDepth or clientIpHeader",
+    warning:
+      "could not determine the client IP; every request will share one bucket. Set trustedProxyDepth or clientIpHeader",
   };
 }

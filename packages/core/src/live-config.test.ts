@@ -27,13 +27,26 @@ const config = (id: string, version: number, limit: number): ProjectConfig => ({
   trustedProxyDepth: 0,
   allowlist: [],
   denylist: [],
-  rules: [{ id: "r", routes: ["/x"], algorithm: "fixed_window", limit, windowMs: 60_000, burst: 0, leaseTtlMs: 1000, penalty: NO_PENALTY }],
+  rules: [
+    {
+      id: "r",
+      routes: ["/x"],
+      algorithm: "fixed_window",
+      limit,
+      windowMs: 60_000,
+      burst: 0,
+      leaseTtlMs: 1000,
+      penalty: NO_PENALTY,
+    },
+  ],
 });
-const limitOf = async (live: LiveConfig, id: string): Promise<number | undefined> => (await live.get(id))?.rules[0]?.limit;
+const limitOf = async (live: LiveConfig, id: string): Promise<number | undefined> =>
+  (await live.get(id))?.rules[0]?.limit;
 const until = async (fn: () => Promise<boolean>, timeoutMs: number): Promise<number> => {
   const start = Date.now();
   while (!(await fn())) {
-    if (Date.now() - start > timeoutMs) throw new Error(`condition not met within ${String(timeoutMs)}ms`);
+    if (Date.now() - start > timeoutMs)
+      throw new Error(`condition not met within ${String(timeoutMs)}ms`);
     await new Promise((r) => setTimeout(r, 10));
   }
   return Date.now() - start;

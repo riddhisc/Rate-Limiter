@@ -1,16 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { Gatekeeper } from "./client.js";
-import { expressMiddleware, type ExpressLikeRequest, type ExpressLikeResponse } from "./adapters/express.js";
+import {
+  expressMiddleware,
+  type ExpressLikeRequest,
+  type ExpressLikeResponse,
+} from "./adapters/express.js";
 import { guard, withGatekeeper } from "./adapters/fetch.js";
 import { protectAction } from "./adapters/actions.js";
 import { rateLimitHeaders } from "./headers.js";
 import { RateLimitError } from "./types.js";
 
-const api = (decision: "allow" | "deny" | "challenge", extra: Record<string, unknown> = {}): typeof fetch =>
+const api =
+  (decision: "allow" | "deny" | "challenge", extra: Record<string, unknown> = {}): typeof fetch =>
   () =>
     Promise.resolve(
       new Response(
-        JSON.stringify({ decision, reason: decision === "allow" ? "ok" : "rate_limited", limit: 5, remaining: decision === "allow" ? 4 : 0, resetMs: 30_000, retryAfterMs: decision === "allow" ? 0 : 12_300, policy: "5;w=60", ...extra }),
+        JSON.stringify({
+          decision,
+          reason: decision === "allow" ? "ok" : "rate_limited",
+          limit: 5,
+          remaining: decision === "allow" ? 4 : 0,
+          resetMs: 30_000,
+          retryAfterMs: decision === "allow" ? 0 : 12_300,
+          policy: "5;w=60",
+          ...extra,
+        }),
         { status: 200 },
       ),
     );
@@ -19,9 +33,24 @@ const gkWith = (f: typeof fetch, opts: Partial<ConstructorParameters<typeof Gate
 
 describe("rateLimitHeaders", () => {
   it("emits IETF headers and Retry-After rounded up", () => {
-    const h = rateLimitHeaders({ allowed: false, decision: "deny", reason: "rate_limited", limit: 5, remaining: 0, resetMs: 30_000, retryAfterMs: 12_300, source: "api", policy: "5;w=60" });
+    const h = rateLimitHeaders({
+      allowed: false,
+      decision: "deny",
+      reason: "rate_limited",
+      limit: 5,
+      remaining: 0,
+      resetMs: 30_000,
+      retryAfterMs: 12_300,
+      source: "api",
+      policy: "5;w=60",
+    });
     expect(h).toEqual({
-      "x-gatekeeper-source": "api", "ratelimit-limit": "5", "ratelimit-remaining": "0", "ratelimit-reset": "30", "ratelimit-policy": "5;w=60", "retry-after": "13",
+      "x-gatekeeper-source": "api",
+      "ratelimit-limit": "5",
+      "ratelimit-remaining": "0",
+      "ratelimit-reset": "30",
+      "ratelimit-policy": "5;w=60",
+      "retry-after": "13",
     });
   });
 });
@@ -29,16 +58,33 @@ describe("rateLimitHeaders", () => {
 describe("expressMiddleware", () => {
   function run(gk: Gatekeeper) {
     const mw = expressMiddleware(gk);
-    const req: ExpressLikeRequest = { method: "post", url: "/api/login?x=1", headers: { "x-forwarded-for": "9.9.9.9, 203.0.113.4" }, socket: { remoteAddress: "10.0.0.1" } };
+    const req: ExpressLikeRequest = {
+      method: "post",
+      url: "/api/login?x=1",
+      headers: { "x-forwarded-for": "9.9.9.9, 203.0.113.4" },
+      socket: { remoteAddress: "10.0.0.1" },
+    };
     const out = { status: 0, headers: {} as Record<string, string>, body: "", nextCalled: false };
     const res: ExpressLikeResponse = {
       statusCode: 200,
-      setHeader(k, v) { out.headers[k] = v; },
-      end(b) { out.status = res.statusCode; out.body = b ?? ""; },
+      setHeader(k, v) {
+        out.headers[k] = v;
+      },
+      end(b) {
+        out.status = res.statusCode;
+        out.body = b ?? "";
+      },
     };
     return new Promise<typeof out>((resolve) => {
-      res.end = (b) => { out.status = res.statusCode; out.body = b ?? ""; resolve(out); };
-      mw(req, res, () => { out.nextCalled = true; resolve(out); });
+      res.end = (b) => {
+        out.status = res.statusCode;
+        out.body = b ?? "";
+        resolve(out);
+      };
+      mw(req, res, () => {
+        out.nextCalled = true;
+        resolve(out);
+      });
     });
   }
   it("calls next() with headers when allowed", async () => {
@@ -55,8 +101,17 @@ describe("expressMiddleware", () => {
   });
   it("sends the trusted-proxy IP and the route without the query string", async () => {
     let body: { subject: { value: string }; route: string; method: string } | undefined;
-    await run(gkWith((_, init) => { body = JSON.parse(String(init?.body)); return api("allow")("", undefined); }));
-    expect(body).toMatchObject({ subject: { value: "203.0.113.4" }, route: "/api/login", method: "POST" });
+    await run(
+      gkWith((_, init) => {
+        body = JSON.parse(String(init?.body));
+        return api("allow")("", undefined);
+      }),
+    );
+    expect(body).toMatchObject({
+      subject: { value: "203.0.113.4" },
+      route: "/api/login",
+      method: "POST",
+    });
   });
   it("fail-closed returns 503", async () => {
     const out = await run(gkWith(() => Promise.reject(new Error("down")), { failMode: "closed" }));
@@ -71,7 +126,10 @@ describe("fetch adapters (Next.js route handlers and middleware)", () => {
 
   it("withGatekeeper returns 429 without running the handler when denied", async () => {
     let ran = false;
-    const wrapped = withGatekeeper(gkWith(api("deny")), () => { ran = true; return new Response("ok"); });
+    const wrapped = withGatekeeper(gkWith(api("deny")), () => {
+      ran = true;
+      return new Response("ok");
+    });
     const res = await wrapped(request(), {});
     expect(ran).toBe(false);
     expect(res.status).toBe(429);
@@ -79,7 +137,10 @@ describe("fetch adapters (Next.js route handlers and middleware)", () => {
     expect(res.headers.get("ratelimit-limit")).toBe("5");
   });
   it("withGatekeeper passes through and adds RateLimit headers to the handler's response", async () => {
-    const wrapped = withGatekeeper(gkWith(api("allow")), () => new Response("hello", { status: 201, headers: { "x-own": "1" } }));
+    const wrapped = withGatekeeper(
+      gkWith(api("allow")),
+      () => new Response("hello", { status: 201, headers: { "x-own": "1" } }),
+    );
     const res = await wrapped(request(), {});
     expect(res.status).toBe(201);
     expect(await res.text()).toBe("hello");
@@ -88,8 +149,14 @@ describe("fetch adapters (Next.js route handlers and middleware)", () => {
   });
   it("guard supports a custom subject and plan", async () => {
     let body: { subject: { type: string; value: string }; plan: string } | undefined;
-    const gk = gkWith((_, init) => { body = JSON.parse(String(init?.body)); return api("allow")("", undefined); });
-    await guard(gk, request(), { subject: () => ({ type: "user", value: "u_42" }), plan: () => "pro" });
+    const gk = gkWith((_, init) => {
+      body = JSON.parse(String(init?.body));
+      return api("allow")("", undefined);
+    });
+    await guard(gk, request(), {
+      subject: () => ({ type: "user", value: "u_42" }),
+      plan: () => "pro",
+    });
     expect(body).toMatchObject({ subject: { type: "user", value: "u_42" }, plan: "pro" });
   });
   it("warns once when the client IP cannot be determined", async () => {
@@ -107,7 +174,11 @@ describe("protectAction", () => {
       protectAction(gkWith(api(decision)), async (email: string) => `welcome ${email}`, {
         route: "/login",
         getHeaders: () => new Headers({ "x-forwarded-for": "203.0.113.4" }),
-        subject: ({ ip, args }) => ({ type: "composite", value: "", parts: { ip, email: args[0] } }),
+        subject: ({ ip, args }) => ({
+          type: "composite",
+          value: "",
+          parts: { ip, email: args[0] },
+        }),
       });
     expect(await run("allow")("a@b.c")).toBe("welcome a@b.c");
     const err = await run("deny")("a@b.c").catch((e: unknown) => e);

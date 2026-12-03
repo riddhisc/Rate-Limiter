@@ -22,11 +22,18 @@ export interface GuardResult {
 }
 
 /** Framework-neutral primitive for Next.js middleware, route handlers, Hono, Workers... anything using Request/Response. */
-export async function guard(gk: Gatekeeper, req: Request, options: GuardOptions = {}): Promise<GuardResult> {
+export async function guard(
+  gk: Gatekeeper,
+  req: Request,
+  options: GuardOptions = {},
+): Promise<GuardResult> {
   const ip = clientIp(gk, req.headers, options.remoteAddress?.(req));
   const subject = options.subject ? await options.subject(req, ip) : ipSubject(ip);
   const plan = await options.plan?.(req);
-  const route = typeof options.route === "function" ? options.route(req) : (options.route ?? new URL(req.url).pathname);
+  const route =
+    typeof options.route === "function"
+      ? options.route(req)
+      : (options.route ?? new URL(req.url).pathname);
   const params: CheckParams = {
     subject,
     route,

@@ -1,5 +1,16 @@
 import type { ControlStore } from "./store.js";
-import type { ApiKeyRecord, AuditEntry, Lists, Organization, OutboxEntry, OutboxKind, Project, Role, RuleRecord, RuleVersionRecord } from "./types.js";
+import type {
+  ApiKeyRecord,
+  AuditEntry,
+  Lists,
+  Organization,
+  OutboxEntry,
+  OutboxKind,
+  Project,
+  Role,
+  RuleRecord,
+  RuleVersionRecord,
+} from "./types.js";
 import { ConflictError } from "./types.js";
 
 interface OrgData {
@@ -59,13 +70,28 @@ export class MemoryControlStore implements ControlStore {
   }
 
   createOrg(userId: string, org: Organization): Promise<void> {
-    if ([...this.orgs.values()].some((o) => o.slug === org.slug)) return Promise.reject(new ConflictError("slug taken"));
+    if ([...this.orgs.values()].some((o) => o.slug === org.slug))
+      return Promise.reject(new ConflictError("slug taken"));
     this.orgs.set(org.id, org);
-    this.data.set(org.id, { projects: new Map(), keys: new Map(), rules: new Map(), versions: new Map(), lists: new Map(), idem: new Map(), audit: [], members: new Map([[userId, "owner"]]) });
+    this.data.set(org.id, {
+      projects: new Map(),
+      keys: new Map(),
+      rules: new Map(),
+      versions: new Map(),
+      lists: new Map(),
+      idem: new Map(),
+      audit: [],
+      members: new Map([[userId, "owner"]]),
+    });
     return Promise.resolve();
   }
   listOrgsForUser(userId: string): Promise<Organization[]> {
-    return Promise.resolve([...this.data].filter(([, d]) => d.members.has(userId)).map(([id]) => this.orgs.get(id)).filter((o): o is Organization => o !== undefined));
+    return Promise.resolve(
+      [...this.data]
+        .filter(([, d]) => d.members.has(userId))
+        .map(([id]) => this.orgs.get(id))
+        .filter((o): o is Organization => o !== undefined),
+    );
   }
   getRole(orgId: string, userId: string): Promise<Role | null> {
     return Promise.resolve(this.org(orgId)?.members.get(userId) ?? null);
@@ -79,12 +105,15 @@ export class MemoryControlStore implements ControlStore {
     return Promise.resolve();
   }
   listMembers(orgId: string): Promise<{ userId: string; role: Role }[]> {
-    return Promise.resolve([...this.must(orgId).members].map(([userId, role]) => ({ userId, role })));
+    return Promise.resolve(
+      [...this.must(orgId).members].map(([userId, role]) => ({ userId, role })),
+    );
   }
 
   insertProject(p: Project): Promise<void> {
     const d = this.must(p.orgId);
-    if ([...d.projects.values()].some((x) => x.slug === p.slug)) return Promise.reject(new ConflictError("project slug taken"));
+    if ([...d.projects.values()].some((x) => x.slug === p.slug))
+      return Promise.reject(new ConflictError("project slug taken"));
     d.projects.set(p.id, clone(p));
     return Promise.resolve();
   }
@@ -102,7 +131,11 @@ export class MemoryControlStore implements ControlStore {
     const d = this.must(orgId);
     d.projects.delete(id);
     for (const [k, v] of d.keys) if (v.projectId === id) d.keys.delete(k);
-    for (const [k, v] of d.rules) if (v.projectId === id) { d.rules.delete(k); d.versions.delete(k); }
+    for (const [k, v] of d.rules)
+      if (v.projectId === id) {
+        d.rules.delete(k);
+        d.versions.delete(k);
+      }
     d.lists.delete(id);
     return Promise.resolve();
   }
@@ -115,11 +148,16 @@ export class MemoryControlStore implements ControlStore {
     return Promise.resolve(clone(this.org(orgId)?.keys.get(id) ?? null));
   }
   listApiKeys(orgId: string, projectId: string): Promise<ApiKeyRecord[]> {
-    return Promise.resolve(clone([...(this.org(orgId)?.keys.values() ?? [])].filter((k) => k.projectId === projectId)));
+    return Promise.resolve(
+      clone([...(this.org(orgId)?.keys.values() ?? [])].filter((k) => k.projectId === projectId)),
+    );
   }
   listExpiredRotations(nowMs: number): Promise<ApiKeyRecord[]> {
     const out: ApiKeyRecord[] = [];
-    for (const d of this.data.values()) for (const k of d.keys.values()) if (k.status === "active" && k.rotatingUntil !== null && k.rotatingUntil <= nowMs) out.push(clone(k));
+    for (const d of this.data.values())
+      for (const k of d.keys.values())
+        if (k.status === "active" && k.rotatingUntil !== null && k.rotatingUntil <= nowMs)
+          out.push(clone(k));
     return Promise.resolve(out);
   }
   saveApiKey(k: ApiKeyRecord): Promise<void> {
@@ -127,23 +165,33 @@ export class MemoryControlStore implements ControlStore {
     return Promise.resolve();
   }
   prefixExists(prefix: string): Promise<boolean> {
-    return Promise.resolve([...this.data.values()].some((d) => [...d.keys.values()].some((k) => k.prefix === prefix)));
+    return Promise.resolve(
+      [...this.data.values()].some((d) => [...d.keys.values()].some((k) => k.prefix === prefix)),
+    );
   }
 
   getRule(orgId: string, projectId: string, key: string): Promise<RuleRecord | null> {
     return Promise.resolve(clone(this.org(orgId)?.rules.get(`${projectId}/${key}`) ?? null));
   }
   listRules(orgId: string, projectId: string): Promise<RuleRecord[]> {
-    return Promise.resolve(clone([...(this.org(orgId)?.rules.values() ?? [])].filter((r) => r.projectId === projectId)));
+    return Promise.resolve(
+      clone([...(this.org(orgId)?.rules.values() ?? [])].filter((r) => r.projectId === projectId)),
+    );
   }
   writeRuleVersion(r: RuleRecord, expected: number): Promise<void> {
     const d = this.must(r.orgId);
     const id = `${r.projectId}/${r.key}`;
     const current = d.rules.get(id)?.version ?? 0;
-    if (current !== expected) return Promise.reject(new ConflictError(`stored version is ${String(current)}`));
+    if (current !== expected)
+      return Promise.reject(new ConflictError(`stored version is ${String(current)}`));
     d.rules.set(id, clone(r));
     const history = d.versions.get(id) ?? [];
-    history.push({ version: r.version, spec: clone(r.spec), createdBy: r.updatedBy, createdAt: r.updatedAt });
+    history.push({
+      version: r.version,
+      spec: clone(r.spec),
+      createdBy: r.updatedBy,
+      createdAt: r.updatedAt,
+    });
     d.versions.set(id, history);
     return Promise.resolve();
   }
@@ -152,14 +200,19 @@ export class MemoryControlStore implements ControlStore {
   }
 
   getLists(orgId: string, projectId: string): Promise<Lists> {
-    return Promise.resolve(clone(this.org(orgId)?.lists.get(projectId) ?? { allowlist: [], denylist: [] }));
+    return Promise.resolve(
+      clone(this.org(orgId)?.lists.get(projectId) ?? { allowlist: [], denylist: [] }),
+    );
   }
   setLists(orgId: string, projectId: string, lists: Lists): Promise<void> {
     this.must(orgId).lists.set(projectId, clone(lists));
     return Promise.resolve();
   }
 
-  getIdempotent(orgId: string, key: string): Promise<{ requestHash: string; response: unknown } | null> {
+  getIdempotent(
+    orgId: string,
+    key: string,
+  ): Promise<{ requestHash: string; response: unknown } | null> {
     return Promise.resolve(clone(this.org(orgId)?.idem.get(key) ?? null));
   }
   putIdempotent(orgId: string, key: string, requestHash: string, response: unknown): Promise<void> {
@@ -175,12 +228,26 @@ export class MemoryControlStore implements ControlStore {
     return Promise.resolve(clone([...(this.org(orgId)?.audit ?? [])].reverse().slice(0, limit)));
   }
 
-  enqueueOutbox(orgId: string, projectId: string, kind: OutboxKind, payload: unknown): Promise<void> {
-    this.outbox.push({ id: this.nextOutbox++, orgId, projectId, kind, payload: clone(payload), delivered: false });
+  enqueueOutbox(
+    orgId: string,
+    projectId: string,
+    kind: OutboxKind,
+    payload: unknown,
+  ): Promise<void> {
+    this.outbox.push({
+      id: this.nextOutbox++,
+      orgId,
+      projectId,
+      kind,
+      payload: clone(payload),
+      delivered: false,
+    });
     return Promise.resolve();
   }
   pendingOutbox(orgId: string | null): Promise<OutboxEntry[]> {
-    return Promise.resolve(clone(this.outbox.filter((o) => !o.delivered && (orgId === null || o.orgId === orgId))));
+    return Promise.resolve(
+      clone(this.outbox.filter((o) => !o.delivered && (orgId === null || o.orgId === orgId))),
+    );
   }
   markDelivered(ids: readonly number[]): Promise<void> {
     for (const o of this.outbox) if (ids.includes(o.id)) o.delivered = true;

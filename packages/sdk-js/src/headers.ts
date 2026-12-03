@@ -11,7 +11,8 @@ export function rateLimitHeaders(decision: Decision): Record<string, string> {
     h["ratelimit-reset"] = seconds(decision.resetMs);
     if (decision.policy !== undefined) h["ratelimit-policy"] = decision.policy;
   }
-  if (!decision.allowed) h["retry-after"] = String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000)));
+  if (!decision.allowed)
+    h["retry-after"] = String(Math.max(1, Math.ceil(decision.retryAfterMs / 1000)));
   if (decision.decision === "challenge") h["x-gatekeeper-challenge"] = "required";
   return h;
 }
@@ -22,9 +23,21 @@ export function denialStatus(decision: Decision): number {
   return 429;
 }
 
-export function denialBody(decision: Decision): { error: string; reason: string; retryAfterSeconds: number; challenge?: boolean } {
+export function denialBody(decision: Decision): {
+  error: string;
+  reason: string;
+  retryAfterSeconds: number;
+  challenge?: boolean;
+} {
   return {
-    error: decision.source === "fail-closed" ? "service_unavailable" : decision.decision === "challenge" ? "challenge_required" : decision.reason === "denylisted" ? "forbidden" : "rate_limited",
+    error:
+      decision.source === "fail-closed"
+        ? "service_unavailable"
+        : decision.decision === "challenge"
+          ? "challenge_required"
+          : decision.reason === "denylisted"
+            ? "forbidden"
+            : "rate_limited",
     reason: decision.reason,
     retryAfterSeconds: Math.max(1, Math.ceil(decision.retryAfterMs / 1000)),
     ...(decision.decision === "challenge" ? { challenge: true } : {}),

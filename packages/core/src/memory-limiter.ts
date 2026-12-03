@@ -65,7 +65,17 @@ export class MemoryLimiter implements Limiter {
       if (quotaUsed + cost > input.quota.limit) {
         const untilReset = Math.max(1, input.quota.resetsAtMs - now);
         const remaining = Math.max(0, input.quota.limit - quotaUsed);
-        return result(2, "quota_exceeded", input.quota.limit, remaining, untilReset, untilReset, 0, 0, quotaUsed);
+        return result(
+          2,
+          "quota_exceeded",
+          input.quota.limit,
+          remaining,
+          untilReset,
+          untilReset,
+          0,
+          0,
+          quotaUsed,
+        );
       }
     }
 
@@ -102,10 +112,26 @@ export class MemoryLimiter implements Limiter {
       reason = "challenge_required";
     }
     this.viols.set(keys.viol, { n, t: lastAt });
-    return result(decision, reason, spec.limit, out.remaining, resetMs, retryAfterMs, n, banUntilOut, quotaUsed);
+    return result(
+      decision,
+      reason,
+      spec.limit,
+      out.remaining,
+      resetMs,
+      retryAfterMs,
+      n,
+      banUntilOut,
+      quotaUsed,
+    );
   }
 
-  private runAlgorithm(key: string, spec: LimitSpec, cost: number, now: number, leaseId: string): AlgoOutcome {
+  private runAlgorithm(
+    key: string,
+    spec: LimitSpec,
+    cost: number,
+    now: number,
+    leaseId: string,
+  ): AlgoOutcome {
     switch (spec.algorithm) {
       case "fixed_window":
         return this.fixedWindow(key, spec, cost, now);
@@ -161,14 +187,24 @@ export class MemoryLimiter implements Limiter {
       c += cost;
       est += cost;
       this.windows.set(key, { w, c, p });
-      return { allowed: true, remaining: Math.floor(limit - est), resetMs: windowEnd, retryAfterMs: 0 };
+      return {
+        allowed: true,
+        remaining: Math.floor(limit - est),
+        resetMs: windowEnd,
+        retryAfterMs: 0,
+      };
     }
     let retry = windowEnd;
     if (p > 0) {
       const t = windowMs * (1 - (limit - c - cost) / p) - elapsed;
       retry = Math.min(Math.max(Math.ceil(t), 1), windowEnd);
     }
-    return { allowed: false, remaining: Math.max(0, Math.floor(limit - est)), resetMs: windowEnd, retryAfterMs: retry };
+    return {
+      allowed: false,
+      remaining: Math.max(0, Math.floor(limit - est)),
+      resetMs: windowEnd,
+      retryAfterMs: retry,
+    };
   }
 
   private tokenBucket(key: string, spec: LimitSpec, cost: number, now: number): AlgoOutcome {
@@ -228,5 +264,15 @@ function result(
   quotaUsed: number,
 ): CheckResult {
   const decision = code === 1 ? "allow" : code === 2 ? "deny" : "challenge";
-  return { decision, reason, limit, remaining, resetMs, retryAfterMs, violations, banUntilMs, quotaUsed };
+  return {
+    decision,
+    reason,
+    limit,
+    remaining,
+    resetMs,
+    retryAfterMs,
+    violations,
+    banUntilMs,
+    quotaUsed,
+  };
 }

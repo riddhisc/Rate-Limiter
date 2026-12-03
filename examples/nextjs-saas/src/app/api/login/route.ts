@@ -6,5 +6,7 @@ import { gatekeeper } from "@/lib/gatekeeper";
 export const POST = withGatekeeper(gatekeeper, async (req: Request) => {
   const { email, password } = (await req.json()) as { email?: string; password?: string };
   const ok = checkCredentials(email ?? "", password ?? "");
-  return Response.json(ok ? { ok: true } : { ok: false, error: "invalid_credentials" }, { status: ok ? 200 : 401 });
+  return Response.json(ok ? { ok: true } : { ok: false, error: "invalid_credentials" }, {
+    status: ok ? 200 : 401,
+  });
 });

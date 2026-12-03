@@ -36,12 +36,14 @@ describe("sliding window counter", () => {
     const m = new MemoryLimiter();
     const spec = makeSpec({ algorithm: "sliding_window_counter", limit: 10, windowMs: 1000 });
     const base = Math.floor(T0 / 1000) * 1000;
-    for (let i = 0; i < 10; i++) expect(m.checkSync({ keys, spec, cost: 1, nowMs: base + 900 }).decision).toBe("allow");
+    for (let i = 0; i < 10; i++)
+      expect(m.checkSync({ keys, spec, cost: 1, nowMs: base + 900 }).decision).toBe("allow");
     // Right after the boundary the previous window still weighs ~100%.
     expect(m.checkSync({ keys, spec, cost: 1, nowMs: base + 1000 }).decision).toBe("deny");
     // Half way through the next window half of the previous count has aged out.
     const allowed: string[] = [];
-    for (let i = 0; i < 6; i++) allowed.push(m.checkSync({ keys, spec, cost: 1, nowMs: base + 1500 }).decision);
+    for (let i = 0; i < 6; i++)
+      allowed.push(m.checkSync({ keys, spec, cost: 1, nowMs: base + 1500 }).decision);
     expect(allowed.filter((d) => d === "allow")).toHaveLength(5);
   });
 });
@@ -50,7 +52,8 @@ describe("token bucket", () => {
   it("allows burst capacity, then refills at limit/window", () => {
     const m = new MemoryLimiter();
     const spec = makeSpec({ algorithm: "token_bucket", limit: 10, windowMs: 1000, burst: 5 });
-    for (let i = 0; i < 15; i++) expect(m.checkSync({ keys, spec, cost: 1, nowMs: at(0) }).decision).toBe("allow");
+    for (let i = 0; i < 15; i++)
+      expect(m.checkSync({ keys, spec, cost: 1, nowMs: at(0) }).decision).toBe("allow");
     const denied = m.checkSync({ keys, spec, cost: 1, nowMs: at(0) });
     expect(denied.decision).toBe("deny");
     expect(denied.retryAfterMs).toBe(100);
@@ -62,7 +65,9 @@ describe("token bucket", () => {
     const m = new MemoryLimiter();
     const spec = makeSpec({ algorithm: "token_bucket", limit: 5, windowMs: 1000, burst: 0 });
     m.checkSync({ keys, spec, cost: 1, nowMs: at(0) });
-    const results = Array.from({ length: 7 }, () => m.checkSync({ keys, spec, cost: 1, nowMs: at(3_600_000) }));
+    const results = Array.from({ length: 7 }, () =>
+      m.checkSync({ keys, spec, cost: 1, nowMs: at(3_600_000) }),
+    );
     expect(results.filter((r) => r.decision === "allow")).toHaveLength(5);
   });
 });
@@ -71,7 +76,8 @@ describe("concurrency", () => {
   it("caps in-flight leases, frees on release and on expiry", () => {
     const m = new MemoryLimiter();
     const spec = makeSpec({ algorithm: "concurrency", limit: 2, leaseTtlMs: 1000 });
-    const go = (id: string, t: number) => m.checkSync({ keys, spec, cost: 1, leaseId: id, nowMs: at(t) });
+    const go = (id: string, t: number) =>
+      m.checkSync({ keys, spec, cost: 1, leaseId: id, nowMs: at(t) });
     expect(go("a", 0).decision).toBe("allow");
     expect(go("b", 0).decision).toBe("allow");
     expect(go("c", 0).decision).toBe("deny");
@@ -92,10 +98,19 @@ describe("penalty ladder", () => {
     const go = (t: number) => m.checkSync({ keys, spec, cost: 1, nowMs: base + t });
     expect(go(0).decision).toBe("allow");
     expect(go(1)).toMatchObject({ decision: "deny", reason: "rate_limited", violations: 1 });
-    expect(go(2)).toMatchObject({ decision: "challenge", reason: "challenge_required", violations: 2 });
+    expect(go(2)).toMatchObject({
+      decision: "challenge",
+      reason: "challenge_required",
+      violations: 2,
+    });
     expect(go(3).decision).toBe("challenge");
     const ban = go(4);
-    expect(ban).toMatchObject({ decision: "deny", reason: "banned", retryAfterMs: 1000, violations: 4 });
+    expect(ban).toMatchObject({
+      decision: "deny",
+      reason: "banned",
+      retryAfterMs: 1000,
+      violations: 4,
+    });
     expect(go(500)).toMatchObject({ reason: "banned", retryAfterMs: 504 });
     expect(go(1004).decision).toBe("allow");
     expect(go(1005)).toMatchObject({ reason: "banned", retryAfterMs: 5000 }); // second offence: next rung
@@ -108,7 +123,11 @@ describe("penalty ladder", () => {
 describe("monthly quota", () => {
   it("denies with quota_exceeded without counting a violation", () => {
     const m = new MemoryLimiter();
-    const spec = makeSpec({ limit: 100, windowMs: 1000, penalty: { ...NO_PENALTY, banAfter: 1, banLadderMs: [1000] } });
+    const spec = makeSpec({
+      limit: 100,
+      windowMs: 1000,
+      penalty: { ...NO_PENALTY, banAfter: 1, banLadderMs: [1000] },
+    });
     const quota = { limit: 3, resetsAtMs: at(10_000) };
     const go = (t: number) => m.checkSync({ keys, spec, cost: 1, quota, nowMs: at(t) });
     expect([go(0), go(1), go(2)].map((r) => r.quotaUsed)).toEqual([1, 2, 3]);
@@ -120,7 +139,9 @@ describe("monthly quota", () => {
 describe("input validation", () => {
   it("rejects nonsense", async () => {
     const m = new MemoryLimiter();
-    await expect(m.check({ keys, spec: makeSpec({ limit: 0 }), cost: 1 })).rejects.toThrow(InvalidSpecError);
+    await expect(m.check({ keys, spec: makeSpec({ limit: 0 }), cost: 1 })).rejects.toThrow(
+      InvalidSpecError,
+    );
     await expect(m.check({ keys, spec: makeSpec(), cost: 0 })).rejects.toThrow(InvalidSpecError);
     await expect(
       m.check({ keys, spec: makeSpec({ penalty: { ...NO_PENALTY, banAfter: 3 } }), cost: 1 }),

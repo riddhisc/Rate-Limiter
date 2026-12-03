@@ -37,7 +37,11 @@ const better = (a: Specificity, b: Specificity): boolean => {
 };
 
 /** Most specific rule wins (literal > :param > trailing *); ties go to the earlier rule. */
-export function selectRule(rules: readonly Rule[], route: string, method: string): Rule | undefined {
+export function selectRule(
+  rules: readonly Rule[],
+  route: string,
+  method: string,
+): Rule | undefined {
   let best: { rule: Rule; spec: Specificity } | undefined;
   for (const rule of rules) {
     if (rule.methods !== undefined && !rule.methods.includes(method.toUpperCase())) continue;

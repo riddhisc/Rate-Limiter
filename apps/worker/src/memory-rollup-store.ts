@@ -20,7 +20,16 @@ export class MemoryRollupStore implements RollupStore {
     for (const r of rows) {
       const key = JSON.stringify([r.bucket, r.projectId, r.route, r.ruleKey, r.decision]);
       const prev = this.rows.get(key);
-      this.rows.set(key, prev === undefined ? r : { ...r, count: prev.count + r.count, latencyHist: mergeHist(prev.latencyHist, r.latencyHist) });
+      this.rows.set(
+        key,
+        prev === undefined
+          ? r
+          : {
+              ...r,
+              count: prev.count + r.count,
+              latencyHist: mergeHist(prev.latencyHist, r.latencyHist),
+            },
+      );
     }
     this.events.push(...seen);
     this.current = newCursor;

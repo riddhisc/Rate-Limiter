@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hashApiKey, parseApiKey, readKeyProjection, revokeKeyProjection, writeKeyProjection } from "./key-projection.js";
+import {
+  hashApiKey,
+  parseApiKey,
+  readKeyProjection,
+  revokeKeyProjection,
+  writeKeyProjection,
+} from "./key-projection.js";
 import { signChallengeToken, verifyChallengeToken } from "./challenge-token.js";
 import { buildKeys, monthlyPeriod, subjectTag } from "./keys.js";
 import { connect, startRedis, type RedisHarness } from "./test-support/redis-harness.js";
@@ -34,8 +40,18 @@ describe("key projection in real Redis", () => {
 
   it("round-trips and disappears on revoke", async () => {
     const hash = hashApiKey(KEY, "pepper-" + Date.now().toString());
-    await writeKeyProjection(client, hash, { keyId: "k1", projectId: "p1", scopes: ["check"], status: "active" });
-    expect(await readKeyProjection(client, hash)).toEqual({ keyId: "k1", projectId: "p1", scopes: ["check"], status: "active" });
+    await writeKeyProjection(client, hash, {
+      keyId: "k1",
+      projectId: "p1",
+      scopes: ["check"],
+      status: "active",
+    });
+    expect(await readKeyProjection(client, hash)).toEqual({
+      keyId: "k1",
+      projectId: "p1",
+      scopes: ["check"],
+      status: "active",
+    });
     await revokeKeyProjection(client, hash);
     expect(await readKeyProjection(client, hash)).toBeNull();
   });
@@ -45,7 +61,9 @@ describe("challenge tokens", () => {
   const claims = { sub: "s", pid: "p", exp: 2_000, mult: 2 };
   const expected = { projectId: "p", subject: "s", nowMs: 1_000_000 };
   it("verifies a good token", () => {
-    expect(verifyChallengeToken("secret", signChallengeToken("secret", claims), expected)).toEqual(claims);
+    expect(verifyChallengeToken("secret", signChallengeToken("secret", claims), expected)).toEqual(
+      claims,
+    );
   });
   it("rejects wrong secret, expiry, project, subject and tampering", () => {
     const token = signChallengeToken("secret", claims);
@@ -64,10 +82,14 @@ describe("keys", () => {
   it("shares one hash tag per subject and rejects unsafe ids", () => {
     const tag = subjectTag("p1", "ip", "1.2.3.4");
     const k = buildKeys(tag, "rule-1", "202612");
-    for (const key of [k.state, k.ban, k.viol, k.quota]) expect(key.startsWith(`gk:{${tag}}:`)).toBeTruthy();
+    for (const key of [k.state, k.ban, k.viol, k.quota])
+      expect(key.startsWith(`gk:{${tag}}:`)).toBeTruthy();
     expect(() => buildKeys(tag, "bad:id", "202612")).toThrow();
   });
   it("computes UTC month periods", () => {
-    expect(monthlyPeriod(Date.UTC(2026, 11, 31, 23, 59))).toEqual({ key: "202612", resetsAtMs: Date.UTC(2027, 0, 1) });
+    expect(monthlyPeriod(Date.UTC(2026, 11, 31, 23, 59))).toEqual({
+      key: "202612",
+      resetsAtMs: Date.UTC(2027, 0, 1),
+    });
   });
 });

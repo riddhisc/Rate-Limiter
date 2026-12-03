@@ -36,7 +36,8 @@ export class KeyAuthenticator {
   }
 
   async authenticate(authorization: string | undefined): Promise<AuthResult> {
-    if (authorization === undefined || authorization === "") return { ok: false, reason: "missing" };
+    if (authorization === undefined || authorization === "")
+      return { ok: false, reason: "missing" };
     const match = /^Bearer\s+(\S+)$/i.exec(authorization);
     const raw = match?.[1];
     if (raw === undefined || parseApiKey(raw) === null) return { ok: false, reason: "malformed" };
@@ -46,7 +47,10 @@ export class KeyAuthenticator {
     let entry = this.cache.get(hash);
     if (entry === undefined || entry.expiresAt <= now) {
       const projection = await readKeyProjection(this.options.redis, hash);
-      entry = { projection, expiresAt: now + (projection === null ? this.negativeTtlMs : this.ttlMs) };
+      entry = {
+        projection,
+        expiresAt: now + (projection === null ? this.negativeTtlMs : this.ttlMs),
+      };
       this.remember(hash, entry);
     }
     if (entry.projection === null) return { ok: false, reason: "unknown" };

@@ -40,7 +40,9 @@ function randomSpec(r: () => number, algorithm: AlgorithmKind): LimitSpec {
       challengeAfter,
       banAfter: withBan ? challengeAfter + randInt(r, 1, 4) : 0,
       decayMs: randInt(r, 500, 6000),
-      banLadderMs: withBan ? [randInt(r, 100, 800), randInt(r, 801, 3000), randInt(r, 3001, 9000)] : [],
+      banLadderMs: withBan
+        ? [randInt(r, 100, 800), randInt(r, 801, 3000), randInt(r, 3001, 9000)]
+        : [],
     },
   };
 }
@@ -55,10 +57,15 @@ describe("Lua scripts match the TypeScript reference (property test)", () => {
         const useQuota = r() < 0.4;
         const mem = new MemoryLimiter();
         let now = 1_700_000_000_000 + randInt(r, 0, 999_999);
-        const quota = useQuota ? { limit: randInt(r, 3, 40), resetsAtMs: now + spec.windowMs * 60 } : undefined;
+        const quota = useQuota
+          ? { limit: randInt(r, 3, 40), resetsAtMs: now + spec.windowMs * 60 }
+          : undefined;
         const live: string[] = [];
         for (let op = 0; op < 300; op++) {
-          now += r() < 0.05 ? randInt(r, spec.windowMs * 2, spec.windowMs * 5) : randInt(r, 0, Math.max(1, Math.floor(spec.windowMs / 4)));
+          now +=
+            r() < 0.05
+              ? randInt(r, spec.windowMs * 2, spec.windowMs * 5)
+              : randInt(r, 0, Math.max(1, Math.floor(spec.windowMs / 4)));
           if (algorithm === "concurrency" && live.length > 0 && r() < 0.3) {
             const id = live.splice(randInt(r, 0, live.length - 1), 1)[0] ?? "";
             await mem.release(keys.state, id);
@@ -66,7 +73,13 @@ describe("Lua scripts match the TypeScript reference (property test)", () => {
             continue;
           }
           const leaseId = `lease-${String(op)}`;
-          const base = { keys, spec, cost: algorithm === "concurrency" ? 1 : pick(r, [1, 1, 2]), leaseId, nowMs: now };
+          const base = {
+            keys,
+            spec,
+            cost: algorithm === "concurrency" ? 1 : pick(r, [1, 1, 2]),
+            leaseId,
+            nowMs: now,
+          };
           const input: CheckInput = quota ? { ...base, quota } : base;
           const expected = mem.checkSync(input);
           const actual = await fakeClock.check(input);
@@ -116,7 +129,7 @@ describe("production clock (Redis TIME)", () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(Number(await client.command("PTTL", keys.ban))).toBe(-2); // garbage-collected
     // Still over the limit, so the repeat offence escalates straight back to a ban.
-    expect((await go())).toMatchObject({ reason: "banned", violations: 3 });
+    expect(await go()).toMatchObject({ reason: "banned", violations: 3 });
   });
 });
 
@@ -136,10 +149,20 @@ describe("no over-admission under concurrency (real Redis, parallel connections)
       try {
         const limiters = clients.map((cl) => new RedisLimiter({ redis: cl }));
         const keys = makeKeys(`${RUN}-conc-${c.algorithm}`);
-        const spec = makeSpec({ algorithm: c.algorithm, limit: c.limit, windowMs: 3_600_000, leaseTtlMs: 60_000 });
+        const spec = makeSpec({
+          algorithm: c.algorithm,
+          limit: c.limit,
+          windowMs: 3_600_000,
+          leaseTtlMs: 60_000,
+        });
         const results = await Promise.all(
           Array.from({ length: ATTEMPTS }, (_, i) =>
-            (limiters[i % CLIENTS] as RedisLimiter).check({ keys, spec, cost: 1, leaseId: `l-${String(i)}` }),
+            (limiters[i % CLIENTS] as RedisLimiter).check({
+              keys,
+              spec,
+              cost: 1,
+              leaseId: `l-${String(i)}`,
+            }),
           ),
         );
         expect(results.filter((x) => x.decision === "allow")).toHaveLength(c.limit);

@@ -15,12 +15,18 @@ export class IoRedisClient implements RedisClient {
     return this.redis.get(key);
   }
   async set(key: string, value: string, pxMs?: number): Promise<void> {
-    await (pxMs === undefined ? this.redis.set(key, value) : this.redis.set(key, value, "PX", pxMs));
+    await (pxMs === undefined
+      ? this.redis.set(key, value)
+      : this.redis.set(key, value, "PX", pxMs));
   }
   async del(key: string): Promise<void> {
     await this.redis.del(key);
   }
-  async xadd(stream: string, maxLen: number, fields: Readonly<Record<string, string>>): Promise<void> {
+  async xadd(
+    stream: string,
+    maxLen: number,
+    fields: Readonly<Record<string, string>>,
+  ): Promise<void> {
     await this.redis.xadd(stream, "MAXLEN", "~", maxLen, "*", ...Object.entries(fields).flat());
   }
   async ping(): Promise<void> {
@@ -31,8 +37,12 @@ export class IoRedisClient implements RedisClient {
   }
   async subscribe(channel: string, handler: (message: string) => void): Promise<() => void> {
     const sub = this.redis.duplicate(); // a connection in subscriber mode cannot run other commands
-    sub.on("message", (_channel: string, message: string) => { handler(message); });
+    sub.on("message", (_channel: string, message: string) => {
+      handler(message);
+    });
     await sub.subscribe(channel);
-    return () => { sub.disconnect(); };
+    return () => {
+      sub.disconnect();
+    };
   }
 }

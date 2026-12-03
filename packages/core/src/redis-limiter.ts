@@ -34,7 +34,8 @@ export class RedisLimiter implements Limiter {
 
   async check(input: CheckInput): Promise<CheckResult> {
     assertValidInput(input);
-    if (this.clock === "argv" && input.nowMs === undefined) throw new Error("nowMs required with test clock");
+    if (this.clock === "argv" && input.nowMs === undefined)
+      throw new Error("nowMs required with test clock");
     const { spec, keys, quota } = input;
     const keyList = [keys.state, keys.ban, keys.viol, keys.quota];
     const args = [
@@ -64,7 +65,11 @@ export class RedisLimiter implements Limiter {
     this.scripts.set(kind, { source, sha: sha1(source) });
   }
 
-  private async run(name: string, keys: readonly string[], args: readonly string[]): Promise<unknown> {
+  private async run(
+    name: string,
+    keys: readonly string[],
+    args: readonly string[],
+  ): Promise<unknown> {
     const script = this.scripts.get(name);
     if (script === undefined) throw new Error(`unknown script ${name}`);
     try {
@@ -88,13 +93,37 @@ function isNoScript(error: unknown): boolean {
 }
 
 function parseReply(raw: unknown, limit: number): CheckResult {
-  if (!Array.isArray(raw) || raw.length !== 9 || !raw.every((v): v is number => typeof v === "number")) {
+  if (
+    !Array.isArray(raw) ||
+    raw.length !== 9 ||
+    !raw.every((v): v is number => typeof v === "number")
+  ) {
     throw new Error(`unexpected script reply: ${JSON.stringify(raw)}`);
   }
-  const [decisionCode, reasonCode, lim, remaining, resetMs, retryAfterMs, violations, banUntilMs, quotaUsed] =
-    raw as [number, number, number, number, number, number, number, number, number];
+  const [
+    decisionCode,
+    reasonCode,
+    lim,
+    remaining,
+    resetMs,
+    retryAfterMs,
+    violations,
+    banUntilMs,
+    quotaUsed,
+  ] = raw as [number, number, number, number, number, number, number, number, number];
   const decision = DECISION_BY_CODE[decisionCode];
   const reason = REASON_BY_CODE[reasonCode];
-  if (decision === undefined || reason === undefined) throw new Error(`bad decision codes in ${JSON.stringify(raw)}`);
-  return { decision, reason, limit: lim || limit, remaining, resetMs, retryAfterMs, violations, banUntilMs, quotaUsed };
+  if (decision === undefined || reason === undefined)
+    throw new Error(`bad decision codes in ${JSON.stringify(raw)}`);
+  return {
+    decision,
+    reason,
+    limit: lim || limit,
+    remaining,
+    resetMs,
+    retryAfterMs,
+    violations,
+    banUntilMs,
+    quotaUsed,
+  };
 }

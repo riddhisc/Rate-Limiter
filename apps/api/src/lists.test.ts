@@ -20,8 +20,12 @@ describe("ListMatcher", () => {
   it("matches users, keys and composite parts", () => {
     expect(m.matches({ type: "user", value: "u_bad" })).toBe(true);
     expect(m.matches({ type: "user", value: "u_ok" })).toBe(false);
-    expect(m.matches({ type: "composite", value: "x", parts: { ip: "1.1.1.1", user: "u_bad" } })).toBe(true);
-    expect(m.matches({ type: "composite", value: "x", parts: { ip: "1.1.1.1", user: "u_ok" } })).toBe(false);
+    expect(
+      m.matches({ type: "composite", value: "x", parts: { ip: "1.1.1.1", user: "u_bad" } }),
+    ).toBe(true);
+    expect(
+      m.matches({ type: "composite", value: "x", parts: { ip: "1.1.1.1", user: "u_ok" } }),
+    ).toBe(false);
   });
   it("rejects invalid entries at construction", () => {
     expect(() => new ListMatcher([{ type: "ip", value: "999.1.1.1" }])).toThrow();

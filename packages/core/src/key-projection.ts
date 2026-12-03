@@ -28,7 +28,11 @@ export function hashApiKey(raw: string, pepper: string): string {
 
 export const projectionKey = (hash: string): string => `gk:keys:${hash}`;
 
-export async function writeKeyProjection(redis: RedisClient, hash: string, projection: KeyProjection): Promise<void> {
+export async function writeKeyProjection(
+  redis: RedisClient,
+  hash: string,
+  projection: KeyProjection,
+): Promise<void> {
   await redis.set(projectionKey(hash), JSON.stringify(projection));
 }
 
@@ -37,7 +41,10 @@ export async function revokeKeyProjection(redis: RedisClient, hash: string): Pro
   await redis.del(projectionKey(hash));
 }
 
-export async function readKeyProjection(redis: RedisClient, hash: string): Promise<KeyProjection | null> {
+export async function readKeyProjection(
+  redis: RedisClient,
+  hash: string,
+): Promise<KeyProjection | null> {
   const raw = await redis.get(projectionKey(hash));
   if (raw === null) return null;
   const parsed: unknown = JSON.parse(raw);

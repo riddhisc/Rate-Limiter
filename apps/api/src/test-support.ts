@@ -1,7 +1,12 @@
 import type { PenaltyPolicy } from "@gatekeeper/core";
 import type { ProjectConfig, Rule } from "./types.js";
 
-export const NO_PENALTY: PenaltyPolicy = { challengeAfter: 0, banAfter: 0, decayMs: 1000, banLadderMs: [] };
+export const NO_PENALTY: PenaltyPolicy = {
+  challengeAfter: 0,
+  banAfter: 0,
+  decayMs: 1000,
+  banLadderMs: [],
+};
 
 export function makeRule(overrides: Partial<Rule> = {}): Rule {
   return {

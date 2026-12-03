@@ -28,7 +28,13 @@ export function problem(status: number, code: string, title: string, detail?: st
   return {
     status,
     headers: { "content-type": "application/problem+json" },
-    body: { type: `https://gatekeeper.dev/problems/${code}`, title, status, code, ...(detail === undefined ? {} : { detail }) },
+    body: {
+      type: `https://gatekeeper.dev/problems/${code}`,
+      title,
+      status,
+      code,
+      ...(detail === undefined ? {} : { detail }),
+    },
   };
 }
 
@@ -45,7 +51,11 @@ async function authorise(deps: HandlerDeps, authorization: string | undefined): 
     return { ok: false, result: problem(403, "insufficient_scope", "Key lacks the check scope") };
   }
   const project = await deps.projects.get(auth.projection.projectId);
-  if (project === undefined) return { ok: false, result: problem(403, "project_not_configured", "Project has no configuration") };
+  if (project === undefined)
+    return {
+      ok: false,
+      result: problem(403, "project_not_configured", "Project has no configuration"),
+    };
   return { ok: true, project };
 }
 
@@ -64,7 +74,10 @@ export async function handleCheck(
   deps: HandlerDeps,
   input: { authorization: string | undefined; body: CheckRequest },
 ): Promise<HttpResult> {
-  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({ ok: false as const, result: toProblem(deps, e) }));
+  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({
+    ok: false as const,
+    result: toProblem(deps, e),
+  }));
   if (!authed.ok) return authed.result;
   try {
     deps.tracker?.note(authed.project.id);
@@ -76,7 +89,8 @@ export async function handleCheck(
       headers["RateLimit-Reset"] = seconds(r.resetMs);
       if (r.policy !== undefined) headers["RateLimit-Policy"] = r.policy;
     }
-    if (r.decision !== "allow") headers["Retry-After"] = String(Math.max(1, Math.ceil(r.retryAfterMs / 1000)));
+    if (r.decision !== "allow")
+      headers["Retry-After"] = String(Math.max(1, Math.ceil(r.retryAfterMs / 1000)));
     return { status: 200, headers, body: r };
   } catch (error) {
     return toProblem(deps, error);
@@ -87,7 +101,10 @@ export async function handleRelease(
   deps: HandlerDeps,
   input: { authorization: string | undefined; lease: string },
 ): Promise<HttpResult> {
-  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({ ok: false as const, result: toProblem(deps, e) }));
+  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({
+    ok: false as const,
+    result: toProblem(deps, e),
+  }));
   if (!authed.ok) return authed.result;
   try {
     await deps.service.release(authed.project, input.lease);
@@ -101,7 +118,10 @@ export async function handleConnectionTest(
   deps: HandlerDeps,
   input: { authorization: string | undefined; redisOk: boolean },
 ): Promise<HttpResult> {
-  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({ ok: false as const, result: toProblem(deps, e) }));
+  const authed = await authorise(deps, input.authorization).catch((e: unknown) => ({
+    ok: false as const,
+    result: toProblem(deps, e),
+  }));
   if (!authed.ok) return authed.result;
   deps.tracker?.note(authed.project.id);
   return {

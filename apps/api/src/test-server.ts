@@ -31,9 +31,15 @@ export async function startTestApi(deps: HandlerDeps, port = 0): Promise<TestApi
       try {
         const authorization = req.headers.authorization;
         if (req.method === "POST" && req.url === "/v1/check") {
-          result = await handleCheck(deps, { authorization, body: (await readJson(req)) as CheckRequest });
+          result = await handleCheck(deps, {
+            authorization,
+            body: (await readJson(req)) as CheckRequest,
+          });
         } else if (req.method === "POST" && req.url === "/v1/check/release") {
-          result = await handleRelease(deps, { authorization, lease: ((await readJson(req)) as { lease: string }).lease });
+          result = await handleRelease(deps, {
+            authorization,
+            lease: ((await readJson(req)) as { lease: string }).lease,
+          });
         } else {
           result = { status: 404, headers: {}, body: { error: "not_found" } };
         }
@@ -49,11 +55,15 @@ export async function startTestApi(deps: HandlerDeps, port = 0): Promise<TestApi
   return {
     url: `http://127.0.0.1:${String(actual)}`,
     port: actual,
-    setDelayMs: (ms) => { delayMs = ms; },
+    setDelayMs: (ms) => {
+      delayMs = ms;
+    },
     kill: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections();
-        server.close(() => { resolve(); });
+        server.close(() => {
+          resolve();
+        });
       }),
   };
 }

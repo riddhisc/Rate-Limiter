@@ -23,13 +23,17 @@ const redisRaw = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
 });
 const redis = new IoRedisClient(redisRaw);
 const limiter = new RedisLimiter({ redis });
-const bootstrap = StaticProjectDirectory.fromFile(process.env.RULES_FILE ?? "config/rules.example.json");
+const bootstrap = StaticProjectDirectory.fromFile(
+  process.env.RULES_FILE ?? "config/rules.example.json",
+);
 // Rules published by the control plane (Redis) win; the rules file only bootstraps local dev.
 const projects = new LiveConfig({
   redis,
   bootstrap,
   pollMs: Number(process.env.CONFIG_POLL_MS ?? 5000),
-  onError: (error) => { console.warn("[config]", error); },
+  onError: (error) => {
+    console.warn("[config]", error);
+  },
 });
 
 const service = new CheckService({
@@ -50,7 +54,9 @@ const app = buildServer({
 });
 
 await projects.start();
-await auth.subscribeToInvalidations((error) => { app.log.warn({ err: error }, "key invalidation message ignored"); });
+await auth.subscribeToInvalidations((error) => {
+  app.log.warn({ err: error }, "key invalidation message ignored");
+});
 await limiter.warm().catch((error: unknown) => {
   app.log.warn({ err: error }, "could not preload Lua scripts; will load lazily");
 });

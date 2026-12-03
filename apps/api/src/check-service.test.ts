@@ -57,24 +57,39 @@ const req = (over: Partial<CheckRequest> = {}): CheckRequest => ({
 describe("CheckService decisions", () => {
   it("denylist beats allowlist, allowlist bypasses limits, unmatched routes pass", async () => {
     const project = makeProject({
-      allowlist: [{ type: "ip", value: "10.0.0.0/8" }, { type: "ip", value: "9.9.9.9" }],
+      allowlist: [
+        { type: "ip", value: "10.0.0.0/8" },
+        { type: "ip", value: "9.9.9.9" },
+      ],
       denylist: [{ type: "ip", value: "9.9.9.9" }],
       rules: [makeRule({ limit: 1 })],
     });
     const { service } = setup(project, new MemoryLimiter());
-    expect(await service.check(project, req({ subject: { type: "ip", value: "9.9.9.9" } }))).toMatchObject({ decision: "deny", reason: "denylisted" });
+    expect(
+      await service.check(project, req({ subject: { type: "ip", value: "9.9.9.9" } })),
+    ).toMatchObject({ decision: "deny", reason: "denylisted" });
     for (let i = 0; i < 3; i++) {
-      expect(await service.check(project, req({ subject: { type: "ip", value: "10.1.2.3" } }))).toMatchObject({ decision: "allow", reason: "allowlisted" });
+      expect(
+        await service.check(project, req({ subject: { type: "ip", value: "10.1.2.3" } })),
+      ).toMatchObject({ decision: "allow", reason: "allowlisted" });
     }
-    expect(await service.check(project, req({ route: "/public" }))).toMatchObject({ decision: "allow", ruleId: "none" });
+    expect(await service.check(project, req({ route: "/public" }))).toMatchObject({
+      decision: "allow",
+      ruleId: "none",
+    });
   });
 
   it("applies per-plan limits and rejects a cost that can never fit", async () => {
     const project = makeProject({ rules: [makeRule({ limit: 2, plans: { pro: { limit: 4 } } })] });
     const { service } = setup(project, new MemoryLimiter());
-    const free = [1, 2, 3].map(() => service.check(project, req({ subject: { type: "user", value: "free" } })));
+    const free = [1, 2, 3].map(() =>
+      service.check(project, req({ subject: { type: "user", value: "free" } })),
+    );
     expect((await Promise.all(free)).map((r) => r.decision)).toEqual(["allow", "allow", "deny"]);
-    const pro = await service.check(project, req({ subject: { type: "user", value: "pro" }, plan: "pro" }));
+    const pro = await service.check(
+      project,
+      req({ subject: { type: "user", value: "pro" }, plan: "pro" }),
+    );
     expect(pro.limit).toBe(4);
     await expect(service.check(project, req({ cost: 99 }))).rejects.toThrow("exceeds capacity");
   });
@@ -84,8 +99,18 @@ describe("CheckService decisions", () => {
     const { service } = setup(project, new MemoryLimiter());
     const subject = { type: "ip", value: "5.5.5.5" } as const;
     const tag = subjectTag(project.id, subject.type, subject.value);
-    const good = signChallengeToken(SECRET, { sub: tag, pid: project.id, exp: Math.floor(Date.now() / 1000) + 600, mult: 3 });
-    const forged = signChallengeToken("wrong", { sub: tag, pid: project.id, exp: Math.floor(Date.now() / 1000) + 600, mult: 3 });
+    const good = signChallengeToken(SECRET, {
+      sub: tag,
+      pid: project.id,
+      exp: Math.floor(Date.now() / 1000) + 600,
+      mult: 3,
+    });
+    const forged = signChallengeToken("wrong", {
+      sub: tag,
+      pid: project.id,
+      exp: Math.floor(Date.now() / 1000) + 600,
+      mult: 3,
+    });
     expect((await service.check(project, req({ subject, challengeToken: good }))).limit).toBe(6);
     expect((await service.check(project, req({ subject, challengeToken: forged }))).limit).toBe(2);
   });
@@ -97,7 +122,9 @@ describe("CheckService decisions", () => {
     const b = { type: "composite", value: "", parts: { user: "u", ip: "1.1.1.1" } } as const;
     expect((await service.check(project, req({ subject: a }))).decision).toBe("allow");
     expect((await service.check(project, req({ subject: b }))).decision).toBe("deny");
-    await expect(service.check(project, req({ subject: { type: "composite", value: "" } }))).rejects.toThrow("parts");
+    await expect(
+      service.check(project, req({ subject: { type: "composite", value: "" } })),
+    ).rejects.toThrow("parts");
   });
 
   it("a lease can only be released by the project that owns it", async () => {
@@ -106,7 +133,9 @@ describe("CheckService decisions", () => {
     const first = await service.check(project, req());
     expect(first.lease).toBeTruthy();
     expect((await service.check(project, req())).decision).toBe("deny");
-    await expect(service.release(makeProject({ id: "other" }), first.lease ?? "")).rejects.toThrow("another project");
+    await expect(service.release(makeProject({ id: "other" }), first.lease ?? "")).rejects.toThrow(
+      "another project",
+    );
     await service.release(project, first.lease ?? "");
     expect((await service.check(project, req())).decision).toBe("allow");
   });
@@ -133,44 +162,71 @@ describe("HTTP handlers against real Redis", () => {
           id: "login",
           routes: ["/api/login"],
           limit: 5,
-          penalty: { challengeAfter: 2, banAfter: 4, decayMs: 60_000, banLadderMs: [60_000, 600_000] },
+          penalty: {
+            challengeAfter: 2,
+            banAfter: 4,
+            decayMs: 60_000,
+            banLadderMs: [60_000, 600_000],
+          },
         }),
       ],
     });
     const d = deps(project, new RedisLimiter({ redis }));
     const outcomes: string[] = [];
     let last = await handleCheck(d, { authorization, body: req() });
-    outcomes.push(`${(last.body as { decision: string }).decision}/${(last.body as { reason: string }).reason}`);
+    outcomes.push(
+      `${(last.body as { decision: string }).decision}/${(last.body as { reason: string }).reason}`,
+    );
     expect(last.headers["RateLimit-Limit"]).toBe("5");
     expect(last.headers["RateLimit-Remaining"]).toBe("4");
     expect(last.headers["Retry-After"]).toBeUndefined();
     for (let i = 0; i < 9; i++) {
       last = await handleCheck(d, { authorization, body: req() });
-      outcomes.push(`${(last.body as { decision: string }).decision}/${(last.body as { reason: string }).reason}`);
+      outcomes.push(
+        `${(last.body as { decision: string }).decision}/${(last.body as { reason: string }).reason}`,
+      );
     }
     expect(outcomes).toEqual([
-      "allow/ok", "allow/ok", "allow/ok", "allow/ok", "allow/ok",
-      "deny/rate_limited", "challenge/challenge_required", "challenge/challenge_required",
-      "deny/banned", "deny/banned",
+      "allow/ok",
+      "allow/ok",
+      "allow/ok",
+      "allow/ok",
+      "allow/ok",
+      "deny/rate_limited",
+      "challenge/challenge_required",
+      "challenge/challenge_required",
+      "deny/banned",
+      "deny/banned",
     ]);
     expect(last.headers["Retry-After"]).toBeTruthy();
     expect(Number(last.headers["Retry-After"])).toBeGreaterThan(0);
     expect((last.body as { banUntil?: string }).banUntil).toBeTruthy();
-    expect(d.metrics.render()).toContain('gatekeeper_checks_total{decision="deny",reason="banned"} 2');
+    expect(d.metrics.render()).toContain(
+      'gatekeeper_checks_total{decision="deny",reason="banned"} 2',
+    );
   });
 
   it("returns 401 for bad keys without touching the limiter", async () => {
     const project = makeProject();
-    const d = deps(project, { check: () => Promise.reject(new Error("must not be called")), release: () => Promise.resolve() });
-    const bad = await handleCheck(d, { authorization: "Bearer gk_test_abcd1234_" + "q".repeat(32), body: req() });
+    const d = deps(project, {
+      check: () => Promise.reject(new Error("must not be called")),
+      release: () => Promise.resolve(),
+    });
+    const bad = await handleCheck(d, {
+      authorization: "Bearer gk_test_abcd1234_" + "q".repeat(32),
+      body: req(),
+    });
     expect(bad.status).toBe(401);
-    expect(await handleCheck(d, { authorization: undefined, body: req() })).toMatchObject({ status: 401 });
+    expect(await handleCheck(d, { authorization: undefined, body: req() })).toMatchObject({
+      status: 401,
+    });
   });
 
   it("returns 503 store_unavailable when Redis fails mid-check", async () => {
     const project = makeProject();
     const broken: Limiter = {
-      check: (_: CheckInput): Promise<CheckResult> => Promise.reject(new StoreUnavailableError(new Error("ECONNREFUSED"))),
+      check: (_: CheckInput): Promise<CheckResult> =>
+        Promise.reject(new StoreUnavailableError(new Error("ECONNREFUSED"))),
       release: () => Promise.resolve(),
     };
     const d = deps(project, broken);
@@ -180,13 +236,21 @@ describe("HTTP handlers against real Redis", () => {
   });
 
   it("maps validation errors to 400 problem+json and release to 204", async () => {
-    const project = makeProject({ rules: [makeRule({ algorithm: "concurrency", limit: 1, id: "conc" })] });
+    const project = makeProject({
+      rules: [makeRule({ algorithm: "concurrency", limit: 1, id: "conc" })],
+    });
     const d = deps(project, new RedisLimiter({ redis }));
-    const ok = await handleCheck(d, { authorization, body: req({ subject: { type: "ip", value: `lease-${RUN}` } }) });
+    const ok = await handleCheck(d, {
+      authorization,
+      body: req({ subject: { type: "ip", value: `lease-${RUN}` } }),
+    });
     const lease = (ok.body as { lease: string }).lease;
     expect((await handleRelease(d, { authorization, lease })).status).toBe(204);
     expect((await handleRelease(d, { authorization, lease: "garbage" })).status).toBe(400);
-    const tooBig = await handleCheck(deps(makeProject(), new MemoryLimiter()), { authorization, body: req({ cost: 1000 }) });
+    const tooBig = await handleCheck(deps(makeProject(), new MemoryLimiter()), {
+      authorization,
+      body: req({ cost: 1000 }),
+    });
     expect(tooBig).toMatchObject({ status: 400, body: { code: "cost_exceeds_limit" } });
   });
 });
@@ -195,14 +259,32 @@ describe("StreamEventPublisher", () => {
   it("writes events to the stream and drops (never blocks) when saturated", async () => {
     const metrics = new Metrics();
     const stream = `gk:events:${RUN}`;
-    const pub = new StreamEventPublisher(redis, metrics, { stream, maxLen: 100, maxInFlight: 1000 });
-    const event = { ts: 1, projectId: "p", ruleId: "r", route: "/x", method: "GET", subjectType: "ip", subject: "1.1.1.1", decision: "allow", reason: "ok", latencyMs: 0.2, plan: "" };
+    const pub = new StreamEventPublisher(redis, metrics, {
+      stream,
+      maxLen: 100,
+      maxInFlight: 1000,
+    });
+    const event = {
+      ts: 1,
+      projectId: "p",
+      ruleId: "r",
+      route: "/x",
+      method: "GET",
+      subjectType: "ip",
+      subject: "1.1.1.1",
+      decision: "allow",
+      reason: "ok",
+      latencyMs: 0.2,
+      plan: "",
+    };
     pub.publish(event);
     await new Promise((r) => setTimeout(r, 50));
     expect(Number(await redis.command("XLEN", stream))).toBe(1);
 
     let release: () => void = () => undefined;
-    const stalled = new Promise<void>((resolve) => { release = resolve; });
+    const stalled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     const slow = {
       xadd: () => stalled,
     } as unknown as ConstructorParameters<typeof StreamEventPublisher>[0];

@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { LiveConfig, RedisDataPlanePublisher, RedisLimiter, snapshotKey, versionKey } from "@gatekeeper/core";
+import {
+  LiveConfig,
+  RedisDataPlanePublisher,
+  RedisLimiter,
+  snapshotKey,
+  versionKey,
+} from "@gatekeeper/core";
 import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
 import { ControlPlane } from "../../../packages/control-plane/src/control-plane.js";
 import { MemoryControlStore } from "../../../packages/control-plane/src/memory-store.js";
@@ -10,7 +16,13 @@ import { handleCheck, type HandlerDeps } from "../../../apps/api/src/handlers.js
 import { Metrics } from "../../../apps/api/src/metrics.js";
 
 const PEPPER = "exit-pepper";
-const rule = (limit: number) => ({ id: "login", routes: ["/api/login"], algorithm: "fixed_window", limit, windowMs: 3_600_000 });
+const rule = (limit: number) => ({
+  id: "login",
+  routes: ["/api/login"],
+  algorithm: "fixed_window",
+  limit,
+  windowMs: 3_600_000,
+});
 
 let harness: RedisHarness;
 let controlRedis: RespClient;
@@ -31,7 +43,11 @@ beforeAll(async () => {
   dataRedis = await connect(harness);
 
   store = new MemoryControlStore();
-  cp = new ControlPlane({ store, publisher: new RedisDataPlanePublisher(controlRedis), pepper: PEPPER });
+  cp = new ControlPlane({
+    store,
+    publisher: new RedisDataPlanePublisher(controlRedis),
+    pepper: PEPPER,
+  });
   const org = await cp.createOrg("u1", "Exit Org", `exit-${Date.now().toString(36)}`);
   admin = { userId: "u1", orgId: org.id };
   const { project } = await cp.createProject(admin, { slug: "app", name: "App" });
@@ -50,7 +66,11 @@ beforeAll(async () => {
   deps = {
     auth,
     projects: { get: (id) => live.get(id) },
-    service: new CheckService({ limiter: new RedisLimiter({ redis: dataRedis }), challengeSecret: "s", metrics }),
+    service: new CheckService({
+      limiter: new RedisLimiter({ redis: dataRedis }),
+      challengeSecret: "s",
+      metrics,
+    }),
     metrics,
   };
 });
@@ -61,10 +81,19 @@ afterAll(async () => {
   await harness.stop();
 });
 
-const hit = async (subject: string): Promise<{ status: number; decision?: string; limit?: number }> => {
-  const r = await handleCheck(deps, { authorization: `Bearer ${apiKey}`, body: { subject: { type: "user", value: subject }, route: "/api/login", method: "POST" } });
+const hit = async (
+  subject: string,
+): Promise<{ status: number; decision?: string; limit?: number }> => {
+  const r = await handleCheck(deps, {
+    authorization: `Bearer ${apiKey}`,
+    body: { subject: { type: "user", value: subject }, route: "/api/login", method: "POST" },
+  });
   const body = r.body as { decision?: string; limit?: number } | null;
-  return { status: r.status, ...(body?.decision === undefined ? {} : { decision: body.decision }), ...(body?.limit === undefined ? {} : { limit: body.limit }) };
+  return {
+    status: r.status,
+    ...(body?.decision === undefined ? {} : { decision: body.decision }),
+    ...(body?.limit === undefined ? {} : { limit: body.limit }),
+  };
 };
 
 describe("exit check: editing a rule changes enforcement in under 5 seconds, no redeploy", () => {

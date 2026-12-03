@@ -17,7 +17,10 @@ export class FirstCheckTracker {
   }
 }
 
-export async function readFirstCheck(redis: RedisClient, projectId: string): Promise<number | null> {
+export async function readFirstCheck(
+  redis: RedisClient,
+  projectId: string,
+): Promise<number | null> {
   const v = await redis.get(seenKey(projectId));
   return v === null ? null : Number(v);
 }

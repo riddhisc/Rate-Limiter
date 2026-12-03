@@ -1,6 +1,7 @@
 type Labels = Readonly<Record<string, string>>;
 
-const esc = (v: string): string => v.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll('"', '\\"');
+const esc = (v: string): string =>
+  v.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll('"', '\\"');
 const fmt = (labels: Labels): string => {
   const parts = Object.entries(labels).map(([k, v]) => `${k}="${esc(v)}"`);
   return parts.length === 0 ? "" : `{${parts.join(",")}}`;
@@ -8,7 +9,10 @@ const fmt = (labels: Labels): string => {
 
 export class Counter {
   private readonly values = new Map<string, { labels: Labels; value: number }>();
-  constructor(readonly name: string, readonly help: string) {}
+  constructor(
+    readonly name: string,
+    readonly help: string,
+  ) {}
 
   inc(labels: Labels = {}, by = 1): void {
     const key = JSON.stringify(Object.entries(labels).sort());
@@ -19,14 +23,22 @@ export class Counter {
 
   render(): string {
     const lines = [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} counter`];
-    for (const { labels, value } of this.values.values()) lines.push(`${this.name}${fmt(labels)} ${String(value)}`);
+    for (const { labels, value } of this.values.values())
+      lines.push(`${this.name}${fmt(labels)} ${String(value)}`);
     return lines.join("\n");
   }
 }
 
 export class Histogram {
-  private readonly series = new Map<string, { labels: Labels; counts: number[]; sum: number; count: number }>();
-  constructor(readonly name: string, readonly help: string, readonly buckets: readonly number[]) {}
+  private readonly series = new Map<
+    string,
+    { labels: Labels; counts: number[]; sum: number; count: number }
+  >();
+  constructor(
+    readonly name: string,
+    readonly help: string,
+    readonly buckets: readonly number[],
+  ) {}
 
   observe(value: number, labels: Labels = {}): void {
     const key = JSON.stringify(Object.entries(labels).sort());
@@ -46,7 +58,9 @@ export class Histogram {
     const lines = [`# HELP ${this.name} ${this.help}`, `# TYPE ${this.name} histogram`];
     for (const s of this.series.values()) {
       this.buckets.forEach((le, i) => {
-        lines.push(`${this.name}_bucket${fmt({ ...s.labels, le: String(le) })} ${String(s.counts[i] ?? 0)}`);
+        lines.push(
+          `${this.name}_bucket${fmt({ ...s.labels, le: String(le) })} ${String(s.counts[i] ?? 0)}`,
+        );
       });
       lines.push(`${this.name}_bucket${fmt({ ...s.labels, le: "+Inf" })} ${String(s.count)}`);
       lines.push(`${this.name}_sum${fmt(s.labels)} ${String(s.sum)}`);
@@ -59,8 +73,14 @@ export class Histogram {
 /** Tiny dependency-free Prometheus registry; the metric set is small and fixed. */
 export class Metrics {
   readonly checks = new Counter("gatekeeper_checks_total", "Decisions made by /v1/check");
-  readonly storeErrors = new Counter("gatekeeper_store_errors_total", "Redis failures on the hot path");
-  readonly eventsDropped = new Counter("gatekeeper_events_dropped_total", "Analytics events dropped under pressure");
+  readonly storeErrors = new Counter(
+    "gatekeeper_store_errors_total",
+    "Redis failures on the hot path",
+  );
+  readonly eventsDropped = new Counter(
+    "gatekeeper_events_dropped_total",
+    "Analytics events dropped under pressure",
+  );
   readonly authFailures = new Counter("gatekeeper_auth_failures_total", "Rejected API keys");
   readonly checkDuration = new Histogram(
     "gatekeeper_check_duration_seconds",

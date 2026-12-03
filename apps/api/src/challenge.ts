@@ -19,7 +19,12 @@ export class ChallengeUnavailableError extends Error {}
 
 export class TurnstileVerifier implements ChallengeVerifier {
   constructor(
-    private readonly options: { secret: string; fetch?: typeof fetch; endpoint?: string; timeoutMs?: number },
+    private readonly options: {
+      secret: string;
+      fetch?: typeof fetch;
+      endpoint?: string;
+      timeoutMs?: number;
+    },
   ) {}
 
   async verify(token: string, remoteIp?: string): Promise<ChallengeVerification> {
@@ -28,11 +33,14 @@ export class TurnstileVerifier implements ChallengeVerifier {
     const f = this.options.fetch ?? fetch;
     let res: Response;
     try {
-      res = await f(this.options.endpoint ?? "https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-        method: "POST",
-        body: form,
-        signal: AbortSignal.timeout(this.options.timeoutMs ?? 3000),
-      });
+      res = await f(
+        this.options.endpoint ?? "https://challenges.cloudflare.com/turnstile/v0/siteverify",
+        {
+          method: "POST",
+          body: form,
+          signal: AbortSignal.timeout(this.options.timeoutMs ?? 3000),
+        },
+      );
     } catch (error) {
       throw new ChallengeUnavailableError(error instanceof Error ? error.message : String(error));
     }
@@ -40,7 +48,9 @@ export class TurnstileVerifier implements ChallengeVerifier {
     const body = (await res.json()) as { success?: unknown; "error-codes"?: unknown };
     return {
       success: body.success === true,
-      errorCodes: Array.isArray(body["error-codes"]) ? body["error-codes"].filter((c): c is string => typeof c === "string") : [],
+      errorCodes: Array.isArray(body["error-codes"])
+        ? body["error-codes"].filter((c): c is string => typeof c === "string")
+        : [],
     };
   }
 }
@@ -49,7 +59,11 @@ export class TurnstileVerifier implements ChallengeVerifier {
 export class MockChallengeVerifier implements ChallengeVerifier {
   constructor(private readonly accepted: (token: string) => boolean = (t) => t === "ok-token") {}
   verify(token: string): Promise<ChallengeVerification> {
-    return Promise.resolve(this.accepted(token) ? { success: true, errorCodes: [] } : { success: false, errorCodes: ["invalid-input-response"] });
+    return Promise.resolve(
+      this.accepted(token)
+        ? { success: true, errorCodes: [] }
+        : { success: false, errorCodes: ["invalid-input-response"] },
+    );
   }
 }
 
@@ -83,10 +97,12 @@ export async function handleVerifyChallenge(
   const auth = await deps.auth.authenticate(input.authorization);
   if (!auth.ok) return problem(401, "invalid_api_key", "Invalid or missing API key");
   const project = await deps.projects.get(auth.projection.projectId);
-  if (project === undefined) return problem(403, "project_not_configured", "Project has no configuration");
+  if (project === undefined)
+    return problem(403, "project_not_configured", "Project has no configuration");
 
   const rule = selectRule(project.rules, input.body.route, input.body.method);
-  if (rule?.challenge === undefined) return problem(422, "challenge_not_configured", "No challenge is configured for this route");
+  if (rule?.challenge === undefined)
+    return problem(422, "challenge_not_configured", "No challenge is configured for this route");
 
   let verdict: ChallengeVerification;
   try {
@@ -96,13 +112,22 @@ export async function handleVerifyChallenge(
   }
   if (!verdict.success) {
     deps.metrics.checks.inc({ decision: "challenge_failed", reason: "invalid_token" });
-    return problem(422, "challenge_failed", "Challenge was not solved", verdict.errorCodes.join(","));
+    return problem(
+      422,
+      "challenge_failed",
+      "Challenge was not solved",
+      verdict.errorCodes.join(","),
+    );
   }
 
   const subject = input.body.subject;
-  const value = subject.type === "composite"
-    ? Object.keys(subject.parts ?? {}).sort().map((k) => `${k}=${subject.parts?.[k] ?? ""}`).join("|")
-    : subject.value;
+  const value =
+    subject.type === "composite"
+      ? Object.keys(subject.parts ?? {})
+          .sort()
+          .map((k) => `${k}=${subject.parts?.[k] ?? ""}`)
+          .join("|")
+      : subject.value;
   const nowMs = (deps.clock ?? Date.now)();
   const exp = Math.floor(nowMs / 1000) + (deps.tokenTtlSeconds ?? 600);
   const token = signChallengeToken(deps.challengeSecret, {
@@ -111,5 +136,13 @@ export async function handleVerifyChallenge(
     exp,
     mult: rule.challenge.multiplier,
   });
-  return { status: 200, headers: { "content-type": "application/json" }, body: { token, expiresAt: new Date(exp * 1000).toISOString(), multiplier: rule.challenge.multiplier } };
+  return {
+    status: 200,
+    headers: { "content-type": "application/json" },
+    body: {
+      token,
+      expiresAt: new Date(exp * 1000).toISOString(),
+      multiplier: rule.challenge.multiplier,
+    },
+  };
 }

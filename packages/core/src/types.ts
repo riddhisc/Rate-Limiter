@@ -97,12 +97,16 @@ export class InvalidSpecError extends Error {}
 
 export function assertValidInput(input: CheckInput): void {
   const { spec, cost } = input;
-  if (!Number.isInteger(cost) || cost < 1) throw new InvalidSpecError("cost must be a positive integer");
+  if (!Number.isInteger(cost) || cost < 1)
+    throw new InvalidSpecError("cost must be a positive integer");
   if (!(spec.limit > 0)) throw new InvalidSpecError("limit must be > 0");
   if (!(spec.windowMs > 0)) throw new InvalidSpecError("windowMs must be > 0");
   if (spec.burst < 0) throw new InvalidSpecError("burst must be >= 0");
   const p = spec.penalty;
-  if (p.banAfter > 0 && p.banLadderMs.length === 0) throw new InvalidSpecError("banLadderMs required when banAfter > 0");
-  if (p.banAfter > 0 && p.challengeAfter >= p.banAfter) throw new InvalidSpecError("challengeAfter must be < banAfter");
-  if (spec.algorithm === "concurrency" && !input.leaseId) throw new InvalidSpecError("leaseId required for concurrency");
+  if (p.banAfter > 0 && p.banLadderMs.length === 0)
+    throw new InvalidSpecError("banLadderMs required when banAfter > 0");
+  if (p.banAfter > 0 && p.challengeAfter >= p.banAfter)
+    throw new InvalidSpecError("challengeAfter must be < banAfter");
+  if (spec.algorithm === "concurrency" && !input.leaseId)
+    throw new InvalidSpecError("leaseId required for concurrency");
 }

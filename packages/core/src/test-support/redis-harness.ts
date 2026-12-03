@@ -9,7 +9,11 @@ export interface RedisHarness {
 interface TestcontainersModule {
   GenericContainer: new (image: string) => {
     withExposedPorts(port: number): unknown;
-    start(): Promise<{ getHost(): string; getMappedPort(port: number): number; stop(): Promise<void> }>;
+    start(): Promise<{
+      getHost(): string;
+      getMappedPort(port: number): number;
+      stop(): Promise<void>;
+    }>;
   };
 }
 

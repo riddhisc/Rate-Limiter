@@ -4,7 +4,11 @@ import { Redis } from "ioredis";
 import pg from "pg";
 import { RedisStreamSource } from "./redis-stream-source.js";
 import { drain } from "./rollup-job.js";
-import { maintainPartitions, PostgresRollupStore, type SqlClient } from "./postgres-rollup-store.js";
+import {
+  maintainPartitions,
+  PostgresRollupStore,
+  type SqlClient,
+} from "./postgres-rollup-store.js";
 
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 const databaseUrl = process.env.DATABASE_URL;
@@ -31,7 +35,9 @@ const sql: SqlClient = {
 
 const redis = new Redis(redisUrl);
 const bullConnection = { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }) };
-const source = new RedisStreamSource({ command: (...args) => redis.call(String(args[0]), ...args.slice(1).map(String)) });
+const source = new RedisStreamSource({
+  command: (...args) => redis.call(String(args[0]), ...args.slice(1).map(String)),
+});
 const store = new PostgresRollupStore(sql, async (tx, ids) => {
   if (ids.length === 0) return new Map();
   const r = await tx.query("SELECT id, org_id FROM projects WHERE id = ANY($1::uuid[])", [ids]);

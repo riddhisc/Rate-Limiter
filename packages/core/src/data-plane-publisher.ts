@@ -16,7 +16,10 @@ export class RedisDataPlanePublisher implements DataPlanePublisher {
   async publishSnapshot(config: ProjectConfig): Promise<void> {
     await this.redis.set(snapshotKey(config.id), JSON.stringify(config));
     await this.redis.set(versionKey(config.id), String(config.version));
-    await this.redis.publish(CHANNELS.config, JSON.stringify({ projectId: config.id, version: config.version }));
+    await this.redis.publish(
+      CHANNELS.config,
+      JSON.stringify({ projectId: config.id, version: config.version }),
+    );
   }
 
   async setKeyProjection(hash: string, projection: KeyProjection): Promise<void> {

@@ -18,7 +18,9 @@ export interface Rule {
   readonly leaseTtlMs: number;
   readonly penalty: PenaltyPolicy;
   readonly monthlyQuota?: number;
-  readonly plans?: Readonly<Record<string, { readonly limit?: number; readonly monthlyQuota?: number }>>;
+  readonly plans?: Readonly<
+    Record<string, { readonly limit?: number; readonly monthlyQuota?: number }>
+  >;
   /** Present when a solved challenge raises the limit by `multiplier`. */
   readonly challenge?: { readonly multiplier: number };
 }

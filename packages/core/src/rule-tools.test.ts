@@ -2,21 +2,40 @@ import { describe, expect, it } from "vitest";
 import { validateRule } from "./rule-validation.js";
 import { simulateRule, syntheticTraffic } from "./simulate.js";
 
-const GOOD = { id: "login", routes: ["/api/login"], algorithm: "fixed_window", limit: 5, windowMs: 60_000 };
+const GOOD = {
+  id: "login",
+  routes: ["/api/login"],
+  algorithm: "fixed_window",
+  limit: 5,
+  windowMs: 60_000,
+};
 
 describe("validateRule", () => {
   it("accepts a minimal rule and fills defaults", () => {
     const r = validateRule(GOOD);
     expect(r.ok).toBe(true);
-    if (r.ok) expect(r.value).toMatchObject({ burst: 0, leaseTtlMs: 30_000, penalty: { challengeAfter: 0, banAfter: 0, decayMs: 600_000 } });
+    if (r.ok)
+      expect(r.value).toMatchObject({
+        burst: 0,
+        leaseTtlMs: 30_000,
+        penalty: { challengeAfter: 0, banAfter: 0, decayMs: 600_000 },
+      });
   });
 
   it("reports every problem with a path, including typos in field names", () => {
-    const r = validateRule({ id: "bad id", routes: ["api"], algorithm: "leaky", limt: 5, limit: 0, windowMs: 5 });
+    const r = validateRule({
+      id: "bad id",
+      routes: ["api"],
+      algorithm: "leaky",
+      limt: 5,
+      limit: 0,
+      windowMs: 5,
+    });
     expect(r.ok).toBe(false);
     if (!r.ok) {
       const paths = r.errors.map((e) => e.path);
-      for (const p of ["id", "routes[0]", "algorithm", "limt", "limit", "windowMs"]) expect(paths).toContain(p);
+      for (const p of ["id", "routes[0]", "algorithm", "limt", "limit", "windowMs"])
+        expect(paths).toContain(p);
     }
   });
 
@@ -26,8 +45,16 @@ describe("validateRule", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.errors.map((e) => e.path)).toContain("penalty.challengeAfter");
     expect(validateRule({ ...GOOD, penalty: { banAfter: 4 } }).ok).toBe(false); // ladder required
-    expect(validateRule({ ...GOOD, penalty: { banAfter: 4, banLadderMs: [600_000, 60_000] } }).ok).toBe(false); // must not shrink
-    expect(validateRule({ ...GOOD, penalty: { challengeAfter: 2, banAfter: 4, banLadderMs: [60_000, 600_000] }, challenge: { multiplier: 2 } }).ok).toBe(true);
+    expect(
+      validateRule({ ...GOOD, penalty: { banAfter: 4, banLadderMs: [600_000, 60_000] } }).ok,
+    ).toBe(false); // must not shrink
+    expect(
+      validateRule({
+        ...GOOD,
+        penalty: { challengeAfter: 2, banAfter: 4, banLadderMs: [60_000, 600_000] },
+        challenge: { multiplier: 2 },
+      }).ok,
+    ).toBe(true);
   });
 
   it("rejects combinations that make no sense", () => {
@@ -49,7 +76,10 @@ describe("simulateRule", () => {
   };
 
   it("a client at 1 req/s against 5/min is allowed ~5 per window and blocked the rest", () => {
-    const { summary } = simulateRule(rule({}), syntheticTraffic("steady", { durationMs: 60_000, ratePerSecond: 1 }));
+    const { summary } = simulateRule(
+      rule({}),
+      syntheticTraffic("steady", { durationMs: 60_000, ratePerSecond: 1 }),
+    );
     expect(summary.total).toBe(60);
     expect(summary.allowed).toBeLessThanOrEqual(10); // at most 5 per fixed window, window boundary may split the minute
     expect(summary.allowed).toBeGreaterThanOrEqual(5);
@@ -57,15 +87,24 @@ describe("simulateRule", () => {
   });
 
   it("isolates subjects: an attacker is blocked while well-behaved users are not", () => {
-    const { summary } = simulateRule(rule({ limit: 30 }), syntheticTraffic("attack", { subjects: 3, durationMs: 60_000, ratePerSecond: 0.2 }));
+    const { summary } = simulateRule(
+      rule({ limit: 30 }),
+      syntheticTraffic("attack", { subjects: 3, durationMs: 60_000, ratePerSecond: 0.2 }),
+    );
     expect(summary.perSubject["user-0"]?.blocked).toBeGreaterThan(0);
     expect(summary.perSubject["user-1"]?.blocked).toBe(0);
     expect(summary.perSubject["user-2"]?.blocked).toBe(0);
   });
 
   it("shows the penalty ladder: challenge then ban, with the first block time", () => {
-    const r = rule({ limit: 2, penalty: { challengeAfter: 2, banAfter: 4, banLadderMs: [60_000] } });
-    const { summary } = simulateRule(r, syntheticTraffic("burst", { durationMs: 10_000, ratePerSecond: 2 }));
+    const r = rule({
+      limit: 2,
+      penalty: { challengeAfter: 2, banAfter: 4, banLadderMs: [60_000] },
+    });
+    const { summary } = simulateRule(
+      r,
+      syntheticTraffic("burst", { durationMs: 10_000, ratePerSecond: 2 }),
+    );
     expect(summary.challenged).toBeGreaterThan(0);
     expect(summary.byReason.banned).toBeGreaterThan(0);
     expect(summary.firstBlockAtMs).not.toBeNull();
@@ -73,10 +112,19 @@ describe("simulateRule", () => {
 
   it("applies plan overrides and monthly quota", () => {
     const r = rule({ limit: 1000, monthlyQuota: 5, plans: { pro: { monthlyQuota: 8 } } });
-    const free = simulateRule(r, syntheticTraffic("steady", { durationMs: 20_000, ratePerSecond: 1 }));
+    const free = simulateRule(
+      r,
+      syntheticTraffic("steady", { durationMs: 20_000, ratePerSecond: 1 }),
+    );
     expect(free.summary.allowed).toBe(5);
     expect(free.summary.byReason.quota_exceeded).toBe(15);
-    const pro = simulateRule(r, syntheticTraffic("steady", { durationMs: 20_000, ratePerSecond: 1 }).map((e) => ({ ...e, plan: "pro" })));
+    const pro = simulateRule(
+      r,
+      syntheticTraffic("steady", { durationMs: 20_000, ratePerSecond: 1 }).map((e) => ({
+        ...e,
+        plan: "pro",
+      })),
+    );
     expect(pro.summary.allowed).toBe(8);
   });
 

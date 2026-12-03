@@ -4,7 +4,9 @@ import { useActionState } from "react";
 import { loginAction, type LoginState } from "./actions";
 
 export function LoginForm() {
-  const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, { message: "" });
+  const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, {
+    message: "",
+  });
   return (
     <form action={action} style={{ display: "grid", gap: 8 }}>
       <input name="email" placeholder="email" defaultValue="demo@example.com" />

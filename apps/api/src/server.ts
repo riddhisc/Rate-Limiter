@@ -1,6 +1,13 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import type { RedisClient } from "@gatekeeper/core";
-import { handleCheck, handleConnectionTest, handleRelease, problem, type HandlerDeps, type HttpResult } from "./handlers.js";
+import {
+  handleCheck,
+  handleConnectionTest,
+  handleRelease,
+  problem,
+  type HandlerDeps,
+  type HttpResult,
+} from "./handlers.js";
 import { CheckRequestSchema, ReleaseRequestSchema } from "./schemas.js";
 import type { CheckRequest } from "./types.js";
 
@@ -17,37 +24,69 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     trustProxy: false,
   });
 
-  const send = (reply: import("fastify").FastifyReply, r: HttpResult): import("fastify").FastifyReply => {
+  const send = (
+    reply: import("fastify").FastifyReply,
+    r: HttpResult,
+  ): import("fastify").FastifyReply => {
     for (const [k, v] of Object.entries(r.headers)) void reply.header(k, v);
     return reply.status(r.status).send(r.body ?? undefined);
   };
 
   app.post("/v1/check", async (request, reply) => {
     const parsed = CheckRequestSchema.safeParse(request.body);
-    if (!parsed.success) return send(reply, problem(400, "invalid_request", "Invalid request", parsed.error.message));
-    return send(reply, await handleCheck(deps, { authorization: request.headers.authorization, body: parsed.data as CheckRequest }));
+    if (!parsed.success)
+      return send(reply, problem(400, "invalid_request", "Invalid request", parsed.error.message));
+    return send(
+      reply,
+      await handleCheck(deps, {
+        authorization: request.headers.authorization,
+        body: parsed.data as CheckRequest,
+      }),
+    );
   });
 
   app.post("/v1/check/release", async (request, reply) => {
     const parsed = ReleaseRequestSchema.safeParse(request.body);
-    if (!parsed.success) return send(reply, problem(400, "invalid_request", "Invalid request", parsed.error.message));
-    return send(reply, await handleRelease(deps, { authorization: request.headers.authorization, lease: parsed.data.lease }));
+    if (!parsed.success)
+      return send(reply, problem(400, "invalid_request", "Invalid request", parsed.error.message));
+    return send(
+      reply,
+      await handleRelease(deps, {
+        authorization: request.headers.authorization,
+        lease: parsed.data.lease,
+      }),
+    );
   });
 
   app.post("/v1/connection-test", async (request, reply) => {
-    const redisOk = await deps.redis.ping().then(() => true, () => false);
-    return send(reply, await handleConnectionTest(deps, { authorization: request.headers.authorization, redisOk }));
+    const redisOk = await deps.redis.ping().then(
+      () => true,
+      () => false,
+    );
+    return send(
+      reply,
+      await handleConnectionTest(deps, { authorization: request.headers.authorization, redisOk }),
+    );
   });
 
   app.get("/healthz", () => ({ status: "ok" }));
 
   app.get("/readyz", async (_request, reply) => {
-    const redisOk = await deps.redis.ping().then(() => true, () => false);
+    const redisOk = await deps.redis.ping().then(
+      () => true,
+      () => false,
+    );
     const ready = redisOk && deps.configLoaded();
-    return reply.status(ready ? 200 : 503).send({ ready, redis: redisOk ? "ok" : "down", config: deps.configLoaded() ? "loaded" : "missing" });
+    return reply.status(ready ? 200 : 503).send({
+      ready,
+      redis: redisOk ? "ok" : "down",
+      config: deps.configLoaded() ? "loaded" : "missing",
+    });
   });
 
-  app.get("/metrics", async (_request, reply) => reply.header("content-type", "text/plain; version=0.0.4").send(deps.metrics.render()));
+  app.get("/metrics", async (_request, reply) =>
+    reply.header("content-type", "text/plain; version=0.0.4").send(deps.metrics.render()),
+  );
 
   return app;
 }

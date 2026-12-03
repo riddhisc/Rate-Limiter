@@ -10,10 +10,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gatekeeper/core": "workspace:*"
+    "@gatekeeper/core": "workspace:*",
+    "bullmq": "^6.7.11",
+    "ioredis": "^5.4.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/pg": "^8.23.1",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"

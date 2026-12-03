@@ -30,7 +30,11 @@ export interface AlertEvent {
   readonly firedAt: number;
 }
 
-export function evaluate(rule: AlertRule, rows: readonly RollupRow[], nowMs: number): AlertEvent | null {
+export function evaluate(
+  rule: AlertRule,
+  rows: readonly RollupRow[],
+  nowMs: number,
+): AlertEvent | null {
   const from = nowMs - rule.windowMinutes * 60_000;
   let blocked = 0;
   let total = 0;
@@ -40,8 +44,17 @@ export function evaluate(rule: AlertRule, rows: readonly RollupRow[], nowMs: num
     if (r.decision !== "allow") blocked += r.count;
   }
   if (blocked < rule.minBlocked) return null;
-  if (rule.minBlockedRatio !== undefined && (total === 0 || blocked / total < rule.minBlockedRatio)) return null;
-  return { ruleId: rule.id, projectId: rule.projectId, name: rule.name, blocked, total, windowMinutes: rule.windowMinutes, firedAt: nowMs };
+  if (rule.minBlockedRatio !== undefined && (total === 0 || blocked / total < rule.minBlockedRatio))
+    return null;
+  return {
+    ruleId: rule.id,
+    projectId: rule.projectId,
+    name: rule.name,
+    blocked,
+    total,
+    windowMinutes: rule.windowMinutes,
+    firedAt: nowMs,
+  };
 }
 
 export interface Notifier {
@@ -50,10 +63,18 @@ export interface Notifier {
 
 /** `t=<unix>,v1=<hex hmac of "t.body">`: receivers reject old timestamps to stop replays. */
 export function signWebhook(secret: string, body: string, unixSeconds: number): string {
-  return `t=${String(unixSeconds)},v1=${createHmac("sha256", secret).update(`${String(unixSeconds)}.${body}`).digest("hex")}`;
+  return `t=${String(unixSeconds)},v1=${createHmac("sha256", secret)
+    .update(`${String(unixSeconds)}.${body}`)
+    .digest("hex")}`;
 }
 
-export function verifyWebhook(secret: string, body: string, header: string, nowSeconds: number, toleranceSeconds = 300): boolean {
+export function verifyWebhook(
+  secret: string,
+  body: string,
+  header: string,
+  nowSeconds: number,
+  toleranceSeconds = 300,
+): boolean {
   const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header);
   if (m === null) return false;
   const t = Number(m[1]);
@@ -71,7 +92,12 @@ export interface Mailer {
 
 export class HttpNotifier implements Notifier {
   constructor(
-    private readonly options: { fetch?: typeof fetch; mailer?: Mailer; clock?: () => number; timeoutMs?: number } = {},
+    private readonly options: {
+      fetch?: typeof fetch;
+      mailer?: Mailer;
+      clock?: () => number;
+      timeoutMs?: number;
+    } = {},
   ) {}
 
   async send(channel: AlertChannel, event: AlertEvent): Promise<void> {
@@ -79,12 +105,25 @@ export class HttpNotifier implements Notifier {
     const signal = AbortSignal.timeout(this.options.timeoutMs ?? 5000);
     if (channel.type === "email") {
       if (this.options.mailer === undefined) throw new Error("no mailer configured");
-      await this.options.mailer.send(channel.to, `[Gatekeeper] ${event.name}`, describeAlert(event));
+      await this.options.mailer.send(
+        channel.to,
+        `[Gatekeeper] ${event.name}`,
+        describeAlert(event),
+      );
       return;
     }
-    const body = JSON.stringify(channel.type === "slack" ? { text: describeAlert(event) } : { type: "alert.fired", data: event });
+    const body = JSON.stringify(
+      channel.type === "slack"
+        ? { text: describeAlert(event) }
+        : { type: "alert.fired", data: event },
+    );
     const headers: Record<string, string> = { "content-type": "application/json" };
-    if (channel.type === "webhook") headers["gatekeeper-signature"] = signWebhook(channel.secret, body, Math.floor((this.options.clock ?? Date.now)() / 1000));
+    if (channel.type === "webhook")
+      headers["gatekeeper-signature"] = signWebhook(
+        channel.secret,
+        body,
+        Math.floor((this.options.clock ?? Date.now)() / 1000),
+      );
     const res = await f(channel.url, { method: "POST", headers, body, signal });
     if (!res.ok) throw new Error(`${channel.type} responded ${String(res.status)}`);
   }
@@ -97,8 +136,13 @@ export interface FiredStore {
 
 export class MemoryFiredStore implements FiredStore {
   private readonly map = new Map<string, number>();
-  lastFired(id: string): Promise<number | undefined> { return Promise.resolve(this.map.get(id)); }
-  markFired(id: string, at: number): Promise<void> { this.map.set(id, at); return Promise.resolve(); }
+  lastFired(id: string): Promise<number | undefined> {
+    return Promise.resolve(this.map.get(id));
+  }
+  markFired(id: string, at: number): Promise<void> {
+    this.map.set(id, at);
+    return Promise.resolve();
+  }
 }
 
 export interface AlertRunResult {
@@ -128,7 +172,11 @@ export async function runAlerts(
         await deps.notifier.send(channel, event);
         delivered += 1;
       } catch (error) {
-        failures.push({ ruleId: rule.id, channel: channel.type, error: error instanceof Error ? error.message : String(error) });
+        failures.push({
+          ruleId: rule.id,
+          channel: channel.type,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
     if (delivered > 0) {

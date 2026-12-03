@@ -23,7 +23,12 @@ const toClose: (() => Promise<void>)[] = [];
 beforeAll(async () => {
   harness = await startRedis();
   redis = await connect(harness);
-  await writeKeyProjection(redis, hashApiKey(API_KEY, PEPPER), { keyId: "k", projectId: "itest", scopes: ["check"], status: "active" });
+  await writeKeyProjection(redis, hashApiKey(API_KEY, PEPPER), {
+    keyId: "k",
+    projectId: "itest",
+    scopes: ["check"],
+    status: "active",
+  });
   const project = makeProject({
     id: "itest",
     rules: [
@@ -40,7 +45,11 @@ beforeAll(async () => {
   deps = {
     auth: new KeyAuthenticator({ redis, pepper: PEPPER }),
     projects: { get: () => project },
-    service: new CheckService({ limiter: new RedisLimiter({ redis }), challengeSecret: "s", metrics }),
+    service: new CheckService({
+      limiter: new RedisLimiter({ redis }),
+      challengeSecret: "s",
+      metrics,
+    }),
     metrics,
   };
 });
@@ -52,7 +61,10 @@ afterAll(async () => {
 });
 
 /** A stand-in "customer app": a plain node:http server protected by the SDK's Express middleware. */
-async function startCustomerApp(options: Partial<GatekeeperOptions>, api: TestApi): Promise<{ url: string; gk: Gatekeeper }> {
+async function startCustomerApp(
+  options: Partial<GatekeeperOptions>,
+  api: TestApi,
+): Promise<{ url: string; gk: Gatekeeper }> {
   const gk = new Gatekeeper({
     apiUrl: api.url,
     apiKey: API_KEY,
@@ -69,13 +81,24 @@ async function startCustomerApp(options: Partial<GatekeeperOptions>, api: TestAp
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  toClose.push(() => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => { r(); }); }));
+  toClose.push(
+    () =>
+      new Promise<void>((r) => {
+        server.closeAllConnections();
+        server.close(() => {
+          r();
+        });
+      }),
+  );
   return { url: `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`, gk };
 }
 
 const hit = async (app: { url: string }, ip: string, path = "/api/login") => {
   const started = performance.now();
-  const res = await fetch(`${app.url}${path}`, { method: "POST", headers: { "x-forwarded-for": ip } });
+  const res = await fetch(`${app.url}${path}`, {
+    method: "POST",
+    headers: { "x-forwarded-for": ip },
+  });
   return { status: res.status, ms: performance.now() - started, headers: res.headers };
 };
 
@@ -104,7 +127,20 @@ describe("API killed mid-run", () => {
     const port = api.port;
     toClose.push(() => api.kill());
     const app = await startCustomerApp(
-      { failMode: "open", fallback: { rules: [{ id: "fb", routes: ["/api/*"], algorithm: "fixed_window", limit: 3, windowMs: 3_600_000 }] } },
+      {
+        failMode: "open",
+        fallback: {
+          rules: [
+            {
+              id: "fb",
+              routes: ["/api/*"],
+              algorithm: "fixed_window",
+              limit: 3,
+              windowMs: 3_600_000,
+            },
+          ],
+        },
+      },
       api,
     );
     const ip = `192.0.2.${String(1 + (Date.now() % 200))}`;
@@ -114,7 +150,9 @@ describe("API killed mid-run", () => {
     await api.kill(); // process dies
     const during = [];
     for (let i = 0; i < 6; i++) during.push(await hit(app, ip));
-    expect(during.map((r) => r.headers.get("x-gatekeeper-source"))).toEqual(Array(6).fill("fallback"));
+    expect(during.map((r) => r.headers.get("x-gatekeeper-source"))).toEqual(
+      Array(6).fill("fallback"),
+    );
     expect(during.map((r) => r.status)).toEqual([200, 200, 200, 429, 429, 429]); // local limit of 3 enforced
     expect(app.gk.breaker.state).toBe("open");
     // once open, no request pays a network timeout

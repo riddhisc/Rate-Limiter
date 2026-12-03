@@ -35,13 +35,19 @@ export class LiveConfig {
   async start(): Promise<void> {
     this.unsubscribe = await this.options.redis.subscribe(CHANNELS.config, (message) => {
       try {
-        const { projectId, version } = JSON.parse(message) as { projectId?: unknown; version?: unknown };
-        if (typeof projectId === "string" && typeof version === "number") void this.refresh(projectId, version);
+        const { projectId, version } = JSON.parse(message) as {
+          projectId?: unknown;
+          version?: unknown;
+        };
+        if (typeof projectId === "string" && typeof version === "number")
+          void this.refresh(projectId, version);
       } catch (error) {
         this.options.onError?.(error);
       }
     });
-    this.timer = setInterval(() => { void this.poll(); }, this.pollMs);
+    this.timer = setInterval(() => {
+      void this.poll();
+    }, this.pollMs);
   }
 
   stop(): void {
@@ -76,10 +82,13 @@ export class LiveConfig {
 
   private refresh(projectId: string, atLeast: number): Promise<void> {
     const current = this.cache.get(projectId)?.config;
-    if (current !== undefined && atLeast !== 0 && current.version >= atLeast) return Promise.resolve();
+    if (current !== undefined && atLeast !== 0 && current.version >= atLeast)
+      return Promise.resolve();
     const running = this.inflight.get(projectId);
     if (running !== undefined) return running;
-    const job = this.load(projectId).finally(() => { this.inflight.delete(projectId); });
+    const job = this.load(projectId).finally(() => {
+      this.inflight.delete(projectId);
+    });
     this.inflight.set(projectId, job);
     return job;
   }
@@ -89,7 +98,8 @@ export class LiveConfig {
       const raw = await this.options.redis.get(snapshotKey(projectId));
       const prev = this.cache.get(projectId)?.config;
       if (raw === null) {
-        if (prev === undefined) this.cache.set(projectId, { config: undefined, checkedAt: Date.now() });
+        if (prev === undefined)
+          this.cache.set(projectId, { config: undefined, checkedAt: Date.now() });
         return;
       }
       const config = JSON.parse(raw) as ProjectConfig;

@@ -31,8 +31,14 @@ const PenaltySchema = z
     decayMs: positiveInt.default(600_000),
     banLadderMs: z.array(positiveInt).default([]),
   })
-  .refine((p) => p.banAfter === 0 || p.banLadderMs.length > 0, "banLadderMs required when banAfter > 0")
-  .refine((p) => p.banAfter === 0 || p.challengeAfter < p.banAfter, "challengeAfter must be < banAfter");
+  .refine(
+    (p) => p.banAfter === 0 || p.banLadderMs.length > 0,
+    "banLadderMs required when banAfter > 0",
+  )
+  .refine(
+    (p) => p.banAfter === 0 || p.challengeAfter < p.banAfter,
+    "challengeAfter must be < banAfter",
+  );
 
 const RuleSchema = z
   .object({
@@ -46,12 +52,16 @@ const RuleSchema = z
     leaseTtlMs: positiveInt.default(30_000),
     penalty: PenaltySchema.default({}),
     monthlyQuota: positiveInt.optional(),
-    plans: z.record(z.object({ limit: positiveInt.optional(), monthlyQuota: positiveInt.optional() })).optional(),
+    plans: z
+      .record(z.object({ limit: positiveInt.optional(), monthlyQuota: positiveInt.optional() }))
+      .optional(),
     challenge: z.object({ multiplier: z.number().min(1).max(100) }).optional(),
   })
   .strict();
 
-const ListEntrySchema = z.object({ type: z.enum(["ip", "api_key", "user"]), value: z.string().min(1).max(256) }).strict();
+const ListEntrySchema = z
+  .object({ type: z.enum(["ip", "api_key", "user"]), value: z.string().min(1).max(256) })
+  .strict();
 
 export const ProjectConfigSchema = z
   .object({

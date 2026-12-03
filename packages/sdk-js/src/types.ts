@@ -90,7 +90,13 @@ export class GatekeeperError extends Error {
 
   /** Failures that mean "the service is unhealthy" and count toward the circuit breaker. */
   get tripsBreaker(): boolean {
-    return this.code === "timeout" || this.code === "network" || this.code === "http_5xx" || this.code === "http_429" || this.code === "bad_response";
+    return (
+      this.code === "timeout" ||
+      this.code === "network" ||
+      this.code === "http_5xx" ||
+      this.code === "http_429" ||
+      this.code === "bad_response"
+    );
   }
 }
 

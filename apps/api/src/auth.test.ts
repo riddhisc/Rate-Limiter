@@ -7,7 +7,8 @@ const PEPPER = "test-pepper";
 let harness: RedisHarness;
 let redis: RespClient;
 let n = 0;
-const newKey = (): string => `gk_test_${(++n).toString().padStart(8, "0").replaceAll("0", "a")}_${"k".repeat(31)}${String(n)}`;
+const newKey = (): string =>
+  `gk_test_${(++n).toString().padStart(8, "0").replaceAll("0", "a")}_${"k".repeat(31)}${String(n)}`;
 
 beforeAll(async () => {
   harness = await startRedis();
@@ -18,7 +19,11 @@ afterAll(async () => {
   await harness.stop();
 });
 
-async function seed(raw: string, status: "active" | "revoked" = "active", scopes = ["check"]): Promise<string> {
+async function seed(
+  raw: string,
+  status: "active" | "revoked" = "active",
+  scopes = ["check"],
+): Promise<string> {
   const hash = hashApiKey(raw, PEPPER);
   await writeKeyProjection(redis, hash, { keyId: "k", projectId: "p1", scopes, status });
   return hash;

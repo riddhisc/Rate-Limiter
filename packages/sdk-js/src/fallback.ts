@@ -46,7 +46,12 @@ export class LocalFallback {
       this.subjects.add(id);
     }
     const r = this.limiter.checkSync({
-      keys: { state: `fb:${id}`, ban: `fb:ban:${id}`, viol: `fb:viol:${id}`, quota: `fb:quota:${id}` },
+      keys: {
+        state: `fb:${id}`,
+        ban: `fb:ban:${id}`,
+        viol: `fb:viol:${id}`,
+        quota: `fb:quota:${id}`,
+      },
       spec: {
         algorithm: rule.algorithm,
         limit: rule.limit,

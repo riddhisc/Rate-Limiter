@@ -19,7 +19,9 @@ export class ListMatcher {
 
   matches(subject: Subject): boolean {
     const candidates: [string, string][] =
-      subject.type === "composite" ? Object.entries(subject.parts ?? {}) : [[subject.type, subject.value]];
+      subject.type === "composite"
+        ? Object.entries(subject.parts ?? {})
+        : [[subject.type, subject.value]];
     return candidates.some(([type, value]) => this.matchOne(type, value));
   }
 

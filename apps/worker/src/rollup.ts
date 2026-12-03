@@ -29,9 +29,24 @@ export function parseEvent(fields: Readonly<Record<string, string>>): RawEvent |
   const latencyMs = Number(fields.latencyMs);
   const { projectId, ruleId, route, decision, subject, reason } = fields;
   if (!Number.isFinite(ts) || !Number.isFinite(latencyMs)) return null;
-  if (projectId === undefined || ruleId === undefined || route === undefined || decision === undefined) return null;
+  if (
+    projectId === undefined ||
+    ruleId === undefined ||
+    route === undefined ||
+    decision === undefined
+  )
+    return null;
   if (!DECISIONS.has(decision)) return null;
-  return { ts, projectId, ruleId, route, decision: decision as RawEvent["decision"], latencyMs, subject: subject ?? "", reason: reason ?? "" };
+  return {
+    ts,
+    projectId,
+    ruleId,
+    route,
+    decision: decision as RawEvent["decision"],
+    latencyMs,
+    subject: subject ?? "",
+    reason: reason ?? "",
+  };
 }
 
 export function minuteOf(ts: number): number {
@@ -47,9 +62,22 @@ export function aggregate(events: readonly RawEvent[]): RollupRow[] {
     hist[bucketIndex(e.latencyMs)] = 1;
     const existing = rows.get(key);
     rows.set(key, {
-      row: existing === undefined
-        ? { bucket, projectId: e.projectId, route: e.route, ruleKey: e.ruleId, decision: e.decision, count: 1, latencyHist: hist }
-        : { ...existing.row, count: existing.row.count + 1, latencyHist: mergeHist(existing.row.latencyHist, hist) },
+      row:
+        existing === undefined
+          ? {
+              bucket,
+              projectId: e.projectId,
+              route: e.route,
+              ruleKey: e.ruleId,
+              decision: e.decision,
+              count: 1,
+              latencyHist: hist,
+            }
+          : {
+              ...existing.row,
+              count: existing.row.count + 1,
+              latencyHist: mergeHist(existing.row.latencyHist, hist),
+            },
     });
   }
   return [...rows.values()].map((v) => v.row);

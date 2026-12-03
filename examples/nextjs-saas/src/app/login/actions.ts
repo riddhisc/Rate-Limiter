@@ -9,9 +9,14 @@ export interface LoginState {
   message: string;
 }
 
-async function authenticate(_prev: LoginState, form: FormData): Promise<LoginState> {
-  const ok = checkCredentials(String(form.get("email") ?? ""), String(form.get("password") ?? ""));
-  return { message: ok ? "Welcome back!" : "Wrong email or password." };
+function field(form: FormData, name: string): string {
+  const value = form.get(name);
+  return typeof value === "string" ? value : "";
+}
+
+function authenticate(_prev: LoginState, form: FormData): Promise<LoginState> {
+  const ok = checkCredentials(field(form, "email"), field(form, "password"));
+  return Promise.resolve({ message: ok ? "Welcome back!" : "Wrong email or password." });
 }
 
 const guarded = protectAction(gatekeeper, authenticate, {
@@ -25,7 +30,10 @@ export async function loginAction(prev: LoginState, form: FormData): Promise<Log
   } catch (error) {
     if (error instanceof RateLimitError) {
       const d = error.decision;
-      const what = d.decision === "challenge" ? "Please complete a verification challenge, or wait" : "Too many attempts. Try again";
+      const what =
+        d.decision === "challenge"
+          ? "Please complete a verification challenge, or wait"
+          : "Too many attempts. Try again";
       return { message: `${what} in ${String(error.retryAfterSeconds)}s.` };
     }
     throw error;
