@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gatekeeper | Rate limiting as a service</title>
+    <meta
+      name="description"
+      content="Rate limiting, quotas and abuse prevention for APIs. Try the rule simulator in your browser."
+    />
+    <style>
+      :root {
+        --bg: #fafaf7;
+        --surface: #ffffff;
+        --text: #1b1f24;
+        --muted: #5d6670;
+        --line: #e3e5e8;
+        --accent: #1f5eff;
+        --accent-text: #ffffff;
+        --ok: #1a7f4b;
+        --block: #c4332b;
+        --warn: #a86400;
+        --ok-bg: #d8f1e3;
+        --block-bg: #f8dcd9;
+        --warn-bg: #fbe9c6;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #0f1216;
+          --surface: #171b21;
+          --text: #e8eaed;
+          --muted: #9aa3ad;
+          --line: #2a3038;
+          --accent: #6c97ff;
+          --accent-text: #0b1020;
+          --ok: #4cc38a;
+          --block: #ff7a70;
+          --warn: #f0b34a;
+          --ok-bg: #12301f;
+          --block-bg: #3a1a18;
+          --warn-bg: #3a2a0c;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          16px/1.55 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 0 16px;
+      }
+      header.top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 18px 0;
+      }
+      .brand {
+        font-weight: 700;
+        letter-spacing: -0.01em;
+      }
+      nav a {
+        margin-left: 18px;
+        color: var(--muted);
+        text-decoration: none;
+        font-size: 15px;
+      }
+      nav a:hover {
+        color: var(--text);
+      }
+      .hero {
+        padding: 48px 0 32px;
+      }
+      h1 {
+        font-size: clamp(30px, 6vw, 48px);
+        line-height: 1.1;
+        letter-spacing: -0.02em;
+        margin: 0 0 16px;
+        max-width: 18ch;
+      }
+      .lead {
+        font-size: 19px;
+        color: var(--muted);
+        max-width: 56ch;
+        margin: 0 0 24px;
+      }
+      .btns {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .btn {
+        display: inline-block;
+        padding: 11px 18px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        text-decoration: none;
+        color: var(--text);
+        font-weight: 600;
+        background: var(--surface);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-text);
+      }
+      section {
+        padding: 36px 0;
+        border-top: 1px solid var(--line);
+      }
+      h2 {
+        font-size: 26px;
+        letter-spacing: -0.01em;
+        margin: 0 0 8px;
+      }
+      .sub {
+        color: var(--muted);
+        margin: 0 0 22px;
+      }
+      .grid3 {
+        display: grid;
+        gap: 16px;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 18px;
+      }
+      .card h3 {
+        margin: 0 0 6px;
+        font-size: 17px;
+      }
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 15px;
+      }
+      .sim {
+        display: grid;
+        gap: 20px;
+        grid-template-columns: 280px 1fr;
+        align-items: start;
+      }
+      @media (max-width: 760px) {
+        .sim {
+          grid-template-columns: 1fr;
+        }
+      }
+      label {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+        margin: 12px 0 4px;
+      }
+      label:first-child {
+        margin-top: 0;
+      }
+      select,
+      input[type="number"] {
+        width: 100%;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--bg);
+        color: var(--text);
+        font: inherit;
+      }
+      .check {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 14px;
+        font-size: 14px;
+        color: var(--text);
+      }
+      .check input {
+        width: auto;
+      }
+      .tiles {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+        margin-bottom: 16px;
+      }
+      .tile {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .tile b {
+        display: block;
+        font-size: 24px;
+        letter-spacing: -0.02em;
+      }
+      .tile span {
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 140px;
+        padding: 8px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--bg);
+      }
+      .bar {
+        flex: 1;
+        display: flex;
+        flex-direction: column-reverse;
+        min-width: 2px;
+        height: 100%;
+      }
+      .bar i {
+        display: block;
+        width: 100%;
+      }
+      .a {
+        background: var(--ok);
+      }
+      .b {
+        background: var(--block);
+      }
+      .c {
+        background: var(--warn);
+      }
+      .legend {
+        display: flex;
+        gap: 16px;
+        font-size: 13px;
+        color: var(--muted);
+        margin: 10px 0 0;
+        flex-wrap: wrap;
+      }
+      .legend span::before {
+        content: "";
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        margin-right: 6px;
+        background: currentColor;
+      }
+      .legend .la {
+        color: var(--ok);
+      }
+      .legend .lb {
+        color: var(--block);
+      }
+      .legend .lc {
+        color: var(--warn);
+      }
+      .legend .la,
+      .legend .lb,
+      .legend .lc {
+        font-weight: 600;
+      }
+      .note {
+        margin-top: 14px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--ok-bg);
+        font-size: 14px;
+      }
+      .note.bad {
+        background: var(--block-bg);
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 14px;
+        margin-top: 14px;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 6px 8px;
+        border-bottom: 1px solid var(--line);
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        font-size: 12px;
+      }
+      code {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 5px;
+        padding: 1px 5px;
+        font-size: 0.92em;
+      }
+      pre {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 14px;
+        overflow-x: auto;
+        font-size: 13.5px;
+      }
+      footer {
+        padding: 28px 0 48px;
+        color: var(--muted);
+        font-size: 14px;
+        border-top: 1px solid var(--line);
+      }
+      a {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="top">
+        <div class="brand">Gatekeeper</div>
+        <nav>
+          <a href="#simulator">Simulator</a>
+          <a href="#how">How it works</a>
+          <a href="https://gatekeeper-api-f0xw.onrender.com/docs">API docs</a>
+          <a href="https://github.com/riddhisc/Rate-Limiter">GitHub</a>
+        </nav>
+      </header>
+
+      <div class="hero">
+        <h1>Stop abusive traffic before it reaches your app.</h1>
+        <p class="lead">
+          Gatekeeper is a rate limiting, quota and abuse prevention service. Your app asks one
+          question per request, "should this go through?", and gets an answer in a few milliseconds.
+          Rules change live, with no redeploy.
+        </p>
+        <div class="btns">
+          <a class="btn primary" href="#simulator">Try the rule simulator</a>
+          <a class="btn" href="https://gatekeeper-api-f0xw.onrender.com/docs">Open the live API</a>
+        </div>
+      </div>
+
+      <section id="simulator">
+        <h2>Test a rule before you ship it</h2>
+        <p class="sub">
+          This runs the same limiter code as the server, in your browser. Change a rule, replay
+          traffic, see who gets blocked and when.
+        </p>
+        <div class="card sim">
+          <form id="f" onsubmit="return false;">
+            <label for="algo">Algorithm</label>
+            <select id="algo">
+              <option value="fixed_window">Fixed window</option>
+              <option value="sliding_window_counter" selected>Sliding window</option>
+              <option value="token_bucket">Token bucket</option>
+              <option value="concurrency">Concurrency</option>
+            </select>
+            <label for="limit">Limit (requests per window)</label>
+            <input id="limit" type="number" min="1" value="20" />
+            <label for="win">Window (seconds)</label>
+            <input id="win" type="number" min="1" value="10" />
+            <label for="burst">Burst allowance (token bucket)</label>
+            <input id="burst" type="number" min="0" value="0" />
+            <label for="pattern">Traffic</label>
+            <select id="pattern">
+              <option value="steady">Steady, everyone behaves</option>
+              <option value="burst">Burst at the start</option>
+              <option value="attack" selected>One client hammers at 10x</option>
+            </select>
+            <label for="subs">Clients</label>
+            <input id="subs" type="number" min="1" max="20" value="3" />
+            <label for="rate">Requests per second, per client</label>
+            <input id="rate" type="number" min="0.1" step="0.1" value="2" />
+            <div class="check">
+              <input id="pen" type="checkbox" /><label for="pen" style="margin: 0; color: inherit"
+                >Escalating penalties (challenge, then ban)</label
+              >
+            </div>
+          </form>
+          <div>
+            <div class="tiles" id="tiles"></div>
+            <div
+              class="chart"
+              id="chart"
+              role="img"
+              aria-label="Requests per second, split into allowed, blocked and challenged"
+            ></div>
+            <div class="legend">
+              <span class="la">Allowed</span><span class="lb">Blocked</span
+              ><span class="lc">Challenged</span><span>one bar per second</span>
+            </div>
+            <div class="note" id="note"></div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Client</th>
+                  <th>Allowed</th>
+                  <th>Blocked</th>
+                </tr>
+              </thead>
+              <tbody id="rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="how">
+        <h2>How it works</h2>
+        <p class="sub">One call per request. Everything else happens behind it.</p>
+        <div class="grid3">
+          <div class="card">
+            <h3>1. Your app asks</h3>
+            <p>
+              Before doing the work, call <code>POST /v1/check</code> with who is calling and which
+              route. The answer is <code>allow</code>, <code>deny</code> or <code>challenge</code>.
+            </p>
+          </div>
+          <div class="card">
+            <h3>2. Redis decides</h3>
+            <p>
+              One atomic Lua script per check, with Redis as the clock. No database on the hot path,
+              so answers stay fast under load.
+            </p>
+          </div>
+          <div class="card">
+            <h3>3. Rules change live</h3>
+            <p>
+              Edit a rule in the control plane and enforcement changes in well under 5 seconds.
+              Measured at about 30 ms in tests.
+            </p>
+          </div>
+        </div>
+        <pre>
+curl -X POST https://gatekeeper-api-f0xw.onrender.com/v1/check \
+  -H "authorization: Bearer YOUR_KEY" \
+  -H "content-type: application/json" \
+  -d '{"subject":{"type":"ip","value":"1.2.3.4"},"route":"/api/login","method":"POST"}'
+
+{"decision":"allow","reason":"ok","limit":5,"remaining":4,"resetMs":51413}</pre>
+        <p class="sub">
+          The live API runs on a free host: the first request after a quiet spell can take about a
+          minute while it wakes up.
+        </p>
+      </section>
+
+      <footer>
+        Gatekeeper is a portfolio project. Source code on
+        <a href="https://github.com/riddhisc/Rate-Limiter">GitHub</a>.
+      </footer>
+    </div>
+
+    <script type="module">
+      import { simulateRule, syntheticTraffic } from "./core/simulate.js";
+
+      const $ = (id) => document.getElementById(id);
+      const num = (id, fallback) => {
+        const v = Number($(id).value);
+        return Number.isFinite(v) && v > 0 ? v : fallback;
+      };
+
+      function run() {
+        const penalty = $("pen").checked
+          ? { challengeAfter: 3, banAfter: 6, decayMs: 600000, banLadderMs: [30000, 120000] }
+          : { challengeAfter: 0, banAfter: 0, decayMs: 600000, banLadderMs: [] };
+        const rule = {
+          id: "sim",
+          routes: ["/"],
+          algorithm: $("algo").value,
+          limit: Math.floor(num("limit", 20)),
+          windowMs: Math.floor(num("win", 10) * 1000),
+          burst: Math.max(0, Math.floor(Number($("burst").value) || 0)),
+          leaseTtlMs: 30000,
+          penalty,
+        };
+        const traffic = syntheticTraffic($("pattern").value, {
+          durationMs: 60000,
+          subjects: Math.floor(num("subs", 3)),
+          ratePerSecond: num("rate", 2),
+        });
+        let result;
+        try {
+          result = simulateRule(rule, traffic);
+        } catch (e) {
+          $("note").className = "note bad";
+          $("note").textContent =
+            "This rule is not valid: " + (e instanceof Error ? e.message : String(e));
+          return;
+        }
+        const { decisions, summary } = result;
+        const start = decisions.length ? decisions[0].atMs : 0;
+
+        const tiles = [
+          ["Requests", summary.total],
+          ["Allowed", summary.allowed],
+          ["Blocked", summary.blocked],
+          ["Challenged", summary.challenged],
+          [
+            "First block",
+            summary.firstBlockAtMs === null
+              ? "never"
+              : ((summary.firstBlockAtMs - start) / 1000).toFixed(1) + "s",
+          ],
+        ];
+        $("tiles").innerHTML = tiles
+          .map(([k, v]) => `<div class="tile"><b>${v}</b><span>${k}</span></div>`)
+          .join("");
+
+        const secs = 60,
+          buckets = Array.from({ length: secs }, () => ({ a: 0, b: 0, c: 0 }));
+        for (const d of decisions) {
+          const i = Math.min(secs - 1, Math.floor((d.atMs - start) / 1000));
+          if (d.decision === "allow") buckets[i].a++;
+          else if (d.decision === "challenge") buckets[i].c++;
+          else buckets[i].b++;
+        }
+        const peak = Math.max(1, ...buckets.map((x) => x.a + x.b + x.c));
+        $("chart").innerHTML = buckets
+          .map((x) => {
+            const h = (n) => (n / peak) * 100;
+            return `<div class="bar" title="${x.a} allowed, ${x.b} blocked, ${x.c} challenged"><i class="a" style="height:${h(x.a)}%"></i><i class="c" style="height:${h(x.c)}%"></i><i class="b" style="height:${h(x.b)}%"></i></div>`;
+          })
+          .join("");
+
+        const pct = summary.total === 0 ? 0 : Math.round((summary.blocked / summary.total) * 100);
+        $("note").className = "note" + (pct > 50 ? " bad" : "");
+        $("note").textContent =
+          summary.blocked === 0
+            ? "Nothing is blocked: this rule is looser than the traffic. Lower the limit to see it bite."
+            : pct +
+              "% of requests are blocked, starting " +
+              ((summary.firstBlockAtMs - start) / 1000).toFixed(1) +
+              " seconds in.";
+
+        const rows = Object.entries(summary.perSubject).slice(0, 8);
+        $("rows").innerHTML = rows
+          .map(([s, v]) => `<tr><td>${s}</td><td>${v.allowed}</td><td>${v.blocked}</td></tr>`)
+          .join("");
+      }
+
+      for (const el of document.querySelectorAll("#f select, #f input"))
+        el.addEventListener("input", run);
+      run();
+    </script>
+  </body>
+</html>

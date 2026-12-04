@@ -8,6 +8,7 @@ import {
   type HandlerDeps,
   type HttpResult,
 } from "./handlers.js";
+import { registerDocs } from "./docs.js";
 import { CheckRequestSchema, ReleaseRequestSchema } from "./schemas.js";
 import type { CheckRequest } from "./types.js";
 
@@ -68,6 +69,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       await handleConnectionTest(deps, { authorization: request.headers.authorization, redisOk }),
     );
   });
+
+  registerDocs(app);
 
   app.get("/healthz", () => ({ status: "ok" }));
 
