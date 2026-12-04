@@ -36,7 +36,7 @@ export class IoRedisClient implements RedisClient {
     await this.redis.publish(channel, message);
   }
   async subscribe(channel: string, handler: (message: string) => void): Promise<() => void> {
-    const sub = this.redis.duplicate(); // a connection in subscriber mode cannot run other commands
+    const sub = this.redis.duplicate({ enableOfflineQueue: true, maxRetriesPerRequest: null }); // a connection in subscriber mode cannot run other commands
     sub.on("message", (_channel: string, message: string) => {
       handler(message);
     });

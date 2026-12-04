@@ -22,6 +22,14 @@ const redisRaw = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
   commandTimeout: 100,
 });
 const redis = new IoRedisClient(redisRaw);
+// enableOfflineQueue is off (hot path must fail fast), so wait for the first connection before startup commands.
+if (redisRaw.status !== "ready") {
+  await new Promise<void>((resolve) => {
+    redisRaw.once("ready", () => {
+      resolve();
+    });
+  });
+}
 const limiter = new RedisLimiter({ redis });
 const bootstrap = StaticProjectDirectory.fromFile(
   process.env.RULES_FILE ?? "config/rules.example.json",
