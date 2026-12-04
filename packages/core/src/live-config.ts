@@ -62,7 +62,8 @@ export class LiveConfig {
   async get(projectId: string): Promise<ProjectConfig | undefined> {
     const hit = this.cache.get(projectId);
     if (hit?.config !== undefined) return hit.config;
-    if (hit !== undefined && Date.now() - hit.checkedAt < 1000) return undefined; // brief negative cache
+    if (hit !== undefined && Date.now() - hit.checkedAt < 1000)
+      return this.options.bootstrap?.get(projectId); // brief negative cache
     await this.refresh(projectId, 0);
     return this.cache.get(projectId)?.config ?? this.options.bootstrap?.get(projectId);
   }
