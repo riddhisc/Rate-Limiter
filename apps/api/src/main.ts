@@ -1,5 +1,11 @@
 import { Redis } from "ioredis";
-import { hashApiKey, LiveConfig, RedisLimiter, writeKeyProjection } from "@gatekeeper/core";
+import {
+  hashApiKey,
+  LiveConfig,
+  parseApiKey,
+  RedisLimiter,
+  writeKeyProjection,
+} from "@gatekeeper/core";
 import { KeyAuthenticator } from "./auth.js";
 import { CheckService } from "./check-service.js";
 import { StaticProjectDirectory } from "./config.js";
@@ -60,6 +66,23 @@ const app = buildServer({
   auth,
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });
+
+// Demo deployments: Key Value can restart empty, so re-register one known key on every boot.
+const bootstrapKey = process.env.BOOTSTRAP_API_KEY?.trim();
+if (bootstrapKey !== undefined && bootstrapKey !== "") {
+  await writeKeyProjection(redis, hashApiKey(bootstrapKey, requireEnv("KEY_PEPPER")), {
+    keyId: "bootstrap",
+    projectId: process.env.BOOTSTRAP_PROJECT_ID ?? "demo",
+    scopes: ["check"],
+    status: "active",
+  });
+  app.log.info(
+    { keyLength: bootstrapKey.length, validFormat: parseApiKey(bootstrapKey) !== null },
+    "bootstrap key registered",
+  );
+} else {
+  app.log.warn("BOOTSTRAP_API_KEY is empty, no demo key registered");
+}
 
 await projects.start();
 await auth.subscribeToInvalidations((error) => {
