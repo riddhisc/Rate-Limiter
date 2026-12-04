@@ -1,4 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { registerCors } from "./cors.js";
+
+const SITE_URL = process.env.SITE_URL ?? "https://riddhisc.github.io/Rate-Limiter/";
 
 const checkRequest = {
   type: "object",
@@ -47,7 +50,9 @@ export const openApiDocument = {
     title: "Gatekeeper API",
     version: "1.0.0",
     description:
-      "Rate limiting, quotas and abuse prevention as a service.\n\n" +
+      "Rate limiting, quotas and abuse prevention as a service. [Back to the Gatekeeper site](" +
+      SITE_URL +
+      ")\n\n" +
       "**Try it:** click **Authorize**, paste your API key, then open `POST /v1/check` and press **Try it out**. " +
       "The demo rule allows 5 requests per minute on `/api/login`, so run it six times and watch the decision change.",
   },
@@ -163,6 +168,9 @@ const docsHtml = `<!doctype html>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@${SWAGGER_VERSION}/swagger-ui.css" />
 </head>
 <body>
+  <div style="padding:10px 20px;background:#f4f6f8;border-bottom:1px solid #e3e5e8;font:15px system-ui,sans-serif">
+    <a href="${SITE_URL}" style="color:#1f5eff;text-decoration:none;font-weight:600">&larr; Back to the Gatekeeper site</a>
+  </div>
   <div id="ui"></div>
   <script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@${SWAGGER_VERSION}/swagger-ui-bundle.js"></script>
   <script>
@@ -171,9 +179,10 @@ const docsHtml = `<!doctype html>
 </body>
 </html>`;
 
-/** Human-friendly entry points: an interactive API explorer at /docs, and / redirects to it. */
+/** Human-friendly entry points: an API explorer at /docs, and / sends visitors to the public website. */
 export function registerDocs(app: FastifyInstance): void {
+  registerCors(app);
   app.get("/openapi.json", () => openApiDocument);
   app.get("/docs", (_request, reply) => reply.type("text/html; charset=utf-8").send(docsHtml));
-  app.get("/", (_request, reply) => reply.code(302).header("location", "/docs").send());
+  app.get("/", (_request, reply) => reply.code(302).header("location", SITE_URL).send());
 }

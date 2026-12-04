@@ -313,6 +313,63 @@
         overflow-x: auto;
         font-size: 13.5px;
       }
+      .demo-row {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      button.btn {
+        cursor: pointer;
+        font: inherit;
+        font-weight: 600;
+      }
+      button.btn:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .wake {
+        margin: 0 0 12px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--warn-bg);
+        font-size: 14px;
+      }
+      .wake[hidden] {
+        display: none;
+      }
+      .res {
+        width: 100%;
+      }
+      .tag {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 99px;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .tag.allow {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .tag.deny {
+        background: var(--block-bg);
+        color: var(--block);
+      }
+      .tag.challenge {
+        background: var(--warn-bg);
+        color: var(--warn);
+      }
+      .stats {
+        display: grid;
+        gap: 14px;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      }
+      .stats .card b {
+        display: block;
+        font-size: 28px;
+        letter-spacing: -0.02em;
+      }
       footer {
         padding: 28px 0 48px;
         color: var(--muted);
@@ -329,10 +386,15 @@
       <header class="top">
         <div class="brand">Gatekeeper</div>
         <nav>
+          <a href="#live">Live demo</a>
           <a href="#simulator">Simulator</a>
           <a href="#how">How it works</a>
-          <a href="https://gatekeeper-api-f0xw.onrender.com/docs">API docs</a>
-          <a href="https://github.com/riddhisc/Rate-Limiter">GitHub</a>
+          <a href="https://gatekeeper-api-f0xw.onrender.com/docs" target="_blank" rel="noopener"
+            >API docs</a
+          >
+          <a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
+            >GitHub</a
+          >
         </nav>
       </header>
 
@@ -344,10 +406,70 @@
           Rules change live, with no redeploy.
         </p>
         <div class="btns">
-          <a class="btn primary" href="#simulator">Try the rule simulator</a>
-          <a class="btn" href="https://gatekeeper-api-f0xw.onrender.com/docs">Open the live API</a>
+          <a class="btn primary" href="#live">Try it live</a>
+          <a class="btn" href="#simulator">Test a rule in your browser</a>
         </div>
       </div>
+
+      <section id="live">
+        <h2>Try it live</h2>
+        <p class="sub">
+          This sends a real request to the Gatekeeper API running on the internet. The rule on this
+          route allows <b>5 requests per minute</b> per visitor, so the sixth one gets blocked.
+        </p>
+        <div class="card">
+          <div class="demo-row">
+            <button class="btn primary" id="send1" type="button">Send a login request</button>
+            <button class="btn" id="send6" type="button">Send 6 in a row</button>
+            <button class="btn" id="clear" type="button">Clear</button>
+          </div>
+          <p class="wake" id="wake" hidden>
+            The API runs on free hosting that sleeps when nobody is using it. Waking it up takes
+            about a minute, only the first time.
+          </p>
+          <table class="res" id="res" aria-live="polite" hidden>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Decision</th>
+                <th>Left</th>
+                <th>Note</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody id="resRows"></tbody>
+          </table>
+          <p class="sub" id="resHint" style="margin: 0">
+            Press a button to see the answer your app would get.
+          </p>
+        </div>
+      </section>
+
+      <section id="numbers">
+        <h2>What was measured</h2>
+        <p class="sub">From the project's own automated tests, run against a real Redis.</p>
+        <div class="stats">
+          <div class="card">
+            <b>~30 ms</b>
+            <p>From editing a rule to the new rule being enforced, with no redeploy.</p>
+          </div>
+          <div class="card">
+            <b>&lt; 5 s</b>
+            <p>From revoking an API key to it being rejected, even with a 30 s cache.</p>
+          </div>
+          <div class="card">
+            <b>4</b>
+            <p>
+              Limiting algorithms, each written twice (Redis Lua and TypeScript) and checked against
+              each other.
+            </p>
+          </div>
+          <div class="card">
+            <b>~300</b>
+            <p>Automated tests, including cross-tenant access checks on every route.</p>
+          </div>
+        </div>
+      </section>
 
       <section id="simulator">
         <h2>Test a rule before you ship it</h2>
@@ -454,7 +576,8 @@ curl -X POST https://gatekeeper-api-f0xw.onrender.com/v1/check \
 
       <footer>
         Gatekeeper is a portfolio project. Source code on
-        <a href="https://github.com/riddhisc/Rate-Limiter">GitHub</a>.
+        <a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener">GitHub</a
+        >.
       </footer>
     </div>
 
@@ -549,6 +672,129 @@ curl -X POST https://gatekeeper-api-f0xw.onrender.com/v1/check \
       for (const el of document.querySelectorAll("#f select, #f input"))
         el.addEventListener("input", run);
       run();
+    </script>
+    <script>
+      (function () {
+        var API = "https://gatekeeper-api-f0xw.onrender.com";
+        var DEMO_KEY = "gk_test_demo0001_oQj7AM0Z9OIt6BgcnRE1uTUYWhmf2SCd"; // public demo key: can only call the demo project
+        var rows = document.getElementById("resRows");
+        var table = document.getElementById("res");
+        var hint = document.getElementById("resHint");
+        var wake = document.getElementById("wake");
+        var buttons = ["send1", "send6", "clear"].map(function (id) {
+          return document.getElementById(id);
+        });
+        var count = 0;
+
+        function visitor() {
+          var id = "visitor-" + Math.random().toString(36).slice(2, 10);
+          try {
+            var saved = sessionStorage.getItem("gk-visitor");
+            if (saved) return saved;
+            sessionStorage.setItem("gk-visitor", id);
+          } catch (e) {
+            /* storage blocked: a fresh id per page load is fine */
+          }
+          return id;
+        }
+        var who = visitor();
+
+        function cell(tr, text) {
+          var td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+          return td;
+        }
+
+        function addRow(decision, left, note, ms) {
+          count += 1;
+          table.hidden = false;
+          hint.hidden = true;
+          var tr = document.createElement("tr");
+          cell(tr, String(count));
+          var d = cell(tr, "");
+          var tag = document.createElement("span");
+          tag.className =
+            "tag " +
+            (decision === "allow" ? "allow" : decision === "challenge" ? "challenge" : "deny");
+          tag.textContent =
+            decision === "allow" ? "Allowed" : decision === "challenge" ? "Challenge" : "Blocked";
+          d.appendChild(tag);
+          cell(tr, left);
+          cell(tr, note);
+          cell(tr, ms + " ms");
+          rows.appendChild(tr);
+        }
+
+        async function sendOne() {
+          var ctrl = new AbortController();
+          var abort = setTimeout(function () {
+            ctrl.abort();
+          }, 100000);
+          var slow = setTimeout(function () {
+            wake.hidden = false;
+          }, 3000);
+          var started = performance.now();
+          try {
+            var res = await fetch(API + "/v1/check", {
+              method: "POST",
+              headers: { authorization: "Bearer " + DEMO_KEY, "content-type": "application/json" },
+              body: JSON.stringify({
+                subject: { type: "user", value: who },
+                route: "/api/login",
+                method: "POST",
+              }),
+              signal: ctrl.signal,
+            });
+            var ms = Math.round(performance.now() - started);
+            var body = await res.json();
+            if (!res.ok) {
+              addRow("deny", "-", "HTTP " + res.status + " " + (body.code || body.title || ""), ms);
+              return;
+            }
+            var note =
+              body.decision === "allow"
+                ? "within the limit"
+                : body.retryAfterMs > 0
+                  ? "retry in " + Math.ceil(body.retryAfterMs / 1000) + " s"
+                  : String(body.reason || "");
+            addRow(body.decision, String(body.remaining) + " of " + String(body.limit), note, ms);
+          } catch (e) {
+            addRow(
+              "deny",
+              "-",
+              "Could not reach the API. Try again in a moment.",
+              Math.round(performance.now() - started),
+            );
+          } finally {
+            clearTimeout(abort);
+            clearTimeout(slow);
+            wake.hidden = true;
+          }
+        }
+
+        function busy(on) {
+          buttons.forEach(function (b) {
+            b.disabled = on;
+          });
+        }
+        document.getElementById("send1").addEventListener("click", async function () {
+          busy(true);
+          await sendOne();
+          busy(false);
+        });
+        document.getElementById("send6").addEventListener("click", async function () {
+          busy(true);
+          for (var i = 0; i < 6; i++) await sendOne();
+          busy(false);
+        });
+        document.getElementById("clear").addEventListener("click", function () {
+          rows.textContent = "";
+          table.hidden = true;
+          hint.hidden = false;
+          count = 0;
+        });
+      })();
     </script>
   </body>
 </html>
