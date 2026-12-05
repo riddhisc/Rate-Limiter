@@ -1298,3 +1298,19 @@ footer {
     }
   }
 }
+
+/* ---- live API status pill ---- */
+.pill[data-state="waking"] .dot {
+  background: var(--warn);
+  box-shadow: 0 0 0 4px var(--warn-bg);
+  animation: gk-pulse 1.2s ease-in-out infinite;
+}
+.pill[data-state="down"] .dot {
+  background: var(--block);
+  box-shadow: 0 0 0 4px var(--block-bg);
+}
+@keyframes gk-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
