@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Attack lab | Gatekeeper</title>
+    <meta
+      name="description"
+      content="Replay password guessing, credential stuffing, scrapers and floods against a rate limit."
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5eff'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <script src="assets/theme-init.js"></script>
+    <link rel="stylesheet" href="assets/style.css" />
+  </head>
+  <body>
+    <header class="nav" id="nav">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Gatekeeper home"
+          ><span class="logo"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.2"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3l7 2.6v5.4c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V5.6z" /></svg
+          ></span>
+          Gatekeeper</a
+        >
+        <nav class="links" id="navLinks" aria-label="Main">
+          <a href="live.html">Live demo</a
+          ><a href="attack-lab.html" aria-current="page">Attack lab</a
+          ><a href="simulator.html">Simulator</a><a href="replay.html">Replay</a
+          ><a href="architecture.html">Architecture</a
+          ><a href="https://gatekeeper-api-f0xw.onrender.com/docs" target="_blank" rel="noopener"
+            >API docs</a
+          ><a
+            class="gh"
+            href="https://github.com/riddhisc/Rate-Limiter"
+            target="_blank"
+            rel="noopener"
+            >GitHub</a
+          >
+        </nav>
+        <div class="nav-actions">
+          <button
+            class="theme-btn"
+            id="themeBtn"
+            type="button"
+            aria-label="Switch between light and dark mode"
+            title="Switch light or dark"
+          >
+            <svg
+              class="i-moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+            <svg
+              class="i-sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              />
+            </svg></button
+          ><button
+            class="menu-btn"
+            id="menuBtn"
+            type="button"
+            aria-label="Open menu"
+            aria-expanded="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="top">
+      <section class="page" id="attacklab">
+        <div class="wrap">
+          <p class="eyebrow">Attack lab</p>
+          <h1 class="page-title">Pick an attack and see what stops it</h1>
+          <p class="sub">
+            Real abuse rarely looks like one noisy client. Choose an attack, change what the limit
+            counts, and watch who gets through. Real users are mixed into the traffic, so you can
+            also see the damage a rule does to them. It runs the same limiter code as the server.
+          </p>
+          <div class="card">
+            <div class="tabs" id="alTabs" role="tablist" aria-label="Attack type">
+              <button class="tab on" type="button" role="tab" data-s="guess">
+                Password guessing
+              </button>
+              <button class="tab" type="button" role="tab" data-s="stuffing">
+                Credential stuffing
+              </button>
+              <button class="tab" type="button" role="tab" data-s="scraper">Scraper</button>
+              <button class="tab" type="button" role="tab" data-s="flood">Request flood</button>
+              <button class="tab" type="button" role="tab" data-s="ddos">Network DDoS</button>
+            </div>
+            <p class="al-intro" id="alIntro"></p>
+            <div id="alBody">
+              <div class="al-controls">
+                <div>
+                  <label for="alMode">Limit by</label
+                  ><select id="alMode"></select>
+                </div>
+                <div>
+                  <label for="alLimit">Requests allowed per minute</label
+                  ><input id="alLimit" type="number" min="1" value="5" />
+                </div>
+                <div class="check">
+                  <input id="alPen" type="checkbox" /><label
+                    for="alPen"
+                    style="margin: 0; color: inherit"
+                    >Escalating penalties</label
+                  >
+                </div>
+                <div class="check" id="alToggleWrap">
+                  <input id="alToggle" type="checkbox" /><label
+                    for="alToggle"
+                    id="alToggleLabel"
+                    style="margin: 0; color: inherit"
+                  ></label>
+                </div>
+              </div>
+              <div class="tiles" id="alTiles"></div>
+              <div
+                class="chart"
+                id="alChart"
+                role="img"
+                aria-label="Requests per second: attack stopped, attack through, real users allowed, real users blocked"
+              ></div>
+              <div class="legend">
+                <span class="lg-stop">Attack stopped</span
+                ><span class="lg-thru">Attack got through</span
+                ><span class="lg-legit">Real users allowed</span
+                ><span class="lg-coll">Real users blocked</span>
+              </div>
+              <div class="note" id="alNote"></div>
+              <p class="hint" id="alLesson"></p>
+            </div>
+            <div id="alNone" hidden>
+              <div class="note warn" id="alNoneNote"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="wrap nextwrap">
+        <a class="nextlink" href="simulator.html"
+          ><div><small>Next</small><b>Simulator</b></div>
+          <span class="arrow">&rarr;</span></a
+        >
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>Gatekeeper &middot; a portfolio project by Riddhi</span>
+        <nav class="foot-links" aria-label="Footer">
+          <a href="live.html">Live demo</a><a href="attack-lab.html">Attack lab</a
+          ><a href="simulator.html">Simulator</a><a href="replay.html">Replay</a
+          ><a href="architecture.html">Architecture</a
+          ><a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
+            >GitHub</a
+          ><a href="#top" id="toTopLink">Back to top &uarr;</a>
+        </nav>
+      </div>
+    </footer>
+    <button class="totop" id="totop" type="button" aria-label="Back to top" title="Back to top">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M12 19V5M5 12l7-7 7 7" />
+      </svg>
+    </button>
+    <script src="assets/site.js"></script>
+    <script type="module" src="assets/attack-lab.js"></script>
+  </body>
+</html>
