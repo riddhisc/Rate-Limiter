@@ -44,6 +44,17 @@ async function call() {
   }
 }
 
+async function ping() {
+  const started = performance.now();
+  try {
+    const res = await fetch(`${base}/healthz`, { signal: AbortSignal.timeout(30000) });
+    await res.text();
+    return res.status === 200 ? performance.now() - started : NaN;
+  } catch {
+    return NaN;
+  }
+}
+
 console.log(`Waking the server (a free Render instance can take up to a minute)...`);
 for (let i = 0; i < 12; i++) {
   const r = await call();
@@ -59,6 +70,11 @@ for (let i = 0; i < 12; i++) {
   }
 }
 for (let i = 0; i < 20; i++) await call(); // warm connections
+
+// Baseline: a bare GET /healthz (network + HTTP, no auth, no Redis), one at a time.
+const pings = [];
+for (let i = 0; i < 30; i++) pings.push(await ping());
+const base50 = pings.filter(Number.isFinite).sort((a, b) => a - b)[Math.floor(pings.length / 2)];
 
 const results = [];
 const end = performance.now() + SECONDS * 1000;
@@ -88,6 +104,12 @@ console.log(`Decisions      ${JSON.stringify(count((r) => r.decision))}`);
 console.log(
   `Latency (200s) p50 ${pct(50).toFixed(0)} ms, p95 ${pct(95).toFixed(0)} ms, p99 ${pct(99).toFixed(0)} ms, max ${lat[lat.length - 1]?.toFixed(0)} ms`,
 );
+if (Number.isFinite(base50)) {
+  console.log(`Baseline       GET /healthz p50 ${base50.toFixed(0)} ms (network + HTTP only)`);
+  console.log(
+    `A check adds   about ${Math.max(0, pct(50) - base50).toFixed(0)} ms at the median (key lookup, rule match, Redis)`,
+  );
+}
 console.log(
   `\nThese numbers include the network round trip from this machine, so they are higher than the server's own time.`,
 );
