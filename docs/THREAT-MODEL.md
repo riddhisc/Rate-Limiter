@@ -1,0 +1,63 @@
+# Threat model
+
+What attacks Gatekeeper is meant to stop, what it only slows down, and what it cannot do. Written so a reader can judge the project honestly.
+
+## Where Gatekeeper sits
+
+Gatekeeper is an application-layer decision service. Your app (or the SDK) asks "should this request go through?" before doing the work. It is not a firewall, a CDN or a bot-detection product, and it works best behind one.
+
+```
+internet --> CDN / WAF (volumetric attacks) --> your app + SDK --> Gatekeeper --> Redis
+```
+
+## Attacks and how Gatekeeper helps
+
+| Attack                                                | What it looks like                                          | What Gatekeeper does                                                                                           | Honest limit                                                                                                         |
+| ----------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Password guessing** (brute force)                   | One client hammers `/login` from one address                | Per-client limit on the login route, then the penalty ladder: challenge, then a ban that grows each time       | A patient attacker staying under the limit still gets a few guesses per window                                       |
+| **Credential stuffing**                               | Many addresses, each making only a few attempts             | Limit by account (the user being attacked), not only by address, and use the penalty ladder on that account    | A per-address limit alone does not stop this. Which `subject` the app sends decides the result                       |
+| **Scraping and API abuse**                            | One customer or key pulls far more than a normal user       | Per-key limits, per-plan limits, monthly quotas, token bucket for steady use with small bursts                 | A scraper using many keys or accounts looks like many users                                                          |
+| **Cost abuse** (expensive calls, such as AI requests) | Few requests, each very costly                              | The `cost` field charges a request more than one unit, and the concurrency algorithm caps simultaneous work    | Needs the app to send an honest cost                                                                                 |
+| **Application-layer flood** (HTTP flood)              | Huge numbers of cheap requests                              | Denying costs the same as allowing (about 0.08 ms in the benchmark), and a denied request skips the real work  | Gatekeeper itself can be flooded. Put a CDN or WAF in front, and keep the SDK timeout and fallback limiter on        |
+| **Volumetric DDoS** (network floods)                  | Saturates bandwidth before any request is parsed            | Nothing. It is out of scope                                                                                    | Needs a CDN or cloud DDoS protection                                                                                 |
+| **Limiter used as the weak point**                    | Slow or kill Gatekeeper so the app breaks or lets all in    | SDK hard timeout, circuit breaker, in-process fallback limiter, and a choice of fail open or fail closed       | Fail open lets traffic through during an outage. Pick closed for sensitive routes such as login                      |
+| **Spoofed client address**                            | Attacker sets `X-Forwarded-For` to dodge or frame an address | The SDK counts trusted proxies and reads the address from the right of the header. Depth 0 ignores it entirely | A wrong proxy depth in the app weakens this. The SDK warns when the depth looks wrong                                |
+| **Stolen or leaked API key**                          | A key found in a repository or a log                        | Keys are stored only as an HMAC-SHA256 hash, shown once, scoped, and revocation takes effect in under 5 s      | A leaked key works until revoked. Use `gk_test_` keys in public demos, as this project does                          |
+| **Forged or replayed challenge token**                | Reusing a token to skip a challenge                         | Tokens are signed, short-lived, and bound to the project and the subject they were issued for (ADR 010)        | A valid token can be used by its owner until it expires                                                              |
+| **Reading another customer's data**                   | Tenant A reads tenant B's rules, keys or events             | Postgres row-level security as defence in depth, plus cross-tenant tests on every route (ADR 013)              | Redis keys are separated by project in the key name, not by a database-level wall                                    |
+| **Clock tricks**                                      | Servers with skewed clocks disagree on window edges         | Redis is the clock for every decision                                                                          | Requires every check to reach Redis                                                                                  |
+| **Oversized or malformed input**                      | Huge bodies or odd JSON to crash the API                    | 16 KB body limit and schema validation of every field                                                          | None known beyond normal HTTP server limits                                                                          |
+
+## Why the choice of subject matters
+
+Gatekeeper limits "per subject", and the app chooses the subject. The same attack looks very different depending on that choice:
+
+- Limit login by **address**: a botnet with 10,000 addresses sends 3 guesses each. Nothing is blocked, and the target account takes 30,000 guesses.
+- Limit login by **account name**: the same botnet is stopped after a handful of guesses for each account, and the penalty ladder starts challenging that account.
+- Use both, with separate rules: addresses that attack many accounts, and accounts attacked from many addresses, are each caught by one of the two.
+
+A planned improvement to the replay tool is to let you pick which log column is the subject, so you can test both choices on your own traffic.
+
+## Controls already built
+
+- API keys: HMAC-SHA256 with a server-side pepper, shown once, fast revocation (ADR 009).
+- Signed, short-lived challenge tokens (ADR 010).
+- Tenant isolation with row-level security and tests (ADR 013).
+- Append-only audit log of control-plane changes.
+- Redis as the single clock, one atomic Lua script per decision.
+- Strict input validation and a request size limit.
+- Metrics for authentication failures by reason, which makes key-guessing visible.
+
+## Known gaps and next hardening steps
+
+- **Failed authentication is counted but not throttled.** A flood of requests with wrong keys is visible in `/metrics` but each one still costs a lookup. Next step: limit failed authentication per address, using Gatekeeper's own limiter (the control plane already follows this "dogfood" idea in ADR 011).
+- **Bans live in Redis.** If Redis loses its data, bans reset. The free demo Redis can do this. Production needs Redis persistence or a replica.
+- **No bot or reputation signals.** Gatekeeper sees counts, not behaviour. It does not use IP reputation, device fingerprints or header analysis.
+- **Subject honesty.** If the app sends an attacker-controlled value as the subject (for example an unverified header), the attacker can pick a new identity for every request.
+- **Demo key is public on purpose.** It can only call the rate-limited `demo` project, but anyone can use it to consume that project's allowance.
+- **No automated alert on attack patterns yet.** Alert rules exist in the worker, but a ready-made "credential stuffing detected" rule (many accounts failing from one source) is not built.
+
+## Related reading
+
+- [Architecture decision records](adr)
+- [Performance results](PERFORMANCE.md)
