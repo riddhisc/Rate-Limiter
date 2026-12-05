@@ -1268,3 +1268,33 @@ footer {
   flex-wrap: wrap;
   gap: 4px 16px;
 }
+
+/* ---- smooth page-to-page transitions (cross-document view transitions) ---- */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+  .nav {
+    view-transition-name: site-nav;
+  }
+  ::view-transition-group(site-nav) {
+    animation-duration: 0s;
+  }
+  ::view-transition-old(root) {
+    animation: gk-out 0.14s ease both;
+  }
+  ::view-transition-new(root) {
+    animation: gk-in 0.26s ease both;
+  }
+  @keyframes gk-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes gk-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
