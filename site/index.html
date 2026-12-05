@@ -106,7 +106,10 @@
       <div class="hero">
         <div class="wrap">
           <div>
-            <span class="pill"><span class="dot"></span> Live API running now</span>
+            <span class="pill" id="apiStatus" data-state="waking"
+              ><span class="dot"></span>
+              <span id="apiStatusText">Checking the live API...</span></span
+            >
             <h1>Stop abusive traffic <span class="grad">before it reaches your app.</span></h1>
             <p class="lead">
               Gatekeeper is a rate limiting, quota and abuse prevention service. Your app asks one
