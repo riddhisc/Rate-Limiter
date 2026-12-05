@@ -52,6 +52,7 @@ Gatekeeper moves that decision into one small service with one question: **"shou
 - **Fast and safe hot path:** `POST /v1/check` touches only Redis and process memory, never Postgres. If Redis is slow, the caller chooses to fail open or fail closed.
 - **Multi-tenant by design:** Postgres row-level security, API keys that are hashed and shown once, an append-only audit log, and cross-tenant access tests on every route.
 - **Analytics path:** decision events go to a capped Redis Stream that never blocks a decision. A worker rolls them up per minute into day-partitioned tables and evaluates alert rules.
+- **Attack lab:** an interactive page that replays password guessing, credential stuffing, scraping and floods against a rule, and shows which attacks get through and which real users are blocked.
 - **Client SDK:** hard timeout, circuit breaker, in-process fallback limiter, trusted-proxy IP extraction, and Express and Next.js adapters.
 - **Rule simulator and traffic replay:** test a rule in the browser, or paste a real request log and compare a draft rule with today's rule to see exactly which clients the change would newly block. It uses the same limiter code as the server.
 
@@ -159,8 +160,9 @@ The full reasoning is written up as architecture decision records in [docs/adr](
 ## Try it
 
 1. Open the [live site](https://riddhisc.github.io/Rate-Limiter/) and press **Try it live**. The demo rule allows 5 requests a minute per visitor, so the sixth is blocked.
-2. Use the in-browser **rule simulator** to see who would be blocked under a different rule. It runs the same limiter code as the server.
-3. Open the [API reference](https://gatekeeper-api-f0xw.onrender.com/docs), press **Authorize**, paste a key, and call `POST /v1/check` yourself.
+2. Open the **Attack lab**, pick an attack such as credential stuffing, and change what the limit counts to see which attacks get through and which real users get blocked.
+3. Use the in-browser **rule simulator** to see who would be blocked under a different rule. It runs the same limiter code as the server.
+4. Open the [API reference](https://gatekeeper-api-f0xw.onrender.com/docs), press **Authorize**, paste a key, and call `POST /v1/check` yourself.
 
 Or call it from a terminal:
 
@@ -302,7 +304,8 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 | `examples/nextjs-saas` | A sample app protected by Gatekeeper, with an attack script |
 | `tests/integration` | End-to-end tests over real HTTP and real Redis |
 | `site` | The public website and in-browser simulator |
-| `docs` | Proposal, architecture decision records, phase notes |
+| `docs` | Proposal, architecture decision records, [threat model](docs/THREAT-MODEL.md), [performance](docs/PERFORMANCE.md), [runbooks](docs/runbooks), [incident write-ups](docs/INCIDENTS.md) |
+| `bench` | Load and benchmark scripts |
 
 ## Status and roadmap
 
