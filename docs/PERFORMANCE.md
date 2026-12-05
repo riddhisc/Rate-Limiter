@@ -32,5 +32,23 @@ This is the decision engine only. A real request also pays for the network, TLS,
 
 ## End to end over HTTP
 
-Run `node bench/http-load.mjs <url>` against your own deployment and record the result here.
-The public demo runs on free hosting (a shared fraction of a CPU, and a sleeping instance), so its numbers measure the free tier and the internet distance, not the design.
+Measured on 2026-12-05 with `node bench/http-load.mjs` against the public demo API.
+
+- Client: a laptop (11th gen Intel Core i7, Node 24) on a home internet connection, far from the server.
+- Server: Render free tier, a shared fraction of a CPU, with a free Key Value (Redis) store.
+- Load: 10 concurrent clients for 20 seconds, a new client name on every request, so every check takes the allow path.
+
+| Requests | Duration | Throughput | Errors | p50    | p95    | p99    | max     |
+| -------- | -------- | ---------- | ------ | ------ | ------ | ------ | ------- |
+| 699      | 20.3 s   | 34.5 / s   | 0      | 250 ms | 323 ms | 858 ms | 2630 ms |
+
+All 699 requests returned `200` with an `allow` decision.
+
+### How to read this
+
+- The latency is mostly the internet. A round trip between a laptop and a free server far away is a couple of hundred milliseconds before any work is done. The core benchmark above shows the decision itself takes about 0.08 ms.
+- The throughput is not the server's limit. With 10 clients each waiting about 0.25 s per answer, the most this test can send is about 40 requests per second. It measures the test setup, not the service.
+- The rare slow requests (p99 and max) are typical of a shared free instance.
+- Newer versions of the script also measure a bare `GET /healthz` as a baseline, and print how much extra a check costs on top of it.
+
+To measure your own deployment, run `node bench/http-load.mjs <url>` from a machine close to the server and add the result here.

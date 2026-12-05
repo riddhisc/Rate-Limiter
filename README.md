@@ -26,6 +26,7 @@ Your app asks one question per request, "should this go through?", and gets `all
 - [Rules](#rules)
 - [Security model](#security-model)
 - [Testing and measured results](#testing-and-measured-results)
+- [Performance](#performance)
 - [Deployment](#deployment)
 - [Run it yourself](#run-it-yourself)
 - [Project layout](#project-layout)
@@ -52,7 +53,7 @@ Gatekeeper moves that decision into one small service with one question: **"shou
 - **Multi-tenant by design:** Postgres row-level security, API keys that are hashed and shown once, an append-only audit log, and cross-tenant access tests on every route.
 - **Analytics path:** decision events go to a capped Redis Stream that never blocks a decision. A worker rolls them up per minute into day-partitioned tables and evaluates alert rules.
 - **Client SDK:** hard timeout, circuit breaker, in-process fallback limiter, trusted-proxy IP extraction, and Express and Next.js adapters.
-- **Rule simulator:** replay synthetic traffic against a rule in the browser, using the same limiter code as the server.
+- **Rule simulator and traffic replay:** test a rule in the browser, or paste a real request log and compare a draft rule with today's rule to see exactly which clients the change would newly block. It uses the same limiter code as the server.
 
 ## Architecture
 
@@ -242,6 +243,16 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 | API key revoked to key rejected | under 5 seconds, despite a 30 second cache |
 
 These numbers come from the project's own automated tests running against real Redis and Postgres.
+
+## Performance
+
+| What | Result |
+|---|---|
+| One check, Redis Lua only (median) | about 0.08 ms, p99 under 0.3 ms |
+| Checks per second, one small machine | more than 50,000 (Redis and load generator sharing 2 CPUs) |
+| Live demo over the internet (free tier) | p50 250 ms, p95 323 ms, 0 errors in 699 requests |
+
+The live number is mostly network distance, not the service. Methods, machines and caveats are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md), and the scripts are in [bench](bench). The attacks Gatekeeper helps with, and the ones it cannot stop, are in [docs/THREAT-MODEL.md](docs/THREAT-MODEL.md).
 
 ## Deployment
 
