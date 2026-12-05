@@ -36,7 +36,7 @@ Gatekeeper limits "per subject", and the app chooses the subject. The same attac
 - Limit login by **account name**: the same botnet is stopped after a handful of guesses for each account, and the penalty ladder starts challenging that account.
 - Use both, with separate rules: addresses that attack many accounts, and accounts attacked from many addresses, are each caught by one of the two.
 
-A planned improvement to the replay tool is to let you pick which log column is the subject, so you can test both choices on your own traffic.
+The **Attack lab** on the website lets you try this: pick credential stuffing, switch what the limit counts between address and account, and watch the result change. A planned improvement to the replay tool is to let you pick which log column is the subject, so you can test both choices on your own traffic.
 
 ## Controls already built
 
