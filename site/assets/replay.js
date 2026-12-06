@@ -272,7 +272,9 @@ function toLog(decisions) {
 async function loadLive() {
   const btn = rp("rpLive");
   btn.disabled = true;
-  say("Asking the live demo for recent traffic. If the free server is asleep this can take about a minute.");
+  say(
+    "Asking the live demo for recent traffic. If the free server is asleep this can take about a minute.",
+  );
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 90000);
   try {
@@ -282,7 +284,9 @@ async function loadLive() {
     });
     if (res.status === 429) {
       useSample();
-      say("The live demo is busy right now, so sample traffic is loaded instead. Try again in a minute.");
+      say(
+        "The live demo is busy right now, so sample traffic is loaded instead. Try again in a minute.",
+      );
       return;
     }
     if (!res.ok) throw new Error("status " + res.status);

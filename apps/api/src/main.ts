@@ -61,7 +61,8 @@ const service = new CheckService({
 const auth = new KeyAuthenticator({ redis, pepper: requireEnv("KEY_PEPPER") });
 
 // Decision reads get their own Redis connection so a read can never queue ahead of a /v1/check command.
-const publicProject = process.env.DECISIONS_PUBLIC_PROJECT ?? process.env.BOOTSTRAP_PROJECT_ID ?? "demo";
+const publicProject =
+  process.env.DECISIONS_PUBLIC_PROJECT ?? process.env.BOOTSTRAP_PROJECT_ID ?? "demo";
 const readRedis = redisRaw.duplicate({
   commandTimeout: 300,
   maxRetriesPerRequest: 1,

@@ -94,8 +94,8 @@
         try {
           sessionStorage.setItem("gk-wake", String(Date.now()));
         } catch {
-      /* storage is blocked: carry on without it */
-    }
+          /* storage is blocked: carry on without it */
+        }
         setApi("up", "Live");
       })
       .catch(function () {

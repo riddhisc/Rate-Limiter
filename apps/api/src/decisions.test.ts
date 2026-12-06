@@ -2,7 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { hashApiKey, writeKeyProjection } from "@gatekeeper/core";
 import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
 import { KeyAuthenticator } from "./auth.js";
-import { DecisionsService, deriveMaskKey, maskSubject, resolveClientIp, type RawRedis } from "./decisions.js";
+import {
+  DecisionsService,
+  deriveMaskKey,
+  maskSubject,
+  resolveClientIp,
+  type RawRedis,
+} from "./decisions.js";
 import { handleCheck, type HandlerDeps } from "./handlers.js";
 import { Metrics } from "./metrics.js";
 import { CheckService } from "./check-service.js";
@@ -22,7 +28,12 @@ beforeAll(async () => {
   harness = await startRedis();
   redis = await connect(harness);
   const project = (key: string, projectId: string, scopes: string[]): Promise<void> =>
-    writeKeyProjection(redis, hashApiKey(key, PEPPER), { keyId: key.slice(0, 16), projectId, scopes, status: "active" });
+    writeKeyProjection(redis, hashApiKey(key, PEPPER), {
+      keyId: key.slice(0, 16),
+      projectId,
+      scopes,
+      status: "active",
+    });
   await project(READ_KEY, "demo", ["decisions:read"]);
   await project(CHECK_KEY, "demo", ["check"]);
   await project(OTHER_TENANT_KEY, "acme", ["decisions:read"]);
@@ -36,7 +47,16 @@ let streamCounter = 0;
 const newStream = (): string => `gk:test:events:${RUN}:${String(streamCounter++)}`;
 
 async function addEvent(stream: string, fields: Record<string, string | number>): Promise<void> {
-  const flat = Object.entries({ method: "POST", route: "/api/login", decision: "allow", reason: "ok", ruleId: "login", plan: "", latencyMs: 0.1, ...fields }).flat();
+  const flat = Object.entries({
+    method: "POST",
+    route: "/api/login",
+    decision: "allow",
+    reason: "ok",
+    ruleId: "login",
+    plan: "",
+    latencyMs: 0.1,
+    ...fields,
+  }).flat();
   await redis.command("XADD", stream, "*", ...flat.map(String));
 }
 
@@ -46,7 +66,11 @@ interface Setup {
   reads: { count: number };
 }
 
-function setup(stream: string, overrides: Partial<ConstructorParameters<typeof DecisionsService>[0]> = {}, redisOverride?: RawRedis): Setup {
+function setup(
+  stream: string,
+  overrides: Partial<ConstructorParameters<typeof DecisionsService>[0]> = {},
+  redisOverride?: RawRedis,
+): Setup {
   const now = { t: 1_800_000_000_000 };
   const reads = { count: 0 };
   const raw: RawRedis = redisOverride ?? {
@@ -69,7 +93,12 @@ function setup(stream: string, overrides: Partial<ConstructorParameters<typeof D
   return { svc, now, reads };
 }
 
-const call = (s: Setup, key: string | undefined, query: unknown = {}, clientIp = "198.51.100.1"): ReturnType<DecisionsService["recent"]> =>
+const call = (
+  s: Setup,
+  key: string | undefined,
+  query: unknown = {},
+  clientIp = "198.51.100.1",
+): ReturnType<DecisionsService["recent"]> =>
   s.svc.recent({ authorization: key === undefined ? undefined : `Bearer ${key}`, query, clientIp });
 
 interface Body {
@@ -125,9 +154,26 @@ describe("GET /v1/decisions/recent: access control", () => {
 describe("GET /v1/decisions/recent: tenant isolation and masking", () => {
   it("never returns another tenant's events, even when they share the stream", async () => {
     const stream = newStream();
-    await addEvent(stream, { ts: 1000, projectId: "demo", subjectType: "ip", subject: "203.0.113.9", route: "/api/login" });
-    await addEvent(stream, { ts: 2000, projectId: "acme", subjectType: "ip", subject: "192.0.2.77", route: "/secret/acme" });
-    await addEvent(stream, { ts: 3000, projectId: "acme", subjectType: "api_key", subject: "gk_live_acme1234_" + "x".repeat(32) });
+    await addEvent(stream, {
+      ts: 1000,
+      projectId: "demo",
+      subjectType: "ip",
+      subject: "203.0.113.9",
+      route: "/api/login",
+    });
+    await addEvent(stream, {
+      ts: 2000,
+      projectId: "acme",
+      subjectType: "ip",
+      subject: "192.0.2.77",
+      route: "/secret/acme",
+    });
+    await addEvent(stream, {
+      ts: 3000,
+      projectId: "acme",
+      subjectType: "api_key",
+      subject: "gk_live_acme1234_" + "x".repeat(32),
+    });
     const res = await call(setup(stream), READ_KEY);
     const body = res.body as Body;
     expect(res.status).toBe(200);
@@ -141,30 +187,57 @@ describe("GET /v1/decisions/recent: tenant isolation and masking", () => {
     const stream = newStream();
     const apiKey = "gk_live_zzzz9999_" + "k".repeat(32);
     await addEvent(stream, { ts: 1, projectId: "demo", subjectType: "ip", subject: "203.0.113.9" });
-    await addEvent(stream, { ts: 2, projectId: "demo", subjectType: "ip", subject: "2001:db8:abcd:12::1" });
+    await addEvent(stream, {
+      ts: 2,
+      projectId: "demo",
+      subjectType: "ip",
+      subject: "2001:db8:abcd:12::1",
+    });
     await addEvent(stream, { ts: 3, projectId: "demo", subjectType: "api_key", subject: apiKey });
-    await addEvent(stream, { ts: 4, projectId: "demo", subjectType: "user", subject: "alice@example.com" });
+    await addEvent(stream, {
+      ts: 4,
+      projectId: "demo",
+      subjectType: "user",
+      subject: "alice@example.com",
+    });
     const res = await call(setup(stream), READ_KEY);
     const clients = (res.body as Body).decisions.map((d) => d.client);
     expect(clients[0]).toMatch(/^user:[0-9a-f]{8}$/);
     expect(clients[1]).toMatch(/^api_key:[0-9a-f]{8}$/);
     expect(clients.slice(2)).toEqual(["2001:0db8:abcd::/48", "203.0.113.0/24"]);
     const text = JSON.stringify(res.body);
-    for (const raw of ["203.0.113.9", "2001:db8:abcd:12::1", apiKey, "alice@example.com", "k".repeat(32)]) expect(text).not.toContain(raw);
+    for (const raw of [
+      "203.0.113.9",
+      "2001:db8:abcd:12::1",
+      apiKey,
+      "alice@example.com",
+      "k".repeat(32),
+    ])
+      expect(text).not.toContain(raw);
   });
 
   it("masking is deterministic, depends on the pepper, and uses a derived key rather than the pepper", () => {
     const k1 = deriveMaskKey("pepper-a");
     expect(maskSubject("user", "bob", k1)).toBe(maskSubject("user", "bob", k1));
-    expect(maskSubject("user", "bob", k1)).not.toBe(maskSubject("user", "bob", deriveMaskKey("pepper-b")));
-    expect(maskSubject("user", "bob", k1)).not.toBe(maskSubject("user", "bob", Buffer.from("pepper-a")));
+    expect(maskSubject("user", "bob", k1)).not.toBe(
+      maskSubject("user", "bob", deriveMaskKey("pepper-b")),
+    );
+    expect(maskSubject("user", "bob", k1)).not.toBe(
+      maskSubject("user", "bob", Buffer.from("pepper-a")),
+    );
     expect(maskSubject("ip", "::ffff:198.51.100.200", k1)).toBe("198.51.100.0/24");
     expect(maskSubject("ip", "not-an-ip", k1)).toMatch(/^ip:[0-9a-f]{8}$/);
   });
 
   it("strips query strings and control characters from caller-chosen route strings", async () => {
     const stream = newStream();
-    await addEvent(stream, { ts: 1, projectId: "demo", subjectType: "user", subject: "u", route: "/api/x?token=secret\u0007" });
+    await addEvent(stream, {
+      ts: 1,
+      projectId: "demo",
+      subjectType: "user",
+      subject: "u",
+      route: "/api/x?token=secret\u0007",
+    });
     const res = await call(setup(stream), READ_KEY);
     expect((res.body as Body).decisions[0]?.route).toBe("/api/x");
     expect(JSON.stringify(res.body)).not.toContain("secret");
@@ -174,7 +247,13 @@ describe("GET /v1/decisions/recent: tenant isolation and masking", () => {
 describe("GET /v1/decisions/recent: bounded work", () => {
   it("caps a request at 500 events and rejects larger limits", async () => {
     const stream = newStream();
-    for (let i = 0; i < 620; i++) await addEvent(stream, { ts: 1000 + i, projectId: "demo", subjectType: "user", subject: `u${String(i)}` });
+    for (let i = 0; i < 620; i++)
+      await addEvent(stream, {
+        ts: 1000 + i,
+        projectId: "demo",
+        subjectType: "user",
+        subject: `u${String(i)}`,
+      });
     const s = setup(stream);
     const res = await call(s, READ_KEY, { limit: "500" });
     expect((res.body as Body).count).toBe(500);
@@ -187,8 +266,20 @@ describe("GET /v1/decisions/recent: bounded work", () => {
 
   it("returns what it found when a busy tenant fills the window; it does not scan further", async () => {
     const stream = newStream();
-    for (let i = 0; i < 100; i++) await addEvent(stream, { ts: 1000 + i, projectId: "demo", subjectType: "user", subject: `d${String(i)}` });
-    for (let i = 0; i < 450; i++) await addEvent(stream, { ts: 5000 + i, projectId: "acme", subjectType: "user", subject: `a${String(i)}` });
+    for (let i = 0; i < 100; i++)
+      await addEvent(stream, {
+        ts: 1000 + i,
+        projectId: "demo",
+        subjectType: "user",
+        subject: `d${String(i)}`,
+      });
+    for (let i = 0; i < 450; i++)
+      await addEvent(stream, {
+        ts: 5000 + i,
+        projectId: "acme",
+        subjectType: "user",
+        subject: `a${String(i)}`,
+      });
     const s = setup(stream);
     const body = (await call(s, READ_KEY, { limit: "200" })).body as Body;
     expect(body.scanned).toBe(500);
@@ -200,7 +291,9 @@ describe("GET /v1/decisions/recent: bounded work", () => {
     const stream = newStream();
     await addEvent(stream, { ts: 1, projectId: "demo", subjectType: "user", subject: "u" });
     const s = setup(stream, { perClientPerMinute: 1000, globalPerMinute: 1000 });
-    await Promise.all(Array.from({ length: 20 }, (_, i) => call(s, READ_KEY, {}, `198.51.100.${String(i + 1)}`)));
+    await Promise.all(
+      Array.from({ length: 20 }, (_, i) => call(s, READ_KEY, {}, `198.51.100.${String(i + 1)}`)),
+    );
     expect(s.reads.count).toBe(1);
     s.now.t += 2500;
     await call(s, READ_KEY);
@@ -217,7 +310,13 @@ describe("GET /v1/decisions/recent: bounded work", () => {
 
   it("is read-only: the stream and the keyspace are unchanged by any number of reads", async () => {
     const stream = newStream();
-    for (let i = 0; i < 5; i++) await addEvent(stream, { ts: 10 + i, projectId: "demo", subjectType: "user", subject: `u${String(i)}` });
+    for (let i = 0; i < 5; i++)
+      await addEvent(stream, {
+        ts: 10 + i,
+        projectId: "demo",
+        subjectType: "user",
+        subject: `u${String(i)}`,
+      });
     const before = [await redis.command("XLEN", stream), await redis.command("DBSIZE")];
     const s = setup(stream, { perClientPerMinute: 1000, globalPerMinute: 1000 });
     for (let i = 0; i < 5; i++) {
@@ -245,7 +344,8 @@ describe("GET /v1/decisions/recent: rate limiting and client IP", () => {
   it("has a global ceiling so many distinct clients cannot load Redis either", async () => {
     const s = setup(newStream(), { perClientPerMinute: 100, globalPerMinute: 4 });
     const statuses: number[] = [];
-    for (let i = 0; i < 6; i++) statuses.push((await call(s, READ_KEY, {}, `198.51.100.${String(i + 1)}`)).status);
+    for (let i = 0; i < 6; i++)
+      statuses.push((await call(s, READ_KEY, {}, `198.51.100.${String(i + 1)}`)).status);
     expect(statuses).toEqual([200, 200, 200, 200, 429, 429]);
   });
 
@@ -259,7 +359,8 @@ describe("GET /v1/decisions/recent: rate limiting and client IP", () => {
 
   it("behind a proxy, each visitor gets their own bucket (not the proxy's address)", async () => {
     const s = setup(newStream(), { perClientPerMinute: 1, globalPerMinute: 1000 });
-    const fromProxy = (xff: string): string => s.svc.clientIp({ "x-forwarded-for": xff }, "10.0.0.5");
+    const fromProxy = (xff: string): string =>
+      s.svc.clientIp({ "x-forwarded-for": xff }, "10.0.0.5");
     expect((await call(s, READ_KEY, {}, fromProxy("203.0.113.1"))).status).toBe(200);
     expect((await call(s, READ_KEY, {}, fromProxy("203.0.113.2"))).status).toBe(200);
     expect((await call(s, READ_KEY, {}, fromProxy("203.0.113.1"))).status).toBe(429);
@@ -274,9 +375,22 @@ describe("GET /v1/decisions/recent: rate limiting and client IP", () => {
   });
 
   it("resolves the client from a platform header, falls back to the socket, and ignores XFF at depth 0", () => {
-    expect(resolveClientIp({ "true-client-ip": "198.51.100.9", "x-forwarded-for": "1.1.1.1" }, "10.0.0.5", { header: "True-Client-IP", proxyDepth: 1 })).toBe("198.51.100.9");
-    expect(resolveClientIp({ "true-client-ip": "garbage" }, "10.0.0.5", { header: "true-client-ip", proxyDepth: 0 })).toBe("10.0.0.5");
-    expect(resolveClientIp({ "x-forwarded-for": "1.1.1.1" }, "10.0.0.5", { proxyDepth: 0 })).toBe("10.0.0.5");
+    expect(
+      resolveClientIp(
+        { "true-client-ip": "198.51.100.9", "x-forwarded-for": "1.1.1.1" },
+        "10.0.0.5",
+        { header: "True-Client-IP", proxyDepth: 1 },
+      ),
+    ).toBe("198.51.100.9");
+    expect(
+      resolveClientIp({ "true-client-ip": "garbage" }, "10.0.0.5", {
+        header: "true-client-ip",
+        proxyDepth: 0,
+      }),
+    ).toBe("10.0.0.5");
+    expect(resolveClientIp({ "x-forwarded-for": "1.1.1.1" }, "10.0.0.5", { proxyDepth: 0 })).toBe(
+      "10.0.0.5",
+    );
     expect(resolveClientIp({}, undefined, { proxyDepth: 1 })).toBe("unknown");
   });
 });

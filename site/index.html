@@ -121,8 +121,8 @@
               <a class="btn" href="attack-lab.html">See attacks get stopped</a>
             </div>
             <p class="perfnote">
-              <b>About the speed:</b> the server-side check takes about <b>0.08 ms</b> (under 0.3
-              ms at p99, over 50,000 checks per second on a small 2-CPU machine). The roughly 250 ms
+              <b>About the speed:</b> the server-side check takes about <b>0.08 ms</b> (under 0.3 ms
+              at p99, over 50,000 checks per second on a small 2-CPU machine). The roughly 250 ms
               you see in the live demo is mostly the internet and free hosting.
               <a
                 href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/PERFORMANCE.md"
@@ -137,9 +137,9 @@
             </div>
           </div>
           <div class="hero-side">
-          <div class="term" aria-label="Example request and responses">
-            <div class="bar2"><i></i><i></i><i></i><span>POST /v1/check</span></div>
-            <pre><span class="t-m">// 6 login attempts from one visitor</span>
+            <div class="term" aria-label="Example request and responses">
+              <div class="bar2"><i></i><i></i><i></i><span>POST /v1/check</span></div>
+              <pre><span class="t-m">// 6 login attempts from one visitor</span>
 <span class="t-k">{</span> <span class="t-s">"route"</span>: <span class="t-s">"/api/login"</span>, <span class="t-s">"method"</span>: <span class="t-s">"POST"</span> <span class="t-k">}</span>
 
 <span class="t-ok">allow</span>  <span class="t-m">remaining</span> 4
@@ -148,17 +148,17 @@
 <span class="t-ok">allow</span>  <span class="t-m">remaining</span> 1
 <span class="t-ok">allow</span>  <span class="t-m">remaining</span> 0
 <span class="t-no">deny</span>   <span class="t-m">retry in</span> 41 s</pre>
-            <div class="flow">
-              <div><b>~30 ms</b>rule change goes live</div>
-              <div><b>1</b>Redis round trip</div>
-              <div><b>0</b>database calls</div>
+              <div class="flow">
+                <div><b>~30 ms</b>rule change goes live</div>
+                <div><b>1</b>Redis round trip</div>
+                <div><b>0</b>database calls</div>
+              </div>
             </div>
-          </div>
-          <figure class="gifslot" data-placeholder="attack-lab-gif">
-            <b>Placeholder</b>
-            A 10-second GIF of the Attack lab will go here.
-            <!-- TODO: replace this figure with <img src="assets/attack-lab.gif" alt="Attack lab: a login flood being blocked" width="..." height="..."> once the recording exists. -->
-          </figure>
+            <figure class="gifslot" data-placeholder="attack-lab-gif">
+              <b>Placeholder</b>
+              A 10-second GIF of the Attack lab will go here.
+              <!-- TODO: replace this figure with <img src="assets/attack-lab.gif" alt="Attack lab: a login flood being blocked" width="..." height="..."> once the recording exists. -->
+            </figure>
           </div>
         </div>
       </div>
@@ -423,7 +423,9 @@
               rel="noopener"
             >
               <h3>Architecture decision records</h3>
-              <p>Fifteen short write-ups: the choice made, the options rejected, and the trade-offs.</p>
+              <p>
+                Fifteen short write-ups: the choice made, the options rejected, and the trade-offs.
+              </p>
               <span class="go">Read on GitHub &rarr;</span>
             </a>
             <a
@@ -433,7 +435,9 @@
               rel="noopener"
             >
               <h3>Threat model</h3>
-              <p>The attacks considered, what stops each one, and what is deliberately out of scope.</p>
+              <p>
+                The attacks considered, what stops each one, and what is deliberately out of scope.
+              </p>
               <span class="go">Read on GitHub &rarr;</span>
             </a>
             <a

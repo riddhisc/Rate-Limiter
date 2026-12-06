@@ -37,7 +37,10 @@ export function maskSubject(type: string, value: string, maskKey: Buffer): strin
     if (v4 !== null) return `${v4.split(".").slice(0, 3).join(".")}.0/24`;
     if (isIPv6(value)) return `${expandIpv6(value).slice(0, 3).join(":")}::/48`;
   }
-  const digest = createHmac("sha256", maskKey).update(`${type}\u0000${value}`).digest("hex").slice(0, 8);
+  const digest = createHmac("sha256", maskKey)
+    .update(`${type}\u0000${value}`)
+    .digest("hex")
+    .slice(0, 8);
   return `${type.slice(0, 16)}:${digest}`;
 }
 
@@ -53,7 +56,9 @@ function expandIpv6(value: string): string[] {
   const left = head === "" ? [] : head.split(":");
   const right = tail === undefined || tail === "" ? [] : tail.split(":");
   const fill = tail === undefined ? 0 : 8 - left.length - right.length;
-  return [...left, ...Array<string>(Math.max(fill, 0)).fill("0"), ...right].map((h) => h.toLowerCase().padStart(4, "0"));
+  return [...left, ...Array<string>(Math.max(fill, 0)).fill("0"), ...right].map((h) =>
+    h.toLowerCase().padStart(4, "0"),
+  );
 }
 
 export interface ClientIpOptions {
@@ -65,7 +70,8 @@ export interface ClientIpOptions {
 
 type Headers = Readonly<Record<string, string | string[] | undefined>>;
 
-const first = (v: string | string[] | undefined): string | undefined => (Array.isArray(v) ? v.join(",") : v);
+const first = (v: string | string[] | undefined): string | undefined =>
+  Array.isArray(v) ? v.join(",") : v;
 
 function cleanIp(raw: string): string | null {
   const v = raw.trim();
@@ -76,7 +82,11 @@ function cleanIp(raw: string): string | null {
  * Same rule as the SDK: X-Forwarded-For is only trusted from the right, because each trusted proxy
  * appends the address it saw and anything further left is client-controlled.
  */
-export function resolveClientIp(headers: Headers, remoteAddress: string | undefined, options: ClientIpOptions): string {
+export function resolveClientIp(
+  headers: Headers,
+  remoteAddress: string | undefined,
+  options: ClientIpOptions,
+): string {
   if (options.header !== undefined) {
     const raw = first(headers[options.header.toLowerCase()]);
     const ip = raw === undefined ? null : cleanIp(raw.split(",")[0] ?? "");
@@ -85,7 +95,10 @@ export function resolveClientIp(headers: Headers, remoteAddress: string | undefi
   if (options.proxyDepth > 0) {
     const xff = first(headers["x-forwarded-for"]);
     if (xff !== undefined) {
-      const entries = xff.split(",").map((e) => e.trim()).filter((e) => e !== "");
+      const entries = xff
+        .split(",")
+        .map((e) => e.trim())
+        .filter((e) => e !== "");
       const picked = entries[entries.length - options.proxyDepth];
       const ip = picked === undefined ? null : cleanIp(picked);
       if (ip !== null) return ip;
@@ -153,7 +166,9 @@ export interface DecisionsOptions {
   readonly globalPerMinute?: number;
 }
 
-const QuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(MAX_SCAN).default(DEFAULT_LIMIT) }).strict();
+const QuerySchema = z
+  .object({ limit: z.coerce.number().int().min(1).max(MAX_SCAN).default(DEFAULT_LIMIT) })
+  .strict();
 
 export class DecisionsService {
   private readonly stream: string;
@@ -176,18 +191,31 @@ export class DecisionsService {
     return resolveClientIp(headers, remoteAddress, this.options.client);
   }
 
-  async recent(input: { authorization: string | undefined; query: unknown; clientIp: string }): Promise<HttpResult> {
+  async recent(input: {
+    authorization: string | undefined;
+    query: unknown;
+    clientIp: string;
+  }): Promise<HttpResult> {
     // Cheapest checks first, so abuse never reaches Redis.
     const wait = Math.max(this.perClient.take(input.clientIp), this.global.take("*"));
     if (wait > 0) {
-      const res = problem(429, "rate_limited", "Too many requests", "This endpoint is limited to protect the demo server.");
+      const res = problem(
+        429,
+        "rate_limited",
+        "Too many requests",
+        "This endpoint is limited to protect the demo server.",
+      );
       return { ...res, headers: { ...res.headers, "Retry-After": String(Math.ceil(wait / 1000)) } };
     }
 
     const auth = await this.options.auth.authenticate(input.authorization);
     if (!auth.ok) {
       this.options.metrics.authFailures.inc({ reason: auth.reason });
-      return problem(401, auth.reason === "revoked" ? "api_key_revoked" : "invalid_api_key", "Invalid or missing API key");
+      return problem(
+        401,
+        auth.reason === "revoked" ? "api_key_revoked" : "invalid_api_key",
+        "Invalid or missing API key",
+      );
     }
     if (!auth.projection.scopes.includes(READ_SCOPE)) {
       return problem(403, "insufficient_scope", `Key lacks the ${READ_SCOPE} scope`);
@@ -197,7 +225,13 @@ export class DecisionsService {
     }
 
     const parsed = QuerySchema.safeParse(input.query ?? {});
-    if (!parsed.success) return problem(400, "invalid_request", "Invalid query", `limit must be an integer from 1 to ${String(MAX_SCAN)}`);
+    if (!parsed.success)
+      return problem(
+        400,
+        "invalid_request",
+        "Invalid query",
+        `limit must be an integer from 1 to ${String(MAX_SCAN)}`,
+      );
 
     let snapshot: { rows: readonly DecisionRow[]; scanned: number };
     try {
@@ -238,10 +272,15 @@ export class DecisionsService {
   private async read(): Promise<{ rows: readonly DecisionRow[]; scanned: number }> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => { reject(new Error("timeout")); }, READ_TIMEOUT_MS);
+      timer = setTimeout(() => {
+        reject(new Error("timeout"));
+      }, READ_TIMEOUT_MS);
     });
     try {
-      const reply = await Promise.race([this.options.redis.command("XREVRANGE", this.stream, "+", "-", "COUNT", MAX_SCAN), timeout]);
+      const reply = await Promise.race([
+        this.options.redis.command("XREVRANGE", this.stream, "+", "-", "COUNT", MAX_SCAN),
+        timeout,
+      ]);
       const entries = Array.isArray(reply) ? reply : [];
       const rows: DecisionRow[] = [];
       for (const entry of entries) {
@@ -255,7 +294,9 @@ export class DecisionsService {
           time: new Date(ts).toISOString(),
           client: maskSubject(fields.subjectType ?? "", fields.subject ?? "", this.maskKey),
           route: tidy(fields.route ?? ""),
-          method: tidy(fields.method ?? "").toUpperCase().slice(0, 16),
+          method: tidy(fields.method ?? "")
+            .toUpperCase()
+            .slice(0, 16),
           decision: tidy(fields.decision ?? ""),
           reason: tidy(fields.reason ?? ""),
           ruleId: tidy(fields.ruleId ?? ""),
