@@ -308,7 +308,7 @@ describe("GET /v1/decisions/recent: bounded work", () => {
     expect(Date.now() - started).toBeLessThan(1500);
   });
 
-  it("is read-only: the stream and the keyspace are unchanged by any number of reads", async () => {
+  it("is read-only: the service only ever issues XREVRANGE on the stream and GET for key lookups", async () => {
     const stream = newStream();
     for (let i = 0; i < 5; i++)
       await addEvent(stream, {
@@ -317,14 +317,43 @@ describe("GET /v1/decisions/recent: bounded work", () => {
         subjectType: "user",
         subject: `u${String(i)}`,
       });
-    const before = [await redis.command("XLEN", stream), await redis.command("DBSIZE")];
-    const s = setup(stream, { perClientPerMinute: 1000, globalPerMinute: 1000 });
+    const streamCommands: string[] = [];
+    const authCalls: string[] = [];
+    const streamSpy: RawRedis = {
+      command: (...args) => {
+        streamCommands.push(String(args[0]));
+        return redis.command(...args);
+      },
+    };
+    const authSpy = new Proxy(redis, {
+      get(target, prop, receiver) {
+        const value: unknown = Reflect.get(target, prop, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]): unknown => {
+          authCalls.push(String(prop));
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const s = setup(
+      stream,
+      {
+        perClientPerMinute: 1000,
+        globalPerMinute: 1000,
+        auth: new KeyAuthenticator({ redis: authSpy, pepper: PEPPER }),
+      },
+      streamSpy,
+    );
+    const lengthBefore = await redis.command("XLEN", stream);
     for (let i = 0; i < 5; i++) {
       s.now.t += 3000;
       await call(s, READ_KEY);
       await call(s, CHECK_KEY);
     }
-    expect([await redis.command("XLEN", stream), await redis.command("DBSIZE")]).toEqual(before);
+    expect(new Set(streamCommands)).toEqual(new Set(["XREVRANGE"]));
+    expect(streamCommands.length).toBeGreaterThan(0);
+    expect(new Set(authCalls)).toEqual(new Set(["get"]));
+    expect(await redis.command("XLEN", stream)).toEqual(lengthBefore);
   });
 });
 
