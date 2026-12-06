@@ -127,10 +127,14 @@
                   <button class="btn primary small" id="rpSample" type="button">
                     Load sample traffic
                   </button>
+                  <button class="btn small" id="rpLive" type="button">
+                    Load recent live traffic
+                  </button>
                   <button class="btn small" id="rpUp" type="button">Upload a file</button>
                   <button class="btn small" id="rpClear" type="button">Clear</button>
                   <input id="rpFile" type="file" accept=".csv,.log,.txt,text/plain" hidden />
                 </div>
+                <p class="hint" id="rpLiveMsg" role="status" aria-live="polite" hidden></p>
                 <p class="hint" id="rpInfo">
                   Time can be an ISO date, or Unix seconds or milliseconds. Extra columns are
                   ignored.
@@ -197,6 +201,7 @@
               </div>
             </div>
             <div id="rpOut" hidden>
+              <p class="source" id="rpSource" hidden></p>
               <div class="note" id="rpNote"></div>
               <div class="rp-cols">
                 <div class="rp-rule">
@@ -244,6 +249,9 @@
           ><a href="architecture.html">Architecture</a
           ><a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
             >GitHub</a
+          ><a href="https://riddhichavan.com" target="_blank" rel="noopener">Portfolio</a
+          ><a href="https://www.linkedin.com/in/riddhichavan7/" target="_blank" rel="noopener"
+            >LinkedIn</a
           ><a href="#top" id="toTopLink">Back to top &uarr;</a>
         </nav>
       </div>

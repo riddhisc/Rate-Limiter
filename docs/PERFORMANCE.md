@@ -52,3 +52,16 @@ All 699 requests returned `200` with an `allow` decision.
 - Newer versions of the script also measure a bare `GET /healthz` as a baseline, and print how much extra a check costs on top of it.
 
 To measure your own deployment, run `node bench/http-load.mjs <url>` from a machine close to the server and add the result here.
+
+## Cost of the live-replay read endpoint
+
+`GET /v1/decisions/recent` (ADR-015) reads the decision stream with `XREVRANGE ... COUNT 500`. To check that it cannot hurt `POST /v1/check`, the core benchmark was run alone (three runs) and again while a second connection read 500 stream entries 10 times a second. The endpoint's own limits allow at most one such read every 2 seconds, so that is about 20 times the worst case.
+
+Measured on 2026-12-06 on a 2 vCPU machine, `fixed_window` allow path:
+
+| Run                                 |   p50 ms |      p99 ms |
+| ----------------------------------- | -------: | ----------: |
+| Benchmark alone (3 runs)            | 0.058-0.059 | 0.119-0.146 |
+| With 10 stream reads per second     |    0.063 |       0.204 |
+
+The check path itself is unchanged: none of its source files differ from before the endpoint was added. The extra latency under 20 times the allowed read load is a few microseconds at the median and stays under a quarter of a millisecond at p99.

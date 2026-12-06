@@ -9,6 +9,7 @@ import {
 import { KeyAuthenticator } from "./auth.js";
 import { CheckService } from "./check-service.js";
 import { StaticProjectDirectory } from "./config.js";
+import { DecisionsService } from "./decisions.js";
 import { StreamEventPublisher } from "./events.js";
 import { IoRedisClient } from "./ioredis-client.js";
 import { Metrics } from "./metrics.js";
@@ -58,12 +59,35 @@ const service = new CheckService({
 });
 
 const auth = new KeyAuthenticator({ redis, pepper: requireEnv("KEY_PEPPER") });
+
+// Decision reads get their own Redis connection so a read can never queue ahead of a /v1/check command.
+const publicProject = process.env.DECISIONS_PUBLIC_PROJECT ?? process.env.BOOTSTRAP_PROJECT_ID ?? "demo";
+const readRedis = redisRaw.duplicate({
+  commandTimeout: 300,
+  maxRetriesPerRequest: 1,
+  enableOfflineQueue: false,
+});
+readRedis.on("error", () => undefined); // a failed read connection only disables this endpoint
+const clientIpHeader = process.env.DECISIONS_CLIENT_IP_HEADER;
+const decisions = new DecisionsService({
+  redis: { command: (...args) => readRedis.call(String(args[0]), ...args.slice(1).map(String)) },
+  auth,
+  metrics,
+  pepper: requireEnv("KEY_PEPPER"),
+  publicProject,
+  client: {
+    ...(clientIpHeader === undefined || clientIpHeader === "" ? {} : { header: clientIpHeader }),
+    proxyDepth: Number(process.env.DECISIONS_PROXY_DEPTH ?? 1),
+  },
+});
+
 const app = buildServer({
   redis,
   metrics,
   service,
   projects,
   auth,
+  decisions,
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });
 
@@ -84,6 +108,17 @@ if (bootstrapKey !== undefined && bootstrapKey !== "") {
   app.log.warn("BOOTSTRAP_API_KEY is empty, no demo key registered");
 }
 
+// Second public key for the website's live replay: it can read masked demo decisions and cannot call /v1/check.
+const readKey = process.env.BOOTSTRAP_READ_KEY?.trim();
+if (readKey !== undefined && readKey !== "") {
+  await writeKeyProjection(redis, hashApiKey(readKey, requireEnv("KEY_PEPPER")), {
+    keyId: "bootstrap-read",
+    projectId: publicProject,
+    scopes: ["decisions:read"],
+    status: "active",
+  });
+}
+
 await projects.start();
 await auth.subscribeToInvalidations((error) => {
   app.log.warn({ err: error }, "key invalidation message ignored");
@@ -95,6 +130,7 @@ await app.listen({ host: "0.0.0.0", port: Number(process.env.PORT ?? 3001) });
 
 const shutdown = (): void => {
   projects.stop();
+  readRedis.disconnect();
   void app.close().then(() => {
     redisRaw.disconnect();
   });

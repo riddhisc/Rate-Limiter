@@ -18,6 +18,13 @@ services:
         value: demo
       - key: BOOTSTRAP_API_KEY
         sync: false
+      # Read-only public key for the website's live replay (scope decisions:read, demo project only).
+      # Value is set in the dashboard, never committed.
+      - key: BOOTSTRAP_READ_KEY
+        sync: false
+      # How many trusted proxies sit in front of the app (for the per-visitor rate limit).
+      - key: DECISIONS_PROXY_DEPTH
+        value: "1"
 
   - type: keyvalue
     name: gatekeeper-redis

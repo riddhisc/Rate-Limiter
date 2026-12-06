@@ -108,7 +108,7 @@
           <div>
             <span class="pill" id="apiStatus" data-state="waking"
               ><span class="dot"></span>
-              <span id="apiStatusText">Checking the live API...</span></span
+              <span id="apiStatusText">Checking the live server...</span></span
             >
             <h1>Stop abusive traffic <span class="grad">before it reaches your app.</span></h1>
             <p class="lead">
@@ -120,11 +120,23 @@
               <a class="btn primary" href="live.html">Try it live</a>
               <a class="btn" href="attack-lab.html">See attacks get stopped</a>
             </div>
+            <p class="perfnote">
+              <b>About the speed:</b> the server-side check takes about <b>0.08 ms</b> (under 0.3
+              ms at p99, over 50,000 checks per second on a small 2-CPU machine). The roughly 250 ms
+              you see in the live demo is mostly the internet and free hosting.
+              <a
+                href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/PERFORMANCE.md"
+                target="_blank"
+                rel="noopener"
+                >How it was measured</a
+              >.
+            </p>
             <div class="stack">
               <span>Redis + Lua</span><span>TypeScript</span><span>Fastify</span
               ><span>PostgreSQL</span><span>BullMQ</span>
             </div>
           </div>
+          <div class="hero-side">
           <div class="term" aria-label="Example request and responses">
             <div class="bar2"><i></i><i></i><i></i><span>POST /v1/check</span></div>
             <pre><span class="t-m">// 6 login attempts from one visitor</span>
@@ -141,6 +153,12 @@
               <div><b>1</b>Redis round trip</div>
               <div><b>0</b>database calls</div>
             </div>
+          </div>
+          <figure class="gifslot" data-placeholder="attack-lab-gif">
+            <b>Placeholder</b>
+            A 10-second GIF of the Attack lab will go here.
+            <!-- TODO: replace this figure with <img src="assets/attack-lab.gif" alt="Attack lab: a login flood being blocked" width="..." height="..."> once the recording exists. -->
+          </figure>
           </div>
         </div>
       </div>
@@ -389,6 +407,48 @@
           </div>
         </div>
       </section>
+      <section id="decisions">
+        <div class="wrap reveal">
+          <p class="eyebrow">Under the hood</p>
+          <h2>Read the design decisions</h2>
+          <p class="sub">
+            Why it is built this way, what it defends against, and how fast it really is. All of it
+            is in the repository.
+          </p>
+          <div class="grid3">
+            <a
+              class="feat"
+              href="https://github.com/riddhisc/Rate-Limiter/tree/main/docs/adr"
+              target="_blank"
+              rel="noopener"
+            >
+              <h3>Architecture decision records</h3>
+              <p>Fifteen short write-ups: the choice made, the options rejected, and the trade-offs.</p>
+              <span class="go">Read on GitHub &rarr;</span>
+            </a>
+            <a
+              class="feat"
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/THREAT-MODEL.md"
+              target="_blank"
+              rel="noopener"
+            >
+              <h3>Threat model</h3>
+              <p>The attacks considered, what stops each one, and what is deliberately out of scope.</p>
+              <span class="go">Read on GitHub &rarr;</span>
+            </a>
+            <a
+              class="feat"
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/PERFORMANCE.md"
+              target="_blank"
+              rel="noopener"
+            >
+              <h3>Performance</h3>
+              <p>Measured latency and throughput, with the scripts to reproduce every number.</p>
+              <span class="go">Read on GitHub &rarr;</span>
+            </a>
+          </div>
+        </div>
+      </section>
       <div class="wrap" style="padding-bottom: 72px">
         <div class="cta reveal">
           <h2>See how it is built</h2>
@@ -424,6 +484,9 @@
           ><a href="architecture.html">Architecture</a
           ><a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
             >GitHub</a
+          ><a href="https://riddhichavan.com" target="_blank" rel="noopener">Portfolio</a
+          ><a href="https://www.linkedin.com/in/riddhichavan7/" target="_blank" rel="noopener"
+            >LinkedIn</a
           ><a href="#top" id="toTopLink">Back to top &uarr;</a>
         </nav>
       </div>

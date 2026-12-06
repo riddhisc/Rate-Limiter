@@ -13,3 +13,7 @@ One file per significant decision. Status values: Proposed, Accepted, Superseded
 - ADR-009: API key format, hashing, and revocation
 - ADR-010: Signed, short-lived challenge tokens
 - ADR-011: Dogfood: rate limit the control plane with Gatekeeper
+- ADR-012: Own org tables, Better Auth for identity only
+- ADR-013: Row-level security as defense in depth
+- ADR-014: Control-plane logic in a package
+- ADR-015: Public read-only decisions endpoint for the live replay

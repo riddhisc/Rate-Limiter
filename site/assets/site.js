@@ -77,10 +77,10 @@
       last = Number(sessionStorage.getItem("gk-wake")) || 0;
     } catch (e) {}
     if (Date.now() - last < 8 * 60 * 1000) {
-      setApi("up", "Live API is awake");
+      setApi("up", "Live");
       return;
     }
-    setApi("waking", "Waking the live API in the background...");
+    setApi("waking", "Waking the free server, this can take about a minute");
     var ctrl = new AbortController();
     var timer = setTimeout(function () {
       ctrl.abort();
@@ -90,10 +90,10 @@
         try {
           sessionStorage.setItem("gk-wake", String(Date.now()));
         } catch (e) {}
-        setApi("up", "Live API is awake");
+        setApi("up", "Live");
       })
       .catch(function () {
-        setApi("down", "Live API is not answering right now");
+        setApi("down", "The free server is not answering right now. Try again in a minute");
       })
       .then(function () {
         clearTimeout(timer);

@@ -2,6 +2,11 @@ import { simulateRule } from "../core/simulate.js";
 
 const rp = (id) => document.getElementById(id);
 const MAX_EVENTS = 50000;
+const API = "https://gatekeeper-api-f0xw.onrender.com";
+// Public read-only key: scope decisions:read, demo project only. It cannot call /v1/check.
+const READ_KEY = "gk_test_replay01_pN7LxAyOcCd3X74cjDdr5QEHUtgUr3A-";
+// How many real decisions the current log came from (0 when the log is sample, uploaded or typed).
+let liveCount = 0;
 
 function mulberry32(a) {
   return function () {
@@ -131,6 +136,13 @@ function compare() {
     rp("rpOut").hidden = true;
     return;
   }
+  const src = rp("rpSource");
+  src.hidden = liveCount === 0;
+  if (liveCount > 0)
+    src.textContent =
+      "Using the last " +
+      liveCount.toLocaleString() +
+      " real decisions from the live demo (clients masked: IPv4 shown as /24, other identifiers hashed).";
 
   let a, b;
   try {
@@ -232,11 +244,82 @@ function compare() {
       : "";
 }
 
-rp("rpSample").addEventListener("click", () => {
+function say(text) {
+  const m = rp("rpLiveMsg");
+  m.textContent = text;
+  m.hidden = text === "";
+}
+
+function useSample() {
+  liveCount = 0;
   rp("rpLog").value = sampleLog();
   compare();
+}
+
+// Real decisions come back newest first, with masked clients. Turn them into the same
+// "time, client" lines the replay engine already reads.
+function toLog(decisions) {
+  return (
+    "# time, client (live demo, clients masked)\n" +
+    decisions
+      .slice()
+      .sort((x, y) => x.ts - y.ts)
+      .map((d) => d.time + ", " + d.client)
+      .join("\n")
+  );
+}
+
+async function loadLive() {
+  const btn = rp("rpLive");
+  btn.disabled = true;
+  say("Asking the live demo for recent traffic. If the free server is asleep this can take about a minute.");
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 90000);
+  try {
+    const res = await fetch(API + "/v1/decisions/recent?limit=500", {
+      headers: { authorization: "Bearer " + READ_KEY },
+      signal: ctrl.signal,
+    });
+    if (res.status === 429) {
+      useSample();
+      say("The live demo is busy right now, so sample traffic is loaded instead. Try again in a minute.");
+      return;
+    }
+    if (!res.ok) throw new Error("status " + res.status);
+    const data = await res.json();
+    const list = Array.isArray(data.decisions) ? data.decisions : [];
+    if (list.length === 0) {
+      useSample();
+      say(
+        "No recent live traffic yet (the demo server may have just restarted), so sample traffic is loaded instead. Try the live demo page first, then come back.",
+      );
+      return;
+    }
+    rp("rpLog").value = toLog(list);
+    liveCount = list.length;
+    say("");
+    compare();
+  } catch (e) {
+    useSample();
+    say(
+      ctrl.signal.aborted
+        ? "The free demo server did not wake up in time, so sample traffic is loaded instead. Try again in a minute."
+        : "Could not reach the live demo right now, so sample traffic is loaded instead.",
+    );
+  } finally {
+    clearTimeout(timer);
+    btn.disabled = false;
+  }
+}
+
+rp("rpSample").addEventListener("click", () => {
+  say("");
+  useSample();
 });
+rp("rpLive").addEventListener("click", loadLive);
 rp("rpClear").addEventListener("click", () => {
+  liveCount = 0;
+  say("");
   rp("rpLog").value = "";
   compare();
 });
@@ -251,6 +334,8 @@ rp("rpFile").addEventListener("change", () => {
   }
   const reader = new FileReader();
   reader.onload = () => {
+    liveCount = 0;
+    say("");
     rp("rpLog").value = String(reader.result);
     compare();
   };
@@ -263,4 +348,7 @@ const later = () => {
 };
 for (const el of document.querySelectorAll("#replay .rp-rule select, #replay .rp-rule input"))
   el.addEventListener("input", later);
-rp("rpLog").addEventListener("input", later);
+rp("rpLog").addEventListener("input", () => {
+  liveCount = 0; // edited by hand: no longer purely live data
+  later();
+});

@@ -64,6 +64,32 @@ export const openApiDocument = {
     schemas: {
       CheckRequest: checkRequest,
       CheckResponse: checkResponse,
+      RecentDecisions: {
+        type: "object",
+        properties: {
+          project: { type: "string", example: "demo" },
+          order: { type: "string", example: "newest_first" },
+          clientsMasked: { type: "boolean", example: true },
+          scanned: { type: "integer" },
+          count: { type: "integer" },
+          decisions: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                ts: { type: "integer", description: "Epoch milliseconds." },
+                time: { type: "string", format: "date-time" },
+                client: { type: "string", example: "203.0.113.0/24" },
+                route: { type: "string", example: "/api/login" },
+                method: { type: "string", example: "POST" },
+                decision: { type: "string", enum: ["allow", "deny", "challenge"] },
+                reason: { type: "string", example: "rate_limited" },
+                ruleId: { type: "string", example: "login" },
+              },
+            },
+          },
+        },
+      },
       Problem: {
         type: "object",
         properties: {
@@ -136,6 +162,40 @@ export const openApiDocument = {
         responses: {
           "200": { description: "Connection details." },
           "401": problemResponse("Missing or invalid API key."),
+        },
+      },
+    },
+    "/v1/decisions/recent": {
+      get: {
+        summary: "Recent public-demo decisions (read-only, clients masked)",
+        description:
+          "Feeds the website's Replay page. Needs a key with the `decisions:read` scope, and serves only the public demo project. " +
+          "Client identifiers are masked: IPv4 is truncated to /24, IPv6 to /48, everything else is a keyed hash. " +
+          "Reads at most 500 events, cached for 2 seconds, rate limited per client. Never writes.",
+        security: [{ bearer: [] }],
+        parameters: [
+          {
+            name: "limit",
+            in: "query",
+            required: false,
+            schema: { type: "integer", minimum: 1, maximum: 500, default: 200 },
+          },
+        ],
+        responses: {
+          "200": {
+            description:
+              "Newest first. `scanned` is how many stream entries were examined; `count` is how many belonged to the demo project.",
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/RecentDecisions" } },
+            },
+          },
+          "400": problemResponse("limit is not an integer from 1 to 500."),
+          "401": problemResponse("Missing or invalid API key."),
+          "403": problemResponse(
+            "Key lacks decisions:read, or belongs to a project that is not public.",
+          ),
+          "429": problemResponse("Rate limited. See Retry-After."),
+          "503": problemResponse("Recent decisions are temporarily unavailable."),
         },
       },
     },

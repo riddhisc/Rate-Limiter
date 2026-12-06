@@ -1314,3 +1314,51 @@ footer {
     opacity: 0.35;
   }
 }
+
+/* ---- replay source line, home performance note, design links, GIF slot ---- */
+.source {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+.perfnote {
+  margin: 18px 0 0;
+  max-width: 560px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 14.5px;
+  line-height: 1.55;
+}
+.perfnote b {
+  color: var(--text);
+}
+.perfnote a {
+  color: var(--accent);
+  font-weight: 650;
+}
+.hero-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.gifslot {
+  margin: 0;
+  padding: 22px 16px;
+  border: 2px dashed var(--line);
+  border-radius: 14px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.gifslot b {
+  display: block;
+  color: var(--text);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}

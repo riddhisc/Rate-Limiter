@@ -8,6 +8,7 @@ import {
   type HandlerDeps,
   type HttpResult,
 } from "./handlers.js";
+import type { DecisionsService } from "./decisions.js";
 import { registerDocs } from "./docs.js";
 import { CheckRequestSchema, ReleaseRequestSchema } from "./schemas.js";
 import type { CheckRequest } from "./types.js";
@@ -15,6 +16,8 @@ import type { CheckRequest } from "./types.js";
 export interface ServerDeps extends HandlerDeps {
   readonly redis: RedisClient;
   readonly configLoaded: () => boolean;
+  /** Read-only view of recent public-demo decisions. Absent in deployments that do not enable it. */
+  readonly decisions?: DecisionsService;
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
@@ -69,6 +72,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       await handleConnectionTest(deps, { authorization: request.headers.authorization, redisOk }),
     );
   });
+
+  const decisions = deps.decisions;
+  if (decisions !== undefined) {
+    app.get("/v1/decisions/recent", async (request, reply) =>
+      send(
+        reply,
+        await decisions.recent({
+          authorization: request.headers.authorization,
+          query: request.query,
+          clientIp: decisions.clientIp(request.headers, request.socket.remoteAddress),
+        }),
+      ),
+    );
+  }
 
   registerDocs(app);
 
