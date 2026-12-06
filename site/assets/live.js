@@ -19,7 +19,7 @@
       var saved = sessionStorage.getItem("gk-visitor");
       if (saved) return saved;
       sessionStorage.setItem("gk-visitor", id);
-    } catch (e) {
+    } catch {
       /* storage blocked: a fresh id per page load is fine */
     }
     return id;
@@ -97,7 +97,7 @@
       if (typeof body.limit === "number" && typeof body.remaining === "number") {
         setMeter(body.remaining, body.limit, body.decision !== "allow");
       }
-    } catch (e) {
+    } catch {
       addRow(
         "deny",
         "-",

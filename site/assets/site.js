@@ -19,7 +19,9 @@
     document.documentElement.setAttribute("data-theme", next);
     try {
       localStorage.setItem("gk-theme", next);
-    } catch (e) {}
+    } catch {
+      /* storage is blocked: carry on without it */
+    }
   });
   totop.addEventListener("click", toTop);
   document.getElementById("toTopLink").addEventListener("click", toTop);
@@ -75,7 +77,9 @@
     var last = 0;
     try {
       last = Number(sessionStorage.getItem("gk-wake")) || 0;
-    } catch (e) {}
+    } catch {
+      /* storage is blocked: carry on without it */
+    }
     if (Date.now() - last < 8 * 60 * 1000) {
       setApi("up", "Live");
       return;
@@ -89,7 +93,9 @@
       .then(function () {
         try {
           sessionStorage.setItem("gk-wake", String(Date.now()));
-        } catch (e) {}
+        } catch {
+      /* storage is blocked: carry on without it */
+    }
         setApi("up", "Live");
       })
       .catch(function () {

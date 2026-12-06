@@ -299,7 +299,7 @@ async function loadLive() {
     liveCount = list.length;
     say("");
     compare();
-  } catch (e) {
+  } catch {
     useSample();
     say(
       ctrl.signal.aborted
