@@ -313,7 +313,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 
 **Still in progress:** the dashboard UI, the Postgres-backed control store with sign-in, the command line tool, and the remaining guides and runbooks.
 
-See [docs/PROPOSAL.md](docs/PROPOSAL.md) for the roadmap and [docs/adr](docs/adr) for the design decisions.
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for local setup, [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) for the main design ideas, [docs/PROPOSAL.md](docs/PROPOSAL.md) for the roadmap and [docs/adr](docs/adr) for the decisions.
 
 ## License
 

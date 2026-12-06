@@ -1,4 +1,4 @@
-// UNVERIFIED glue (needs `pg`, `ioredis`, `bullmq` installed): see docs/PHASE-4.md.
+// Wiring only: BullMQ schedulers and the pg pool. The rollup and alert logic it calls is covered by tests.
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import pg from "pg";

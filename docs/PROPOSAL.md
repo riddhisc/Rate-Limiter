@@ -1,15 +1,15 @@
-# Gatekeeper: Architecture Proposal (for approval before any code)
+# Gatekeeper: Design document
 
-Status: **Approved** with the amendments listed at the end of this file.
-Contents: decisions and trade-offs, diagrams, data model, API contract, roadmap, risks, open questions.
+The design the project was built from, with the amendments listed at the end of this file.
+Contents: decisions and trade-offs, diagrams, data model, API contract, roadmap, risks.
 
 ---
 
-## 0. Ambiguities and scope flags (read first)
+## 0. Scope decisions
 
-Your brief is large. I'd rather split it now than discover it in Phase 4.
+The original scope was large, so these points were settled up front.
 
-| # | Issue | My proposal |
+| # | Issue | Decision |
 |---|-------|-------------|
 | 1 | "Control plane" is not defined as a separate service. | Keep it **inside `apps/dashboard`** (Next.js route handlers + server actions over a shared `packages/db`). One fewer deployable. The data plane never calls it. ADR-003 records the alternative. |
 | 2 | Phase 3 (dashboard + auth + rules + rule builder + simulator + API keys + audit log) is two phases of work. | Split into **3a** (auth, orgs, projects, API keys, audit log) and **3b** (rules CRUD, rule builder, simulator, versioned propagation, onboarding wizard). |
@@ -419,13 +419,13 @@ gatekeeper/
 └─ .github/workflows/
 ```
 
-`packages/db` and `packages/config` are additions to your list. Without `db`, the dashboard and worker would duplicate schema code.
+`packages/db` and `packages/config` are shared packages. Without `db`, the dashboard and worker would duplicate schema code.
 
 ---
 
 ## 7. Phased roadmap
 
-Every phase ends with: green CI, a demo you can run in under 5 minutes, exact verify commands, and interview talking points.
+Every phase ends with: green CI, a demo you can run in under 5 minutes, and exact verify commands.
 
 | Phase | Scope | Exit criteria (demoable) |
 |---|---|---|
@@ -452,20 +452,18 @@ Rough relative sizing (not calendar promises): P0 S, P1 L, P2 M, P3a M, P3b L, P
 
 ---
 
-## 9. Decisions I need from you
+## 9. Decisions
 
-1. **Fastify vs Hono**: I recommend Fastify (ADR-001). OK?
-2. **Drizzle + Better Auth**: OK, or do you have a strong preference for Prisma / Auth.js?
-3. **Control plane inside Next.js** (no separate API service): OK?
-4. **Hosting target for the live demo**: Fly.io (API + worker + Redis/Postgres) with the dashboard on Vercel, or everything on Fly.io? I lean Fly.io for the data plane and Vercel for the dashboard.
-5. **Phase split** (3a/3b and 6a/6b) and the **Phase 0 scaffold**: OK to proceed this way?
-6. **Package manager and runtime versions**: pnpm 9+, Node 22 LTS, Redis 7, Postgres 16. OK?
-
-Reply "approved" (optionally with changes) and I'll start Phase 0 and Phase 1.
+1. **Fastify over Hono** for the data plane (ADR-001).
+2. **Drizzle and Better Auth** (ADR-005, ADR-006).
+3. **Control plane inside the Next.js dashboard**, with no separate API service (ADR-003).
+4. **Hosting for the live demo:** the API on Render's free tier with a Key Value (Redis) store, and the static site on GitHub Pages. Fly.io was the original idea for the data plane.
+5. **Phase split:** 3a and 3b, and 6a and 6b, after a Phase 0 scaffold.
+6. **Versions:** pnpm 9, Node 22 LTS, Redis 7, Postgres 16.
 
 ---
 
-## 10. What you should be able to explain about this design
+## 10. Design points worth explaining
 
 - Why the hot path avoids Postgres, and what happens when Postgres goes down.
 - Why one Lua script per check gives atomicity and one round trip, and why Redis `TIME` (not the app clock) is the source of time.
@@ -477,10 +475,10 @@ Reply "approved" (optionally with changes) and I'll start Phase 0 and Phase 1.
 
 ---
 
-## 11. Amendments (approved 2026-12-02)
+## 11. Amendments (2026-12-02)
 
 1. `rollup_1m.latency_hist` is `jsonb` (array of bucket counts with fixed, documented bucket bounds), not `bigint`.
 2. **Key revocation must reach the data plane.** Revoking or rotating a key in the control plane updates or deletes its Redis projection `gk:keys:<hash>` in the same operation as the Postgres write (outbox-backed so a Redis failure is retried, not lost). The API's in-process key cache has a short TTL (default 30s) and is also invalidated via pub/sub. Required test: a revoked key is rejected within the cache TTL.
-3. **Hosting cost:** hosting target is decided at Phase 6b. Check current Fly.io pricing then; Render or Railway are fallbacks.
-4. **Safe stopping point:** the end of Phase 2 is a shippable, interview-ready project. Phases 3+ are additive.
+3. **Hosting:** decided at deploy time. The public demo runs on Render (API) and GitHub Pages (site); see section 9.
+4. **Safe stopping point:** the end of Phase 2 is a shippable project. Phases 3 onward are additive.
 5. Versions: pnpm 9, Node 22, Redis 7, Postgres 16.
