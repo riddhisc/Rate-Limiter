@@ -112,18 +112,25 @@
             route allows <b>5 requests per minute</b> per visitor, so the sixth is blocked.
           </p>
           <figure class="vid">
-            <video
-              controls
-              playsinline
-              preload="metadata"
-              poster="assets/live-demo-poster.jpg"
-              aria-label="Short recording of the live demo: six requests are sent, five are allowed and the sixth is blocked"
-            >
-              <source src="assets/live-demo.mp4" type="video/mp4" />
-            </video>
+            <div class="vid-box">
+              <video
+                id="demoVideo"
+                playsinline
+                preload="metadata"
+                poster="assets/live-demo-poster.jpg"
+                aria-label="Short recording of the live demo: six requests are sent, five are allowed and the sixth is blocked"
+              >
+                <source src="assets/live-demo.mp4" type="video/mp4" />
+              </video>
+              <button class="vid-play" id="demoPlay" type="button" aria-label="Play the demo video">
+                <span class="vid-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+                </span>
+              </button>
+            </div>
             <figcaption>
-              Watch first: a 12-second example run of the tool below. Five requests are allowed, the
-              sixth is blocked.
+              Watch first: a 10-second example run of the tool below. Click the video to play it.
+              Five requests are allowed, the sixth is blocked.
             </figcaption>
           </figure>
           <p class="eyebrow">Now try it yourself</p>

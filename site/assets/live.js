@@ -132,4 +132,22 @@
     hint.hidden = false;
     count = 0;
   });
+  /* demo video: click anywhere on it to play; native controls appear once it is playing */
+  var video = document.getElementById("demoVideo");
+  var playBtn = document.getElementById("demoPlay");
+  if (video && playBtn) {
+    playBtn.addEventListener("click", function () {
+      video.controls = true;
+      playBtn.hidden = true;
+      var started = video.play();
+      if (started && started.catch)
+        started.catch(function () {
+          playBtn.hidden = false;
+        });
+    });
+    video.addEventListener("ended", function () {
+      video.controls = false;
+      playBtn.hidden = false;
+    });
+  }
 })();

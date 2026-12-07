@@ -449,7 +449,9 @@ h2 {
 }
 .vid {
   margin: 0 0 28px;
-  max-width: 640px;
+}
+.vid-box {
+  position: relative;
 }
 .vid video {
   display: block;
@@ -458,6 +460,39 @@ h2 {
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
   background: var(--surface);
+}
+.vid-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  border: 0;
+  border-radius: 18px;
+  background: rgba(10, 14, 24, 0.18);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.vid-play:hover {
+  background: rgba(10, 14, 24, 0.3);
+}
+.vid-icon {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--grad);
+  color: #fff;
+  box-shadow: var(--shadow);
+}
+.vid-icon svg {
+  width: 34px;
+  height: 34px;
+  margin-left: 4px;
+}
+.vid-play[hidden] {
+  display: none;
 }
 .vid figcaption {
   color: var(--muted);
