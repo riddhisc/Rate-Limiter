@@ -106,7 +106,9 @@ describe("brute force against a real API over HTTP", () => {
   it("returns real 429s with Retry-After and RateLimit-* headers, and isolates other clients", async () => {
     const api = await startTestApi(deps);
     toClose.push(() => api.kill());
-    const app = await startCustomerApp({}, api);
+    // This test is about the real API's answers, not about timeouts, so give a cold CI runner room.
+    // A slow first call must not be served by the local fallback, which sends different headers.
+    const app = await startCustomerApp({ timeoutMs: 2000 }, api);
     const ip = `203.0.113.${String(10 + (Date.now() % 100))}`;
     const results = [];
     for (let i = 0; i < 8; i++) results.push(await hit(app, ip));
