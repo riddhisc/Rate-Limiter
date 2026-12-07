@@ -15,6 +15,8 @@
   --block-bg: #fbe0dd;
   --warn-bg: #fbeccb;
   --glow: rgba(37, 99, 255, 0.18);
+  --glow2: rgba(124, 58, 237, 0.16);
+  --grad: linear-gradient(135deg, var(--accent), var(--accent2));
   --shadow: 0 10px 30px rgba(15, 22, 38, 0.08);
   --term-bg: #0d1424;
   --term-text: #dbe4ff;
@@ -22,45 +24,50 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0a0f1c;
-    --bg2: #0e1526;
-    --surface: #121a2d;
-    --text: #e9edf7;
-    --muted: #98a3bb;
-    --line: #222c44;
-    --accent: #6f9bff;
-    --accent2: #a78bfa;
-    --accent-text: #0a1020;
-    --ok: #4cc38a;
-    --block: #ff7a70;
-    --warn: #f0b34a;
-    --ok-bg: #11301f;
-    --block-bg: #3a1a18;
-    --warn-bg: #3a2a0c;
-    --glow: rgba(111, 155, 255, 0.16);
-    --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-    --term-bg: #080d19;
+    --bg: #121418;
+    --bg2: #1a1d23;
+    --surface: #1e2128;
+    --text: #e6e8ec;
+    --muted: #9ba1ad;
+    --line: #2e323b;
+    --accent: #8ab4ff;
+    --accent2: #b69cf7;
+    --accent-text: #0e1320;
+    --ok: #5fcf93;
+    --block: #f28b82;
+    --warn: #e6b450;
+    --ok-bg: #163024;
+    --block-bg: #38201f;
+    --warn-bg: #352c16;
+    --glow: rgba(138, 180, 255, 0.08);
+    --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    --glow2: rgba(182, 156, 247, 0.06);
+    --grad: linear-gradient(135deg, #3f6ee8, #6a4bd0);
+    --term-bg: #0c0e12;
+    color-scheme: dark;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #0a0f1c;
-  --bg2: #0e1526;
-  --surface: #121a2d;
-  --text: #e9edf7;
-  --muted: #98a3bb;
-  --line: #222c44;
-  --accent: #6f9bff;
-  --accent2: #a78bfa;
-  --accent-text: #0a1020;
-  --ok: #4cc38a;
-  --block: #ff7a70;
-  --warn: #f0b34a;
-  --ok-bg: #11301f;
-  --block-bg: #3a1a18;
-  --warn-bg: #3a2a0c;
-  --glow: rgba(111, 155, 255, 0.16);
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  --term-bg: #080d19;
+  --bg: #121418;
+  --bg2: #1a1d23;
+  --surface: #1e2128;
+  --text: #e6e8ec;
+  --muted: #9ba1ad;
+  --line: #2e323b;
+  --accent: #8ab4ff;
+  --accent2: #b69cf7;
+  --accent-text: #0e1320;
+  --ok: #5fcf93;
+  --block: #f28b82;
+  --warn: #e6b450;
+  --ok-bg: #163024;
+  --block-bg: #38201f;
+  --warn-bg: #352c16;
+  --glow: rgba(138, 180, 255, 0.08);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --glow2: rgba(182, 156, 247, 0.06);
+  --grad: linear-gradient(135deg, #3f6ee8, #6a4bd0);
+  --term-bg: #0c0e12;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -136,7 +143,7 @@ a {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   display: grid;
   place-items: center;
 }
@@ -225,7 +232,7 @@ html[data-theme="dark"] .theme-btn .i-moon {
   box-shadow: var(--shadow);
 }
 .btn.primary {
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   border-color: transparent;
   color: #fff;
 }
@@ -254,7 +261,7 @@ html[data-theme="dark"] .theme-btn .i-moon {
   height: 90%;
   background:
     radial-gradient(60% 60% at 25% 20%, var(--glow), transparent 70%),
-    radial-gradient(45% 50% at 85% 10%, rgba(124, 58, 237, 0.16), transparent 70%);
+    radial-gradient(45% 50% at 85% 10%, var(--glow2), transparent 70%);
   pointer-events: none;
 }
 .hero .wrap {
@@ -505,7 +512,7 @@ h2 {
     transform 0.25s;
 }
 .pip.used {
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   border-color: transparent;
   transform: translateY(-2px);
 }
@@ -864,7 +871,7 @@ input[type="number"] {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   color: #fff;
   font-weight: 800;
   margin-bottom: 12px;
@@ -891,7 +898,7 @@ code {
   text-align: center;
   padding: 56px 20px;
   border-radius: 24px;
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   color: #fff;
 }
 .cta h2 {
@@ -1036,7 +1043,7 @@ footer a {
   color: var(--text);
 }
 .tab.on {
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   color: #fff;
   border-color: transparent;
 }
@@ -1118,7 +1125,7 @@ footer a {
   pointer-events: auto;
 }
 .totop:hover {
-  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  background: var(--grad);
   color: #fff;
   border-color: transparent;
 }

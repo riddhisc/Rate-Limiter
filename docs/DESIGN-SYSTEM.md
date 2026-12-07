@@ -4,7 +4,7 @@ This guide describes the visual and interaction design of the public Gatekeeper 
 
 ## 1. Design intent
 
-**Mood.** Calm, technical and trustworthy: a security tool for engineers and recruiters. Cool blue-violet accent, generous white space, dark navy surfaces in dark mode, and a green / red / amber status language that always means the same thing.
+**Mood.** Calm, technical and trustworthy: a security tool for engineers and recruiters. Cool blue-violet accent, generous white space, neutral charcoal surfaces in dark mode, and a green / red / amber status language that always means the same thing.
 
 **Principles**
 
@@ -44,38 +44,48 @@ Each colour has a name (the token), and every component refers to the name, neve
 
 | Token           | Light   | Dark    | Used for                                 |
 | --------------- | ------- | ------- | ---------------------------------------- |
-| `--bg`          | #f6f7fb | #0a0f1c | Page background                          |
-| `--bg2`         | #eceff7 | #0e1526 | Hover fills, subtle bands                |
-| `--surface`     | #ffffff | #121a2d | Cards, buttons, pills, theme button      |
-| `--text`        | #0f1626 | #e9edf7 | Body and heading text                    |
-| `--muted`       | #566074 | #98a3bb | Secondary text, nav links, hints         |
-| `--line`        | #dfe3ee | #222c44 | Borders and dividers                     |
-| `--accent`      | #2563ff | #6f9bff | Links, primary actions, "legit traffic" |
-| `--accent2`     | #7c3aed | #a78bfa | Second half of the brand gradient        |
-| `--accent-text` | #ffffff | #0a1020 | Text placed on the accent colour         |
+| `--bg`          | #f6f7fb | #121418 | Page background                          |
+| `--bg2`         | #eceff7 | #1a1d23 | Hover fills, subtle bands                |
+| `--surface`     | #ffffff | #1e2128 | Cards, buttons, pills, theme button      |
+| `--text`        | #0f1626 | #e6e8ec | Body and heading text                    |
+| `--muted`       | #566074 | #9ba1ad | Secondary text, nav links, hints         |
+| `--line`        | #dfe3ee | #2e323b | Borders and dividers                     |
+| `--accent`      | #2563ff | #8ab4ff | Links, primary actions, "legit traffic" |
+| `--accent2`     | #7c3aed | #b69cf7 | Second half of the brand gradient        |
+| `--accent-text` | #ffffff | #0e1320 | Text placed on the accent colour         |
 
 ### Status colours (always the same meaning)
 
 | Token        | Light   | Dark    | Meaning                                      |
 | ------------ | ------- | ------- | -------------------------------------------- |
-| `--ok`       | #148a54 | #4cc38a | Allowed, or an attack was stopped            |
-| `--block`    | #d23a30 | #ff7a70 | Blocked, or an attack got through            |
-| `--warn`     | #a86400 | #f0b34a | Warning, server waking up, collateral damage |
-| `--ok-bg`    | #d9f3e6 | #11301f | Soft background behind an ok message         |
-| `--block-bg` | #fbe0dd | #3a1a18 | Soft background behind a block message       |
-| `--warn-bg`  | #fbeccb | #3a2a0c | Soft background behind a warning             |
+| `--ok`       | #148a54 | #5fcf93 | Allowed, or an attack was stopped            |
+| `--block`    | #d23a30 | #f28b82 | Blocked, or an attack got through            |
+| `--warn`     | #a86400 | #e6b450 | Warning, server waking up, collateral damage |
+| `--ok-bg`    | #d9f3e6 | #163024 | Soft background behind an ok message         |
+| `--block-bg` | #fbe0dd | #38201f | Soft background behind a block message       |
+| `--warn-bg`  | #fbeccb | #352c16 | Soft background behind a warning             |
 
 ### Effects and terminal
 
 | Token          | Light                              | Dark                              | Used for                                  |
 | -------------- | ---------------------------------- | --------------------------------- | ----------------------------------------- |
-| `--glow`       | rgba(37, 99, 255, 0.18)            | rgba(111, 155, 255, 0.16)         | Soft glow behind the hero                 |
-| `--shadow`     | 0 10px 30px rgba(15, 22, 38, 0.08) | 0 10px 30px rgba(0, 0, 0, 0.35)   | Card and button hover shadow              |
-| `--term-bg`    | #0d1424                            | #080d19                           | Terminal panel background                 |
+| `--glow`       | rgba(37, 99, 255, 0.18)            | rgba(138, 180, 255, 0.08)         | Soft glow behind the hero                 |
+| `--glow2` | rgba(124, 58, 237, 0.16) | rgba(182, 156, 247, 0.06) | Violet glow behind the hero |
+| `--grad` | accent to accent2, 135 degrees | #3f6ee8 to #6a4bd0 | Fill for primary buttons, selected tabs, logo and the call-to-action block |
+| `--shadow`     | 0 10px 30px rgba(15, 22, 38, 0.08) | 0 8px 24px rgba(0, 0, 0, 0.4)   | Card and button hover shadow              |
+| `--term-bg`    | #0d1424                            | #0c0e12                           | Terminal panel background                 |
 | `--term-text`  | #dbe4ff                            | #dbe4ff                           | Terminal text (same in both themes)       |
 | `--term-muted` | #7f8cab                            | #7f8cab                           | Terminal dim text (same in both themes)   |
 
 The simulator and attack lab legends reuse these tokens: stopped = `--ok`, got through = `--block`, legitimate = `--accent`, collateral = `--warn`.
+
+### Dark mode rules
+
+- Surfaces are neutral charcoal, not near-black: the page, panels and cards are three close steps of grey so depth comes from lightness, not from heavy shadows.
+- Text is soft off-white (`--text`) and secondary text is mid-grey, never pure white, to avoid glare.
+- Status and accent colours are lighter and less saturated than in light mode so they do not vibrate against dark surfaces.
+- Filled gradients (`--grad`) use deeper blues and violets in dark mode so white button text stays readable.
+- `color-scheme: dark` is set, so scrollbars and form controls match.
 
 ### How light and dark switching works
 
