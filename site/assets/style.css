@@ -447,6 +447,23 @@ h2 {
   margin: 0 0 32px;
   max-width: 62ch;
 }
+.vid {
+  margin: 0 0 28px;
+  max-width: 640px;
+}
+.vid video {
+  display: block;
+  width: 100%;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  background: var(--surface);
+}
+.vid figcaption {
+  color: var(--muted);
+  font-size: 14.5px;
+  margin-top: 10px;
+}
 .card {
   background: var(--surface);
   border: 1px solid var(--line);
