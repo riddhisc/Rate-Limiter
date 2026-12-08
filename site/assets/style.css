@@ -449,6 +449,8 @@ h2 {
 }
 .vid {
   margin: 0 0 28px;
+  width: 100%;
+  max-width: none;
 }
 .vid-box {
   position: relative;
@@ -456,6 +458,8 @@ h2 {
 .vid video {
   display: block;
   width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
   border-radius: 18px;
   border: 1px solid var(--line);
   box-shadow: var(--shadow);
