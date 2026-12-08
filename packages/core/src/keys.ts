@@ -3,9 +3,38 @@ import type { LimiterKeys } from "./types.js";
 
 export type SubjectType = "ip" | "api_key" | "user" | "composite";
 
+/**
+ * Group IPv6 addresses by their /64 prefix. A single home or mobile connection
+ * is usually handed a whole /64, so counting each address separately would let
+ * one client dodge a limit by rotating through billions of addresses.
+ * IPv4, IPv4-mapped IPv6 and anything that does not parse are returned as-is.
+ */
+export function limiterIp(value: string): string {
+  const v = value.trim().toLowerCase();
+  if (!v.includes(":") || v.startsWith("::ffff:")) return value;
+  const zone = v.indexOf("%");
+  const addr = zone === -1 ? v : v.slice(0, zone);
+  if (!/^[0-9a-f:]+$/.test(addr) || addr.includes(":::")) return value;
+  const halves = addr.split("::");
+  if (halves.length > 2) return value;
+  const head = halves[0] === "" ? [] : (halves[0] ?? "").split(":");
+  const tail = halves.length === 2 && halves[1] !== "" ? (halves[1] ?? "").split(":") : [];
+  const missing = 8 - head.length - tail.length;
+  if (halves.length === 1 ? head.length !== 8 : missing < 1) return value;
+  const groups = [
+    ...head,
+    ...new Array<string>(halves.length === 2 ? missing : 0).fill("0"),
+    ...tail,
+  ];
+  if (groups.length !== 8 || groups.some((g) => g.length < 1 || g.length > 4)) return value;
+  const first = groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16));
+  return `${first.join(":")}::/64`;
+}
+
 /** Hash tag content: all keys of one subject land in the same Redis Cluster slot. */
 export function subjectTag(projectId: string, type: SubjectType, value: string): string {
-  const digest = createHash("sha256").update(`${type}\u0000${value}`).digest("hex").slice(0, 32);
+  const subject = type === "ip" ? limiterIp(value) : value;
+  const digest = createHash("sha256").update(`${type}\u0000${subject}`).digest("hex").slice(0, 32);
   return `${projectId}:${digest}`;
 }
 
