@@ -62,6 +62,7 @@ describe("webhook signing", () => {
     const calls: { url: string; headers: Record<string, string>; body: string }[] = [];
     const n = new HttpNotifier({
       clock: () => 2_000_000,
+      urlGuard: () => Promise.resolve(),
       fetch: (u, init) => {
         calls.push({
           url: String(u),

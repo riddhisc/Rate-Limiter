@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { RollupRow } from "./rollup.js";
+import { assertPublicUrl } from "./ssrf.js";
 
 export interface AlertRule {
   readonly id: string;
@@ -97,6 +98,8 @@ export class HttpNotifier implements Notifier {
       mailer?: Mailer;
       clock?: () => number;
       timeoutMs?: number;
+      /** Decides whether a tenant-supplied URL is safe to call. Defaults to the public-address check. */
+      urlGuard?: (url: string) => Promise<unknown>;
     } = {},
   ) {}
 
@@ -124,7 +127,9 @@ export class HttpNotifier implements Notifier {
         body,
         Math.floor((this.options.clock ?? Date.now)() / 1000),
       );
-    const res = await f(channel.url, { method: "POST", headers, body, signal });
+    await (this.options.urlGuard ?? ((u: string) => assertPublicUrl(u)))(channel.url);
+    // A redirect could bounce a public URL to an internal one, so refuse them all.
+    const res = await f(channel.url, { method: "POST", headers, body, signal, redirect: "error" });
     if (!res.ok) throw new Error(`${channel.type} responded ${String(res.status)}`);
   }
 }
