@@ -116,6 +116,19 @@ describe("challenge flow end to end", () => {
     expect((other.body as { limit: number }).limit).toBe(2);
   });
 
+  it("issues a different token on every solve", async () => {
+    const solve = async () =>
+      (
+        (
+          await handleVerifyChallenge(deps(), {
+            authorization,
+            body: { subject, route: "/login", method: "POST", turnstileToken: "ok-token" },
+          })
+        ).body as { token: string }
+      ).token;
+    expect(await solve()).not.toBe(await solve());
+  });
+
   it("rejects an unsolved challenge, unconfigured routes and bad keys", async () => {
     const body = { subject, route: "/login", method: "POST", turnstileToken: "nope" };
     expect(await handleVerifyChallenge(deps(), { authorization, body })).toMatchObject({
@@ -149,7 +162,7 @@ describe("challenge flow end to end", () => {
       },
     );
     const { token, expiresAt } = ok.body as { token: string; expiresAt: string };
-    expect(expiresAt).toBe(new Date(1_700_000_000_000 + 600_000).toISOString());
+    expect(expiresAt).toBe(new Date(1_700_000_000_000 + 300_000).toISOString());
     expect(
       verifyChallengeToken(SECRET, token, {
         projectId: "chal",
@@ -158,14 +171,16 @@ describe("challenge flow end to end", () => {
             sub: string;
           }
         ).sub,
-        nowMs: 1_700_000_000_000 + 599_000,
+        ruleId: "login",
+        nowMs: 1_700_000_000_000 + 299_000,
       }),
     ).not.toBeNull();
     expect(
       verifyChallengeToken(SECRET, token, {
         projectId: "chal",
         subject: "x",
-        nowMs: 1_700_000_000_000 + 601_000,
+        ruleId: "login",
+        nowMs: 1_700_000_000_000 + 301_000,
       }),
     ).toBeNull();
   });

@@ -91,6 +91,7 @@ export class CheckService {
       const claims = verifyChallengeToken(this.options.challengeSecret, req.challengeToken, {
         projectId: project.id,
         subject: tag,
+        ruleId: rule.id,
         nowMs,
       });
       if (claims !== null)

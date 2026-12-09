@@ -4,6 +4,10 @@ export interface ChallengeClaims {
   /** Subject hash tag the token was issued to. */
   readonly sub: string;
   readonly pid: string;
+  /** Rule the challenge was solved for. The token raises the limit of this rule only. */
+  readonly rid: string;
+  /** Random id, so each issued token is distinct and can be traced in logs. */
+  readonly jti: string;
   /** Expiry, unix seconds. */
   readonly exp: number;
   /** Limit multiplier granted while the token is valid. */
@@ -21,11 +25,11 @@ export function signChallengeToken(secret: string, claims: ChallengeClaims): str
   return `v1.${payload}.${b64(sign(secret, payload))}`;
 }
 
-/** Returns the claims only if signature, expiry, project and subject all match. */
+/** Returns the claims only if signature, expiry, project, subject and rule all match. */
 export function verifyChallengeToken(
   secret: string,
   token: string,
-  expected: { projectId: string; subject: string; nowMs: number },
+  expected: { projectId: string; subject: string; ruleId: string; nowMs: number },
 ): ChallengeClaims | null {
   const parts = token.split(".");
   if (parts.length !== 3 || parts[0] !== "v1") return null;
@@ -41,7 +45,12 @@ export function verifyChallengeToken(
   }
   if (!isClaims(claims)) return null;
   if (claims.exp * 1000 <= expected.nowMs) return null;
-  if (claims.pid !== expected.projectId || claims.sub !== expected.subject) return null;
+  if (
+    claims.pid !== expected.projectId ||
+    claims.sub !== expected.subject ||
+    claims.rid !== expected.ruleId
+  )
+    return null;
   return claims;
 }
 
@@ -51,6 +60,8 @@ function isClaims(v: unknown): v is ChallengeClaims {
   return (
     typeof o.sub === "string" &&
     typeof o.pid === "string" &&
+    typeof o.rid === "string" &&
+    typeof o.jti === "string" &&
     typeof o.exp === "number" &&
     typeof o.mult === "number" &&
     o.mult >= 1

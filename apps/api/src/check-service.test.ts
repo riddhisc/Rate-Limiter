@@ -102,17 +102,44 @@ describe("CheckService decisions", () => {
     const good = signChallengeToken(SECRET, {
       sub: tag,
       pid: project.id,
+      rid: "default",
+      jti: "t1",
       exp: Math.floor(Date.now() / 1000) + 600,
       mult: 3,
     });
     const forged = signChallengeToken("wrong", {
       sub: tag,
       pid: project.id,
+      rid: "default",
+      jti: "t1",
       exp: Math.floor(Date.now() / 1000) + 600,
       mult: 3,
     });
     expect((await service.check(project, req({ subject, challengeToken: good }))).limit).toBe(6);
     expect((await service.check(project, req({ subject, challengeToken: forged }))).limit).toBe(2);
+  });
+
+  it("a challenge token only raises the limit of the rule it was solved for", async () => {
+    const project = makeProject({
+      rules: [
+        makeRule({ id: "login", routes: ["/login"], limit: 2, challenge: { multiplier: 3 } }),
+        makeRule({ id: "reset", routes: ["/reset"], limit: 2, challenge: { multiplier: 3 } }),
+      ],
+    });
+    const { service } = setup(project, new MemoryLimiter());
+    const subject = { type: "ip", value: "6.6.6.6" } as const;
+    const token = signChallengeToken(SECRET, {
+      sub: subjectTag(project.id, subject.type, subject.value),
+      pid: project.id,
+      rid: "login",
+      jti: "t2",
+      exp: Math.floor(Date.now() / 1000) + 600,
+      mult: 3,
+    });
+    const on = (route: string) =>
+      service.check(project, req({ subject, route, challengeToken: token }));
+    expect((await on("/login")).limit).toBe(6);
+    expect((await on("/reset")).limit).toBe(2);
   });
 
   it("composite subjects are order-independent", async () => {

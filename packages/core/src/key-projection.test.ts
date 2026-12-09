@@ -58,8 +58,8 @@ describe("key projection in real Redis", () => {
 });
 
 describe("challenge tokens", () => {
-  const claims = { sub: "s", pid: "p", exp: 2_000, mult: 2 };
-  const expected = { projectId: "p", subject: "s", nowMs: 1_000_000 };
+  const claims = { sub: "s", pid: "p", rid: "r", jti: "j", exp: 2_000, mult: 2 };
+  const expected = { projectId: "p", subject: "s", ruleId: "r", nowMs: 1_000_000 };
   it("verifies a good token", () => {
     expect(verifyChallengeToken("secret", signChallengeToken("secret", claims), expected)).toEqual(
       claims,
@@ -71,6 +71,7 @@ describe("challenge tokens", () => {
     expect(verifyChallengeToken("secret", token, { ...expected, nowMs: 2_000_000 })).toBeNull();
     expect(verifyChallengeToken("secret", token, { ...expected, projectId: "q" })).toBeNull();
     expect(verifyChallengeToken("secret", token, { ...expected, subject: "t" })).toBeNull();
+    expect(verifyChallengeToken("secret", token, { ...expected, ruleId: "other" })).toBeNull();
     const [v, , sig] = token.split(".") as [string, string, string];
     const forged = Buffer.from(JSON.stringify({ ...claims, mult: 100 })).toString("base64url");
     expect(verifyChallengeToken("secret", `${v}.${forged}.${sig}`, expected)).toBeNull();

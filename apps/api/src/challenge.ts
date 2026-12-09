@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { signChallengeToken, subjectTag } from "@gatekeeper/core";
 import type { KeyAuthenticator } from "./auth.js";
 import { problem, type HttpResult, type ProjectDirectory } from "./handlers.js";
@@ -74,7 +75,7 @@ export interface ChallengeDeps {
   readonly challengeSecret: string;
   readonly metrics: Metrics;
   readonly clock?: () => number;
-  /** How long a solved challenge keeps the raised limit. Default 10 minutes. */
+  /** How long a solved challenge keeps the raised limit. Default 5 minutes. */
   readonly tokenTtlSeconds?: number;
 }
 
@@ -129,10 +130,12 @@ export async function handleVerifyChallenge(
           .join("|")
       : subject.value;
   const nowMs = (deps.clock ?? Date.now)();
-  const exp = Math.floor(nowMs / 1000) + (deps.tokenTtlSeconds ?? 600);
+  const exp = Math.floor(nowMs / 1000) + (deps.tokenTtlSeconds ?? 300);
   const token = signChallengeToken(deps.challengeSecret, {
     sub: subjectTag(project.id, subject.type, value),
     pid: project.id,
+    rid: rule.id,
+    jti: randomUUID(),
     exp,
     mult: rule.challenge.multiplier,
   });
