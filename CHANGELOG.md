@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- Dry-run mode for rules (`"mode": "dry_run"`, ADR-016): a rule can be tried on live traffic without blocking anyone.
 - Security hardening: webhook SSRF guard, IPv6 /64 grouping, challenge tokens bound to their rule, failed-authentication throttle, separate cache for unknown keys, `SECURITY.md`, CodeQL and Dependabot, Redis operations guide, a multi-stage non-root Docker image checked in CI, and a blocking dependency audit.
 - Public demo: API on Render, static site on GitHub Pages with live demo, attack lab, simulator, replay and architecture pages.
 - `GET /v1/decisions/recent`: read-only, rate-limited, masked view of recent demo decisions for the Replay page (ADR-015).

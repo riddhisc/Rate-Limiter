@@ -46,6 +46,7 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
     "burst",
     "leaseTtlMs",
     "penalty",
+    "mode",
     "monthlyQuota",
     "plans",
     "challenge",
@@ -141,6 +142,12 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
     }
   }
 
+  let mode: "enforce" | "dry_run" = "enforce";
+  if (input.mode !== undefined) {
+    if (input.mode === "enforce" || input.mode === "dry_run") mode = input.mode;
+    else err("mode", 'must be "enforce" or "dry_run"');
+  }
+
   const monthlyQuota =
     input.monthlyQuota === undefined
       ? undefined
@@ -206,6 +213,7 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
       burst,
       leaseTtlMs,
       penalty,
+      ...(mode === "dry_run" ? { mode } : {}),
       ...(methods === undefined ? {} : { methods }),
       ...(monthlyQuota === undefined ? {} : { monthlyQuota }),
       ...(plans === undefined ? {} : { plans }),

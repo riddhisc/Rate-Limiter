@@ -17,6 +17,11 @@ export interface Rule {
   readonly burst: number;
   readonly leaseTtlMs: number;
   readonly penalty: PenaltyPolicy;
+  /**
+   * `dry_run` evaluates the rule but never blocks: the caller is always allowed and the response
+   * reports what would have happened. Defaults to `enforce`.
+   */
+  readonly mode?: "enforce" | "dry_run";
   readonly monthlyQuota?: number;
   readonly plans?: Readonly<
     Record<string, { readonly limit?: number; readonly monthlyQuota?: number }>

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { CheckResult, Limiter, LimitSpec, QuotaSpec } from "@gatekeeper/core";
+import type { CheckResult, Limiter, LimiterKeys, LimitSpec, QuotaSpec } from "@gatekeeper/core";
 import { buildKeys, monthlyPeriod, subjectTag, verifyChallengeToken } from "@gatekeeper/core";
 import type { EventPublisher } from "./events.js";
 import { NOOP_EVENTS } from "./events.js";
@@ -40,7 +40,16 @@ export class CheckService {
     const started = performance.now();
     const response = await this.decide(project, req);
     const elapsedMs = performance.now() - started;
-    this.options.metrics.checks.inc({ decision: response.decision, reason: response.reason });
+    // A rule on trial is counted apart (decision="dry_run_deny", and so on), so the trial's
+    // effect can be read from the metrics without touching what callers experience.
+    this.options.metrics.checks.inc(
+      response.dryRun === undefined
+        ? { decision: response.decision, reason: response.reason }
+        : {
+            decision: `dry_run_${response.dryRun.decision}`,
+            reason: response.dryRun.reason,
+          },
+    );
     this.options.metrics.checkDuration.observe(elapsedMs / 1000);
     const subject = resolveSubject(req.subject);
     this.events.publish({
@@ -108,14 +117,18 @@ export class CheckService {
       );
     }
 
+    const dryRun = rule.mode === "dry_run";
     const period = monthlyPeriod(nowMs);
-    const keys = buildKeys(tag, rule.id, period.key);
+    const enforceKeys = buildKeys(tag, rule.id, period.key);
+    // A rule on trial keeps all of its state apart, so it can neither ban a client nor use up a
+    // quota that the rule will count once it is enforced.
+    const keys = dryRun ? trialKeys(enforceKeys) : enforceKeys;
     const quota: QuotaSpec | undefined =
       monthlyQuota === undefined
         ? undefined
         : { limit: monthlyQuota, resetsAtMs: period.resetsAtMs };
     const leaseId = rule.algorithm === "concurrency" ? randomUUID() : undefined;
-    const spec = toSpec(rule, limit);
+    const spec = dryRun ? { ...toSpec(rule, limit), penalty: TRIAL_PENALTY } : toSpec(rule, limit);
 
     const result = await this.limiter.check({
       keys,
@@ -124,7 +137,7 @@ export class CheckService {
       ...(quota === undefined ? {} : { quota }),
       ...(leaseId === undefined ? {} : { leaseId }),
     });
-    return toResponse(
+    const response = toResponse(
       project,
       rule,
       spec,
@@ -134,6 +147,7 @@ export class CheckService {
         ? undefined
         : `${rule.id}${LEASE_SEPARATOR}${tag}${LEASE_SEPARATOR}${leaseId}`,
     );
+    return dryRun ? asDryRun(response) : response;
   }
 
   private listsFor(project: ProjectConfig): CompiledLists {
@@ -160,6 +174,29 @@ function resolveSubject(subject: Subject): Subject {
     .map((k) => `${k}=${parts[k] ?? ""}`)
     .join("|");
   return { type: "composite", value, parts };
+}
+
+/** Penalties are off while a rule is on trial: no challenge, no ban, and violations forgotten after a second. */
+const TRIAL_PENALTY = { challengeAfter: 0, banAfter: 0, decayMs: 1000, banLadderMs: [] } as const;
+
+function trialKeys(keys: LimiterKeys): LimiterKeys {
+  return {
+    state: `${keys.state}:dry`,
+    ban: `${keys.ban}:dry`,
+    viol: `${keys.viol}:dry`,
+    quota: `${keys.quota}:dry`,
+  };
+}
+
+/** The caller is always let through; what the rule would have said travels in `dryRun`. */
+function asDryRun(r: CheckResponse): CheckResponse {
+  return {
+    ...r,
+    decision: "allow",
+    reason: "ok",
+    retryAfterMs: 0,
+    dryRun: { decision: r.decision, reason: r.reason },
+  };
 }
 
 function toSpec(rule: Rule, limit: number): LimitSpec {

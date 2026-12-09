@@ -112,6 +112,7 @@ What the main fields mean:
 - `algorithm`: `fixed_window` (simple), `sliding_window_counter` (smoother) or `token_bucket` (allows short bursts, set `burst`).
 - `penalty`: people who keep hitting the limit are escalated, first to a challenge, then to a temporary ban that grows each time.
 - `trustedProxyDepth`: how many proxies sit in front of your app (section 7).
+- `mode`: set `"dry_run"` on a rule to try it on real traffic without blocking anyone. Everyone is let through, each answer says what the rule would have done, and `/metrics` counts it as `dry_run_deny` and so on. Remove it (or set `"enforce"`) when you are happy with the limit.
 
 A complete example with per-plan limits and monthly quotas is in `apps/api/config/rules.example.json`.
 

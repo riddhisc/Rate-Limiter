@@ -22,6 +22,16 @@ describe("validateRule", () => {
       });
   });
 
+  it("accepts mode dry_run, treats enforce as the default and rejects anything else", () => {
+    const dry = validateRule({ ...GOOD, mode: "dry_run" });
+    expect(dry.ok && dry.value.mode).toBe("dry_run");
+    const enforce = validateRule({ ...GOOD, mode: "enforce" });
+    expect(enforce.ok && "mode" in enforce.value).toBe(false);
+    const bad = validateRule({ ...GOOD, mode: "shadow" });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors.some((e) => e.path === "mode")).toBe(true);
+  });
+
   it("reports every problem with a path, including typos in field names", () => {
     const r = validateRule({
       id: "bad id",

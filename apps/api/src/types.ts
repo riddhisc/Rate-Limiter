@@ -29,6 +29,11 @@ export interface CheckResponse {
   readonly policy?: string;
   readonly banUntil?: string;
   readonly lease?: string;
+  /**
+   * Present only for a rule in `dry_run` mode. `decision` and `reason` above are then always
+   * allow / ok; this is what the rule would have answered if it were enforced.
+   */
+  readonly dryRun?: { readonly decision: DecisionKind; readonly reason: DecisionReason };
   readonly quota?: { readonly used: number; readonly limit: number; readonly resetsAt: string };
 }
 

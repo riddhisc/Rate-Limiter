@@ -60,6 +60,7 @@ const RuleSchema = z
     burst: z.number().int().min(0).default(0),
     leaseTtlMs: positiveInt.default(30_000),
     penalty: PenaltySchema.default({}),
+    mode: z.enum(["enforce", "dry_run"]).optional(),
     monthlyQuota: positiveInt.optional(),
     plans: z
       .record(z.object({ limit: positiveInt.optional(), monthlyQuota: positiveInt.optional() }))

@@ -142,6 +142,51 @@ describe("CheckService decisions", () => {
     expect((await on("/reset")).limit).toBe(2);
   });
 
+  it("a rule in dry_run mode never blocks, reports what it would have done, and leaves no trace", async () => {
+    const penalty = { challengeAfter: 2, banAfter: 3, decayMs: 600_000, banLadderMs: [60_000] };
+    const trial = makeProject({
+      rules: [makeRule({ id: "r", limit: 2, mode: "dry_run", penalty, monthlyQuota: 3 })],
+    });
+    const limiter = new MemoryLimiter();
+    const { service, metrics } = setup(trial, limiter);
+    const subject = { type: "ip", value: "7.7.7.7" } as const;
+    const results = [];
+    for (let i = 0; i < 8; i++) results.push(await service.check(trial, req({ subject })));
+    // Every call is let through, with no retry hint and no ban, however far past the limit it goes.
+    for (const r of results)
+      expect(r).toMatchObject({ decision: "allow", reason: "ok", retryAfterMs: 0 });
+    expect(results[0]?.dryRun).toEqual({ decision: "allow", reason: "ok" });
+    expect(results[2]?.dryRun).toEqual({ decision: "deny", reason: "rate_limited" });
+    expect(results[7]?.dryRun).toEqual({ decision: "deny", reason: "rate_limited" });
+    expect(results.some((r) => r.banUntil !== undefined)).toBe(false);
+    expect(metrics.render()).toContain('decision="dry_run_deny"');
+    expect(metrics.render()).toContain('decision="dry_run_allow"');
+
+    // The same rule enforced starts clean: no challenge, no ban and no used-up quota carried over.
+    const live = makeProject({
+      rules: [makeRule({ id: "r", limit: 2, penalty, monthlyQuota: 3 })],
+    });
+    const { service: enforcing } = setup(live, limiter);
+    const first = await enforcing.check(live, req({ subject }));
+    expect(first).toMatchObject({ decision: "allow", reason: "ok" });
+    expect(first.dryRun).toBeUndefined();
+    expect(first.quota?.used).toBe(1);
+    await enforcing.check(live, req({ subject }));
+    expect(await enforcing.check(live, req({ subject }))).toMatchObject({
+      decision: "deny",
+      reason: "rate_limited",
+    });
+  });
+
+  it("a rule in enforce mode is unchanged and carries no dryRun field", async () => {
+    const project = makeProject({ rules: [makeRule({ limit: 1, mode: "enforce" })] });
+    const { service } = setup(project, new MemoryLimiter());
+    await service.check(project, req());
+    const denied = await service.check(project, req());
+    expect(denied).toMatchObject({ decision: "deny", reason: "rate_limited" });
+    expect(denied.dryRun).toBeUndefined();
+  });
+
   it("composite subjects are order-independent", async () => {
     const project = makeProject({ rules: [makeRule({ limit: 1 })] });
     const { service } = setup(project, new MemoryLimiter());

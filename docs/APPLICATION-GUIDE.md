@@ -201,6 +201,7 @@ Rules are data, not code. They are versioned per project, validated on input, an
 | `monthlyQuota`, `plans` | Quota and per-plan overrides |
 | `challenge.multiplier` | How much a solved challenge raises the limit (1 to 100) |
 | `penalty` | The ladder; a ban requires a ban ladder, and `challengeAfter` must be below `banAfter` |
+| `mode` | `enforce` (default) or `dry_run`, which never blocks and reports what would have happened |
 
 Invalid rules are rejected with a clear message before they are stored.
 
@@ -226,9 +227,9 @@ Pub/sub is fast but can lose a message, so each API server also polls the versio
 
 The public demo has no Postgres. It loads a bootstrap rules file at start-up, registers one public demo key, and keeps serving the bootstrap rules for a short time even if Redis resets. Its demo rule allows 5 requests per minute on `/api/login` per visitor.
 
-### Planned: dry-run mode
+### Dry-run mode
 
-A rule will be able to run in a `dry_run` mode. The limiter evaluates the request, but the caller is always allowed, and the response reports what would have happened. The penalty ladder is switched off in this mode, so trial violations cannot cause bans when the rule later moves to enforcement. This is designed (ADR planned) but not yet built.
+Set `"mode": "dry_run"` on a rule to try it on live traffic without blocking anyone (ADR-016). The limiter evaluates every request, but the caller is always allowed (`allow`, `ok`, `retryAfterMs: 0`), and the response carries a `dryRun` object with the decision and reason the rule would have given. The rule keeps its state apart from everything else, so a trial cannot ban or challenge anyone and cannot use up a monthly quota. Trial results appear in `/metrics` as `gatekeeper_checks_total{decision="dry_run_deny"}` and its `dry_run_allow` and `dry_run_challenge` siblings, so the share of traffic a new limit would have blocked is `dry_run_deny` divided by all `dry_run_*` checks. Change the mode back to `enforce` (or remove the field) to start enforcing. Counters start clean at that moment.
 
 ## 6. API reference
 
@@ -617,7 +618,7 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 - Redis is the clock. One Lua script and one round trip per check.
 - Every algorithm has a Lua and a TypeScript implementation behind one interface, compared by property tests.
 - All external input is validated with Zod, and secrets stay server-side.
-- A significant decision gets a new ADR in `docs/adr`. Fifteen exist so far, from the choice of Fastify and Lua to the public decisions endpoint.
+- A significant decision gets a new ADR in `docs/adr`. Sixteen exist so far, from the choice of Fastify and Lua to dry-run mode.
 - Prettier formats the code (100 columns, double quotes, trailing commas), and CI fails if a file is not formatted.
 
 ## 13. Roadmap, decisions and glossary
@@ -636,18 +637,15 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 | Benchmarks, threat model, runbooks, incident log | Written |
 | Dashboard UI, Postgres-backed control store, sign-in | Not built |
 | `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
-| Dry-run mode for rules | Designed, not built |
+| Dry-run mode for rules | Built (ADR-016) |
 | Command line tool (`init`, `doctor`, `simulate`, replay) | Not built |
 
 ### Next steps
 
-1. Dry-run mode for rules, with the penalty ladder switched off while a rule is on trial, an ADR, and a before and after benchmark.
-2. A command line tool for checks, replay and pushing rules.
-3. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
-4. A Grafana dashboard definition for the existing metrics.
-5. Throttling of failed authentication, using Gatekeeper's own limiter.
-6. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.
-7. Removing the free-tier cold start with a paid instance or an uptime ping.
+1. A command line tool for checks, replay and pushing rules.
+2. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
+3. A Grafana dashboard definition for the existing metrics.
+4. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.
 
 ### Architecture decision records
 
