@@ -1,5 +1,12 @@
 import { BlockList, isIP } from "node:net";
+import { limiterIp } from "@gatekeeper/core";
 import type { ListEntry, Subject } from "./types.js";
+
+/**
+ * The /64 that holds ::, ::1 and every IPv4-mapped address. Node's BlockList treats an IPv4
+ * address as inside it, so expanding a deny entry such as ::1 to its /64 would block all of IPv4.
+ */
+const ZERO_PREFIX = "0:0:0:0::/64";
 
 function normaliseIp(value: string): string {
   return value.startsWith("::ffff:") && isIP(value.slice(7)) === 4 ? value.slice(7) : value;
@@ -57,7 +64,8 @@ export class ListMatcher {
     const family = isIP(ip);
     if (family === 0) throw new Error(`invalid ip list entry: ${value}`);
     const kind = family === 4 ? "ipv4" : "ipv6";
-    if (prefix === undefined && kind === "ipv6" && this.groupIpv6) this.ips.addSubnet(ip, 64, kind);
+    if (prefix === undefined && kind === "ipv6" && this.groupIpv6 && limiterIp(ip) !== ZERO_PREFIX)
+      this.ips.addSubnet(ip, 64, kind);
     else if (prefix === undefined) this.ips.addAddress(ip, kind);
     else this.ips.addSubnet(ip, Number(prefix), kind);
   }

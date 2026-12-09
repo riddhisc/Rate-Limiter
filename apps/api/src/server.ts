@@ -31,9 +31,9 @@ export interface ServerDeps extends HandlerDeps {
   readonly decisions?: DecisionsService;
   /** Human-check verification. Absent when no challenge provider is configured: the route is then not served. */
   readonly challenge?: ChallengeDeps;
-  /** Throttles clients that keep sending wrong API keys. Absent in tests and when switched off. */
   /** Bearer token for `/metrics` and the detail in `/readyz`. Both stay open when it is not set. */
   readonly opsToken?: string;
+  /** Throttles clients that keep sending wrong API keys. Absent in tests and when switched off. */
   readonly authGuard?: { readonly guard: AuthFailureGuard; readonly client: ClientIpOptions };
 }
 
@@ -136,6 +136,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         await handleVerifyChallenge(challenge, {
           authorization: request.headers.authorization,
           body: parsed.data as VerifyChallengeRequest,
+          // Lets Cloudflare compare the solver's address with the visitor's, when the subject is one.
+          ...(parsed.data.subject.type === "ip" ? { remoteIp: parsed.data.subject.value } : {}),
         }),
       );
     });

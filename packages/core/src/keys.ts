@@ -3,37 +3,60 @@ import type { LimiterKeys } from "./types.js";
 
 export type SubjectType = "ip" | "api_key" | "user" | "composite";
 
-/**
- * Group IPv6 addresses by their /64 prefix. A single home or mobile connection
- * is usually handed a whole /64, so counting each address separately would let
- * one client dodge a limit by rotating through billions of addresses.
- * An IPv4-mapped address (::ffff:1.2.3.4) is the same client as plain 1.2.3.4, so it is
- * rewritten to the IPv4 form. IPv4 and anything that does not parse are returned as-is.
- */
-export function limiterIp(value: string): string {
-  const v = value.trim().toLowerCase();
-  if (v.startsWith("::ffff:")) {
-    const rest = v.slice(7);
-    return /^\d{1,3}(\.\d{1,3}){3}$/.test(rest) ? rest : value;
+const DOTTED_IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+/** The eight 16-bit groups of an IPv6 address, or null when it does not parse. */
+function ipv6Groups(addr: string): number[] | null {
+  let a = addr;
+  const lastColon = a.lastIndexOf(":");
+  const tailText = a.slice(lastColon + 1);
+  if (tailText.includes(".")) {
+    // An embedded IPv4 address (::ffff:1.2.3.4) stands for the last two groups.
+    const m = DOTTED_IPV4.exec(tailText);
+    if (m === null) return null;
+    const [o1 = 0, o2 = 0, o3 = 0, o4 = 0] = m.slice(1).map(Number);
+    if ([o1, o2, o3, o4].some((n) => n > 255)) return null;
+    a = `${a.slice(0, lastColon + 1)}${((o1 << 8) | o2).toString(16)}:${((o3 << 8) | o4).toString(16)}`;
   }
-  if (!v.includes(":")) return value;
-  const zone = v.indexOf("%");
-  const addr = zone === -1 ? v : v.slice(0, zone);
-  if (!/^[0-9a-f:]+$/.test(addr) || addr.includes(":::")) return value;
-  const halves = addr.split("::");
-  if (halves.length > 2) return value;
+  if (!/^[0-9a-f:]+$/.test(a) || a.includes(":::")) return null;
+  const halves = a.split("::");
+  if (halves.length > 2) return null;
   const head = halves[0] === "" ? [] : (halves[0] ?? "").split(":");
   const tail = halves.length === 2 && halves[1] !== "" ? (halves[1] ?? "").split(":") : [];
   const missing = 8 - head.length - tail.length;
-  if (halves.length === 1 ? head.length !== 8 : missing < 1) return value;
+  if (halves.length === 1 ? head.length !== 8 : missing < 1) return null;
   const groups = [
     ...head,
     ...new Array<string>(halves.length === 2 ? missing : 0).fill("0"),
     ...tail,
   ];
-  if (groups.length !== 8 || groups.some((g) => g.length < 1 || g.length > 4)) return value;
-  const first = groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16));
-  return `${first.join(":")}::/64`;
+  if (groups.length !== 8 || groups.some((g) => g.length < 1 || g.length > 4)) return null;
+  return groups.map((g) => parseInt(g, 16));
+}
+
+/**
+ * Group IPv6 addresses by their /64 prefix. A single home or mobile connection
+ * is usually handed a whole /64, so counting each address separately would let
+ * one client dodge a limit by rotating through billions of addresses.
+ * An IPv4-mapped address is the same client as the plain IPv4 address, in whatever way it is
+ * written (::ffff:1.2.3.4, ::ffff:102:304, 0:0:0:0:0:ffff:1.2.3.4), so it is rewritten to
+ * the IPv4 form. IPv4 and anything that does not parse are returned as-is.
+ */
+export function limiterIp(value: string): string {
+  const v = value.trim().toLowerCase();
+  if (!v.includes(":")) return value;
+  const zone = v.indexOf("%");
+  const groups = ipv6Groups(zone === -1 ? v : v.slice(0, zone));
+  if (groups === null) return value;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    const hi = groups[6] ?? 0;
+    const lo = groups[7] ?? 0;
+    return `${String(hi >> 8)}.${String(hi & 255)}.${String(lo >> 8)}.${String(lo & 255)}`;
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((g) => g.toString(16))
+    .join(":")}::/64`;
 }
 
 /** Hash tag content: all keys of one subject land in the same Redis Cluster slot. */

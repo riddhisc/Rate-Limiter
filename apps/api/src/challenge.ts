@@ -97,6 +97,8 @@ export async function handleVerifyChallenge(
 ): Promise<HttpResult> {
   const auth = await deps.auth.authenticate(input.authorization);
   if (!auth.ok) return problem(401, "invalid_api_key", "Invalid or missing API key");
+  if (!auth.projection.scopes.includes("check"))
+    return problem(403, "insufficient_scope", "Key lacks the check scope");
   const project = await deps.projects.get(auth.projection.projectId);
   if (project === undefined)
     return problem(403, "project_not_configured", "Project has no configuration");

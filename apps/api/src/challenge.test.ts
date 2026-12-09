@@ -24,6 +24,7 @@ import { makeProject, makeRule } from "./test-support.js";
 
 const PEPPER = "p";
 const KEY = "gk_test_chal0001_" + "c".repeat(32);
+const READ_ONLY_KEY = "gk_test_chal0002_" + "d".repeat(32);
 const SECRET = "challenge-secret";
 let harness: RedisHarness;
 let redis!: RespClient;
@@ -37,6 +38,12 @@ beforeAll(async () => {
     keyId: "k",
     projectId: "chal",
     scopes: ["check"],
+    status: "active",
+  });
+  await writeKeyProjection(redis, hashApiKey(READ_ONLY_KEY, PEPPER), {
+    keyId: "k2",
+    projectId: "chal",
+    scopes: ["decisions:read"],
     status: "active",
   });
 });
@@ -127,6 +134,31 @@ describe("challenge flow end to end", () => {
         ).body as { token: string }
       ).token;
     expect(await solve()).not.toBe(await solve());
+  });
+
+  it("refuses a key that lacks the check scope", async () => {
+    expect(
+      await handleVerifyChallenge(deps(), {
+        authorization: `Bearer ${READ_ONLY_KEY}`,
+        body: { subject, route: "/login", method: "POST", turnstileToken: "ok-token" },
+      }),
+    ).toMatchObject({ status: 403, body: { code: "insufficient_scope" } });
+  });
+
+  it("passes the visitor address to the provider when asked to", async () => {
+    let seen: string | undefined;
+    const verifier = {
+      verify: (_token: string, remoteIp?: string) => {
+        seen = remoteIp;
+        return Promise.resolve({ success: true, errorCodes: [] });
+      },
+    };
+    await handleVerifyChallenge(deps(verifier), {
+      authorization,
+      body: { subject, route: "/login", method: "POST", turnstileToken: "ok-token" },
+      remoteIp: "5.6.7.8",
+    });
+    expect(seen).toBe("5.6.7.8");
   });
 
   it("rejects an unsolved challenge, unconfigured routes and bad keys", async () => {

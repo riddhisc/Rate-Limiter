@@ -14,6 +14,18 @@ describe("ListMatcher IPv6 grouping", () => {
     expect(allow.matches({ type: "ip", value: "2001:db8:1:2::5" })).toBe(true);
     expect(allow.matches({ type: "ip", value: "2001:db8:1:2::6" })).toBe(false);
   });
+  it("does not turn ::1 or :: into a rule that blocks all of IPv4", () => {
+    const deny = new ListMatcher(
+      [
+        { type: "ip", value: "::1" },
+        { type: "ip", value: "::" },
+      ],
+      { groupIpv6: true },
+    );
+    expect(deny.matches({ type: "ip", value: "8.8.8.8" })).toBe(false);
+    expect(deny.matches({ type: "ip", value: "::ffff:8.8.8.8" })).toBe(false);
+    expect(deny.matches({ type: "ip", value: "::1" })).toBe(true);
+  });
   it("leaves IPv4 entries exact", () => {
     const deny = new ListMatcher([{ type: "ip", value: "203.0.113.7" }], { groupIpv6: true });
     expect(deny.matches({ type: "ip", value: "203.0.113.8" })).toBe(false);
