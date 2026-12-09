@@ -35,4 +35,25 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm audit --prod --audit-level=high
-        continue-on-error: true
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the API image
+        run: docker build -t gatekeeper-api .
+      - name: Runs as an unprivileged user
+        run: test "$(docker run --rm --entrypoint id gatekeeper-api -u)" != "0"
+      - name: Starts and answers its health check
+        run: |
+          docker network create gk
+          docker run -d --name redis --network gk redis:7-alpine
+          docker run -d --name api --network gk -p 3001:3001 \
+            -e REDIS_URL=redis://redis:6379 -e KEY_PEPPER=ci-pepper -e CHALLENGE_SECRET=ci-secret \
+            gatekeeper-api
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3001/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs api
+          exit 1
