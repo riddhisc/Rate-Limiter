@@ -4,18 +4,29 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
-### Added
-- Dry-run mode for rules (`"mode": "dry_run"`, ADR-016): a rule can be tried on live traffic without blocking anyone.
-- Security hardening: webhook SSRF guard, IPv6 /64 grouping, challenge tokens bound to their rule, failed-authentication throttle, separate cache for unknown keys, `SECURITY.md`, CodeQL and Dependabot, Redis operations guide, a multi-stage non-root Docker image checked in CI, and a blocking dependency audit.
-- Public demo: API on Render, static site on GitHub Pages with live demo, attack lab, simulator, replay and architecture pages.
-- `GET /v1/decisions/recent`: read-only, rate-limited, masked view of recent demo decisions for the Replay page (ADR-015).
-- Benchmarks (`bench/`), performance results, threat model, incident log and runbooks.
-- Monorepo scaffold, CI, Docker Compose, ADRs 001-011.
-- Core limiters (fixed window, sliding window counter, token bucket, concurrency) in Lua and TS; penalty ladder; monthly quota.
-- API service layer: key auth with revocation, route rules, allow/denylists, metrics, decision events.
-- `@gatekeeper/sdk`: timeout, circuit breaker, fail-open/closed, local fallback, Express and Next.js adapters.
-- `examples/nextjs-saas` demo app.
-- Control-plane core (`packages/control-plane`): orgs/roles, projects, API keys (shown once, rotation with grace, revocation), versioned rules (If-Match, Idempotency-Key), simulator, append-only audit, transactional outbox, cross-tenant test matrix.
-- Data plane: challenge verification logic with a Turnstile verifier (mockable; served as `/v1/challenge/verify` once `TURNSTILE_SECRET` is set), connection-test first-check marker, live config propagation (pub/sub + 2s version poll).
-- Postgres migration with RLS, partitioned rollups (`packages/db`).
+## [0.1.0] - 2026-12-10
 
+First tagged release. The data plane, SDK, control-plane logic, worker and public demo are in place. The dashboard UI, the Postgres-backed control store with sign-in and the command line tool are not built yet.
+
+### Added
+- Core limiters (fixed window, sliding window counter, token bucket, concurrency) in Redis Lua and TypeScript, cross-checked by tests; penalty ladder (challenge, then escalating bans); monthly quotas; per-plan overrides.
+- API service: `POST /v1/check`, lease release, connection test, key authentication with revocation, route rules, allow and deny lists, Prometheus metrics, decision events on a Redis Stream.
+- Dry-run mode for rules (`"mode": "dry_run"`, ADR-016): a rule can be tried on live traffic without blocking anyone.
+- Human-check verification (`POST /v1/challenge/verify`, served when `TURNSTILE_SECRET` is set) with signed challenge tokens bound to project, subject and rule.
+- `@gatekeeper/sdk`: timeout, circuit breaker, fail-open or fail-closed, local fallback, Express and Next.js adapters.
+- Control-plane core (`packages/control-plane`): organisations and roles, projects, API keys (shown once, rotation with grace, revocation), versioned rules, simulator, append-only audit log, transactional outbox, cross-tenant test matrix.
+- Worker: rollups into Postgres and alerts by email, Slack or webhook.
+- Postgres schema with row-level security and partitioned rollups (`packages/db`).
+- `GET /v1/decisions/recent`: read-only, rate-limited, masked view of recent demo decisions for the Replay page (ADR-015).
+- Public demo: API on Render, and a static site on GitHub Pages with a live demo, attack lab, simulator, replay and architecture pages.
+- Documentation: application guide, integration guide, design system, threat model, ADRs 001-016, runbooks, incident log, performance results and benchmarks.
+
+### Security
+- Webhook SSRF guard: only public HTTPS addresses, no redirects.
+- IPv6 clients are counted by /64; a denied IPv6 address blocks its /64.
+- Throttle on repeated wrong API keys, and a separate small cache for unknown keys.
+- `/metrics` and the `/readyz` detail can be protected with `METRICS_TOKEN`.
+- Multi-stage Docker image running as a non-root user, built and smoke-tested in CI.
+- Blocking dependency audit, CodeQL scanning, Dependabot, `SECURITY.md`.
+- Tests that the application database role is unprivileged and that every tenant table forces row-level security.
+- Redis operations guide (persistence, memory limit, eviction policy).
