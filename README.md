@@ -224,6 +224,9 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 - **Audit log** is append-only.
 - **Input validation:** all external input is validated with Zod.
 - **CORS** is an allow list. Only the public site's origin gets CORS headers, so the API stays server-to-server for everyone else.
+- **Webhook safety:** alert webhooks only go to public HTTPS addresses. Private, loopback and cloud-metadata addresses are refused, and redirects are not followed.
+- **IPv6 clients** are counted by their /64 prefix, so rotating addresses inside one range does not dodge a limit.
+- **Reporting:** see [SECURITY.md](SECURITY.md). CodeQL scanning and weekly Dependabot updates are enabled.
 - **The demo key** on the public site is intentionally public. It can only call the rate-limited `demo` project.
 
 ## Testing and measured results
