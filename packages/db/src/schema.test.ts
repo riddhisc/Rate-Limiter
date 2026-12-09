@@ -185,6 +185,53 @@ suite("schema, tenant isolation and audit log (real Postgres)", () => {
     expect(psql(url, "SELECT count(*) FROM rollup_1m")).toBe("0");
   });
 
+  it("the app role is unprivileged: not a superuser, cannot bypass row security, owns nothing", () => {
+    const flags = psql(
+      url,
+      `SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication
+         FROM pg_roles WHERE rolname = 'gatekeeper_app'`,
+    );
+    expect(flags).toBe("f|f|f|f|f");
+    // An owner can switch row security off for its own table, so the app role must own none.
+    expect(
+      psql(
+        url,
+        `SELECT count(*) FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner
+          WHERE r.rolname = 'gatekeeper_app' AND c.relnamespace = 'public'::regnamespace`,
+      ),
+    ).toBe("0");
+    expect(
+      fails(url, "SET ROLE gatekeeper_app; ALTER TABLE projects DISABLE ROW LEVEL SECURITY"),
+    ).toMatch(/must be owner/);
+    expect(fails(url, "SET ROLE gatekeeper_app; CREATE ROLE sneaky")).toMatch(/permission denied/);
+    expect(fails(url, "SET ROLE gatekeeper_app; ALTER ROLE gatekeeper_app SUPERUSER")).toMatch(
+      /permission denied/,
+    );
+    expect(
+      fails(url, "SET ROLE gatekeeper_app; SET row_security = off; SELECT * FROM projects"),
+    ).toMatch(/row-level security policy/);
+  });
+
+  it("every tenant table forces row security, including for its owner", () => {
+    const rows = psql(
+      url,
+      `SELECT c.relname FROM pg_class c
+        JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped
+       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+         AND NOT c.relispartition AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+       ORDER BY 1`,
+    );
+    expect(rows).toBe("");
+    const guarded = Number(
+      psql(
+        url,
+        `SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace
+          AND relkind IN ('r', 'p') AND relforcerowsecurity`,
+      ),
+    );
+    expect(guarded).toBeGreaterThanOrEqual(8);
+  });
+
   it("idempotency keys are unique per org but reusable across orgs", () => {
     psql(
       url,
