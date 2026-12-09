@@ -10,7 +10,7 @@
   "devDependencies": {
     "@gatekeeper/core": "workspace:*",
     "@gatekeeper/sdk": "workspace:*",
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.11",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
   }
