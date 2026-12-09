@@ -155,6 +155,37 @@ export const openApiDocument = {
         },
       },
     },
+    "/v1/challenge/verify": {
+      post: {
+        summary: "Verify a solved human check and get a challenge token",
+        description:
+          "Only served when the server has a TURNSTILE_SECRET. Send the Turnstile response your visitor produced; on success you get a short-lived token to pass as challengeToken on later checks for the same subject and route.",
+        security: [{ bearer: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                required: ["subject", "route", "method", "turnstileToken"],
+                properties: {
+                  subject: { type: "object" },
+                  route: { type: "string" },
+                  method: { type: "string" },
+                  turnstileToken: { type: "string" },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Token, its expiry and the limit multiplier it grants." },
+          "401": problemResponse("Missing or invalid API key."),
+          "422": problemResponse("The challenge was not solved, or the route has no challenge."),
+          "503": problemResponse("The challenge provider is unavailable."),
+        },
+      },
+    },
     "/v1/connection-test": {
       post: {
         summary: "Verify that your integration reaches Gatekeeper",

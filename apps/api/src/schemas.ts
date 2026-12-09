@@ -22,6 +22,15 @@ export const CheckRequestSchema = z
   })
   .strict();
 
+export const VerifyChallengeRequestSchema = z
+  .object({
+    subject: SubjectSchema,
+    route: z.string().min(1).max(512),
+    method: z.string().min(1).max(16),
+    turnstileToken: z.string().min(1).max(2048),
+  })
+  .strict();
+
 export const ReleaseRequestSchema = z.object({ lease: z.string().min(1).max(512) }).strict();
 
 const PenaltySchema = z

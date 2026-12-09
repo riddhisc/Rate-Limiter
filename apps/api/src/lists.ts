@@ -5,12 +5,23 @@ function normaliseIp(value: string): string {
   return value.startsWith("::ffff:") && isIP(value.slice(7)) === 4 ? value.slice(7) : value;
 }
 
+export interface ListMatcherOptions {
+  /**
+   * Treat a single IPv6 address as its whole /64. Use it for deny lists: a client can freely move
+   * between addresses inside its /64, so blocking one address would otherwise block nothing.
+   * Leave it off for allow lists, where trusting a whole /64 would be too generous.
+   */
+  readonly groupIpv6?: boolean;
+}
+
 /** Pre-compiled allow/deny list. Build once per config version, not per request. */
 export class ListMatcher {
+  private readonly groupIpv6: boolean;
   private readonly ips = new BlockList();
   private readonly exact = new Map<string, Set<string>>();
 
-  constructor(entries: readonly ListEntry[]) {
+  constructor(entries: readonly ListEntry[], options: ListMatcherOptions = {}) {
+    this.groupIpv6 = options.groupIpv6 === true;
     for (const e of entries) {
       if (e.type === "ip") this.addIp(e.value);
       else this.addExact(e.type, e.value);
@@ -46,7 +57,8 @@ export class ListMatcher {
     const family = isIP(ip);
     if (family === 0) throw new Error(`invalid ip list entry: ${value}`);
     const kind = family === 4 ? "ipv4" : "ipv6";
-    if (prefix === undefined) this.ips.addAddress(ip, kind);
+    if (prefix === undefined && kind === "ipv6" && this.groupIpv6) this.ips.addSubnet(ip, 64, kind);
+    else if (prefix === undefined) this.ips.addAddress(ip, kind);
     else this.ips.addSubnet(ip, Number(prefix), kind);
   }
 }

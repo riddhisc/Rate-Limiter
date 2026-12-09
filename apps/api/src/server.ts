@@ -8,9 +8,18 @@ import {
   type HandlerDeps,
   type HttpResult,
 } from "./handlers.js";
+import {
+  handleVerifyChallenge,
+  type ChallengeDeps,
+  type VerifyChallengeRequest,
+} from "./challenge.js";
 import type { DecisionsService } from "./decisions.js";
 import { registerDocs } from "./docs.js";
-import { CheckRequestSchema, ReleaseRequestSchema } from "./schemas.js";
+import {
+  CheckRequestSchema,
+  ReleaseRequestSchema,
+  VerifyChallengeRequestSchema,
+} from "./schemas.js";
 import type { CheckRequest } from "./types.js";
 
 export interface ServerDeps extends HandlerDeps {
@@ -18,6 +27,8 @@ export interface ServerDeps extends HandlerDeps {
   readonly configLoaded: () => boolean;
   /** Read-only view of recent public-demo decisions. Absent in deployments that do not enable it. */
   readonly decisions?: DecisionsService;
+  /** Human-check verification. Absent when no challenge provider is configured: the route is then not served. */
+  readonly challenge?: ChallengeDeps;
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
@@ -61,6 +72,25 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       }),
     );
   });
+
+  const challenge = deps.challenge;
+  if (challenge !== undefined) {
+    app.post("/v1/challenge/verify", async (request, reply) => {
+      const parsed = VerifyChallengeRequestSchema.safeParse(request.body);
+      if (!parsed.success)
+        return send(
+          reply,
+          problem(400, "invalid_request", "Invalid request", parsed.error.message),
+        );
+      return send(
+        reply,
+        await handleVerifyChallenge(challenge, {
+          authorization: request.headers.authorization,
+          body: parsed.data as VerifyChallengeRequest,
+        }),
+      );
+    });
+  }
 
   app.post("/v1/connection-test", async (request, reply) => {
     const redisOk = await deps.redis.ping().then(

@@ -12,10 +12,20 @@ describe("limiterIp", () => {
   });
   it("leaves IPv4, mapped IPv4 and junk alone", () => {
     expect(limiterIp("198.51.100.1")).toBe("198.51.100.1");
-    expect(limiterIp("::ffff:198.51.100.1")).toBe("::ffff:198.51.100.1");
+    expect(limiterIp("::ffff:102:304")).toBe("::ffff:102:304");
     expect(limiterIp("not-an-ip")).toBe("not-an-ip");
     expect(limiterIp("1:2:3")).toBe("1:2:3");
     expect(limiterIp("1::2::3")).toBe("1::2::3");
+  });
+});
+
+describe("IPv4-mapped addresses", () => {
+  it("are the same client as the plain IPv4 address", () => {
+    expect(limiterIp("::ffff:198.51.100.1")).toBe("198.51.100.1");
+    expect(limiterIp("::FFFF:198.51.100.1")).toBe("198.51.100.1");
+    expect(subjectTag("p", "ip", "::ffff:198.51.100.1")).toBe(
+      subjectTag("p", "ip", "198.51.100.1"),
+    );
   });
 });
 

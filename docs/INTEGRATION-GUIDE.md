@@ -56,6 +56,7 @@ Copy the printed key straight away. It is shown once and only a hash is stored.
 | `REDIS_URL`            | Your Redis connection string                                                             |
 | `KEY_PEPPER`           | A long random secret used when hashing API keys. Never change it once keys exist.        |
 | `CHALLENGE_SECRET`     | A long random secret used for challenge tokens                                           |
+| `TURNSTILE_SECRET`     | Optional. A Cloudflare Turnstile secret, which turns on the human-check endpoint         |
 | `RULES_FILE`           | Path to your rules file (section 5)                                                      |
 | `BOOTSTRAP_PROJECT_ID` | The project the bootstrap key belongs to                                                 |
 | `BOOTSTRAP_API_KEY`    | The key your site will send. Same format as the seed command prints.                     |

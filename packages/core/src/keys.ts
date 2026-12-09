@@ -7,11 +7,16 @@ export type SubjectType = "ip" | "api_key" | "user" | "composite";
  * Group IPv6 addresses by their /64 prefix. A single home or mobile connection
  * is usually handed a whole /64, so counting each address separately would let
  * one client dodge a limit by rotating through billions of addresses.
- * IPv4, IPv4-mapped IPv6 and anything that does not parse are returned as-is.
+ * An IPv4-mapped address (::ffff:1.2.3.4) is the same client as plain 1.2.3.4, so it is
+ * rewritten to the IPv4 form. IPv4 and anything that does not parse are returned as-is.
  */
 export function limiterIp(value: string): string {
   const v = value.trim().toLowerCase();
-  if (!v.includes(":") || v.startsWith("::ffff:")) return value;
+  if (v.startsWith("::ffff:")) {
+    const rest = v.slice(7);
+    return /^\d{1,3}(\.\d{1,3}){3}$/.test(rest) ? rest : value;
+  }
+  if (!v.includes(":")) return value;
   const zone = v.indexOf("%");
   const addr = zone === -1 ? v : v.slice(0, zone);
   if (!/^[0-9a-f:]+$/.test(addr) || addr.includes(":::")) return value;

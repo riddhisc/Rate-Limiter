@@ -153,11 +153,11 @@ A rule can carry a `monthlyQuota`. The quota is counted per subject and resets a
 
 ### Allow lists and deny lists
 
-A project can list subjects that bypass limits (allowlist) or are always refused (denylist). The denylist wins when a subject is on both, and neither list consumes a counter.
+A project can list subjects that bypass limits (allowlist) or are always refused (denylist). The denylist wins when a subject is on both, and neither list consumes a counter. A single IPv6 address on the denylist blocks its whole /64, because a client can move freely inside that range. An allowlist entry stays exact, so trusting one address never trusts its neighbours.
 
 ### Challenges
 
-When the ladder reaches `challenge`, the app can present a human check, such as Cloudflare Turnstile. The verification endpoint, `/v1/challenge/verify`, checks the answer and issues a signed, short-lived token bound to the project and subject. The verifier and token logic are implemented and tested; exposing them as an HTTP route on the server is still to do. Sending that token on the next check raises the limit by a multiplier the rule caps (`challenge.multiplier`). A forged or expired token has no effect, which is covered by a test.
+When the ladder reaches `challenge`, the app can present a human check, such as Cloudflare Turnstile. The verification endpoint, `/v1/challenge/verify`, checks the answer and issues a signed, short-lived token bound to the project and subject. The route is served only when the server has a `TURNSTILE_SECRET` (a free Cloudflare Turnstile secret); without it the route does not exist and challenge answers cannot be resolved. A token is bound to the project, the subject and the rule, and lasts 5 minutes. Sending that token on the next check raises the limit by a multiplier the rule caps (`challenge.multiplier`). A forged or expired token has no effect, which is covered by a test.
 
 ### Subjects
 
@@ -241,7 +241,7 @@ The API is a small JSON service on Fastify. The live reference with a try-it con
 | `POST /v1/check` | `check` | The hot path: should this request go through? |
 | `POST /v1/check/release` | `check` | Release a concurrency lease when the work is done |
 | `POST /v1/connection-test` | `check` | Confirm an integration reaches Gatekeeper |
-| `POST /v1/challenge/verify` | `check` | Verify a human challenge and issue a signed token (logic implemented and tested; route not yet registered in the server) |
+| `POST /v1/challenge/verify` | `check` | Verify a human challenge and issue a signed token (served only when `TURNSTILE_SECRET` is set) |
 | `GET /v1/decisions/recent` | `decisions:read` | Recent masked decisions of the public demo project |
 | `GET /healthz` | none | Liveness |
 | `GET /readyz` | none | Readiness: `503` if Redis is down or configuration is missing |
@@ -468,6 +468,7 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `REDIS_URL` | Redis connection | `redis://localhost:6379` |
 | `KEY_PEPPER` | Secret for hashing API keys and deriving the masking key (required) | none |
 | `CHALLENGE_SECRET` | Secret for signing challenge tokens (required) | none |
+| `TURNSTILE_SECRET` | Cloudflare Turnstile secret. Turns on `/v1/challenge/verify` (optional) | none |
 | `BOOTSTRAP_API_KEY` | Registers one public demo key with the `check` scope at every start | none |
 | `BOOTSTRAP_PROJECT_ID` | Project the bootstrap key belongs to | `demo` |
 | `BOOTSTRAP_READ_KEY` | Registers the public read key with the `decisions:read` scope only | none |
@@ -631,7 +632,7 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 | Decisions endpoint for live replay | Built, tested and deployed |
 | Benchmarks, threat model, runbooks, incident log | Written |
 | Dashboard UI, Postgres-backed control store, sign-in | Not built |
-| `POST /v1/challenge/verify` route | Logic built; not yet registered on the server |
+| `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
 | Dry-run mode for rules | Designed, not built |
 | Command line tool (`init`, `doctor`, `simulate`, replay) | Not built |
 

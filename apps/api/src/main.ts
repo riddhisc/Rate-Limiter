@@ -7,6 +7,7 @@ import {
   writeKeyProjection,
 } from "@gatekeeper/core";
 import { KeyAuthenticator } from "./auth.js";
+import { TurnstileVerifier } from "./challenge.js";
 import { CheckService } from "./check-service.js";
 import { StaticProjectDirectory } from "./config.js";
 import { DecisionsService } from "./decisions.js";
@@ -82,6 +83,19 @@ const decisions = new DecisionsService({
   },
 });
 
+// Human checks are optional: without a Turnstile secret the verify route is simply not served.
+const turnstileSecret = process.env.TURNSTILE_SECRET?.trim();
+const challenge =
+  turnstileSecret === undefined || turnstileSecret === ""
+    ? undefined
+    : {
+        auth,
+        projects,
+        verifier: new TurnstileVerifier({ secret: turnstileSecret }),
+        challengeSecret: requireEnv("CHALLENGE_SECRET"),
+        metrics,
+      };
+
 const app = buildServer({
   redis,
   metrics,
@@ -89,6 +103,7 @@ const app = buildServer({
   projects,
   auth,
   decisions,
+  ...(challenge === undefined ? {} : { challenge }),
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });
 

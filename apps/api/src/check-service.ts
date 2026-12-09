@@ -139,7 +139,10 @@ export class CheckService {
   private listsFor(project: ProjectConfig): CompiledLists {
     let c = this.compiled.get(project);
     if (c === undefined) {
-      c = { allow: new ListMatcher(project.allowlist), deny: new ListMatcher(project.denylist) };
+      c = {
+        allow: new ListMatcher(project.allowlist),
+        deny: new ListMatcher(project.denylist, { groupIpv6: true }),
+      };
       this.compiled.set(project, c);
     }
     return c;

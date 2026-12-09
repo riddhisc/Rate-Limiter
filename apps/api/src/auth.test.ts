@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hashApiKey, revokeKeyProjection, writeKeyProjection } from "@gatekeeper/core";
+import {
+  hashApiKey,
+  revokeKeyProjection,
+  writeKeyProjection,
+  type RedisClient,
+} from "@gatekeeper/core";
 import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
 import { KeyAuthenticator } from "./auth.js";
 
@@ -83,5 +88,28 @@ describe("KeyAuthenticator", () => {
     await new Promise((r) => setTimeout(r, 5));
     expect((await auth.authenticate(`Bearer ${oldKey}`)).ok).toBe(false);
     expect((await auth.authenticate(`Bearer ${newer}`)).ok).toBe(true);
+  });
+
+  it("a flood of junk keys cannot push real keys out of the cache", async () => {
+    const real = newKey();
+    await seed(real);
+    let reads = 0;
+    const counting = {
+      get: (key: string) => {
+        reads += 1;
+        return redis.get(key);
+      },
+    } as unknown as RedisClient;
+    const auth = new KeyAuthenticator({
+      redis: counting,
+      pepper: PEPPER,
+      maxEntries: 5,
+      maxNegativeEntries: 5,
+    });
+    expect(await auth.authenticate(`Bearer ${real}`)).toMatchObject({ ok: true });
+    for (let i = 0; i < 50; i++) await auth.authenticate(`Bearer ${newKey()}`);
+    reads = 0;
+    expect(await auth.authenticate(`Bearer ${real}`)).toMatchObject({ ok: true });
+    expect(reads).toBe(0); // still served from the cache
   });
 });
