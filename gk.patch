@@ -1,0 +1,368 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 5f1b9f9..17404b5 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
+ ## [Unreleased]
+ 
+ ### Added
++- Dry-run mode for rules (`"mode": "dry_run"`, ADR-016): a rule can be tried on live traffic without blocking anyone.
+ - Security hardening: webhook SSRF guard, IPv6 /64 grouping, challenge tokens bound to their rule, failed-authentication throttle, separate cache for unknown keys, `SECURITY.md`, CodeQL and Dependabot, Redis operations guide, a multi-stage non-root Docker image checked in CI, and a blocking dependency audit.
+ - Public demo: API on Render, static site on GitHub Pages with live demo, attack lab, simulator, replay and architecture pages.
+ - `GET /v1/decisions/recent`: read-only, rate-limited, masked view of recent demo decisions for the Replay page (ADR-015).
+diff --git a/apps/api/src/check-service.test.ts b/apps/api/src/check-service.test.ts
+index 77540a7..83f446b 100644
+--- a/apps/api/src/check-service.test.ts
++++ b/apps/api/src/check-service.test.ts
+@@ -142,6 +142,51 @@ describe("CheckService decisions", () => {
+     expect((await on("/reset")).limit).toBe(2);
+   });
+ 
++  it("a rule in dry_run mode never blocks, reports what it would have done, and leaves no trace", async () => {
++    const penalty = { challengeAfter: 2, banAfter: 3, decayMs: 600_000, banLadderMs: [60_000] };
++    const trial = makeProject({
++      rules: [makeRule({ id: "r", limit: 2, mode: "dry_run", penalty, monthlyQuota: 3 })],
++    });
++    const limiter = new MemoryLimiter();
++    const { service, metrics } = setup(trial, limiter);
++    const subject = { type: "ip", value: "7.7.7.7" } as const;
++    const results = [];
++    for (let i = 0; i < 8; i++) results.push(await service.check(trial, req({ subject })));
++    // Every call is let through, with no retry hint and no ban, however far past the limit it goes.
++    for (const r of results)
++      expect(r).toMatchObject({ decision: "allow", reason: "ok", retryAfterMs: 0 });
++    expect(results[0]?.dryRun).toEqual({ decision: "allow", reason: "ok" });
++    expect(results[2]?.dryRun).toEqual({ decision: "deny", reason: "rate_limited" });
++    expect(results[7]?.dryRun).toEqual({ decision: "deny", reason: "rate_limited" });
++    expect(results.some((r) => r.banUntil !== undefined)).toBe(false);
++    expect(metrics.render()).toContain('decision="dry_run_deny"');
++    expect(metrics.render()).toContain('decision="dry_run_allow"');
++
++    // The same rule enforced starts clean: no challenge, no ban and no used-up quota carried over.
++    const live = makeProject({
++      rules: [makeRule({ id: "r", limit: 2, penalty, monthlyQuota: 3 })],
++    });
++    const { service: enforcing } = setup(live, limiter);
++    const first = await enforcing.check(live, req({ subject }));
++    expect(first).toMatchObject({ decision: "allow", reason: "ok" });
++    expect(first.dryRun).toBeUndefined();
++    expect(first.quota?.used).toBe(1);
++    await enforcing.check(live, req({ subject }));
++    expect(await enforcing.check(live, req({ subject }))).toMatchObject({
++      decision: "deny",
++      reason: "rate_limited",
++    });
++  });
++
++  it("a rule in enforce mode is unchanged and carries no dryRun field", async () => {
++    const project = makeProject({ rules: [makeRule({ limit: 1, mode: "enforce" })] });
++    const { service } = setup(project, new MemoryLimiter());
++    await service.check(project, req());
++    const denied = await service.check(project, req());
++    expect(denied).toMatchObject({ decision: "deny", reason: "rate_limited" });
++    expect(denied.dryRun).toBeUndefined();
++  });
++
+   it("composite subjects are order-independent", async () => {
+     const project = makeProject({ rules: [makeRule({ limit: 1 })] });
+     const { service } = setup(project, new MemoryLimiter());
+diff --git a/apps/api/src/check-service.ts b/apps/api/src/check-service.ts
+index c5450e9..833b1da 100644
+--- a/apps/api/src/check-service.ts
++++ b/apps/api/src/check-service.ts
+@@ -1,5 +1,5 @@
+ import { randomUUID } from "node:crypto";
+-import type { CheckResult, Limiter, LimitSpec, QuotaSpec } from "@gatekeeper/core";
++import type { CheckResult, Limiter, LimiterKeys, LimitSpec, QuotaSpec } from "@gatekeeper/core";
+ import { buildKeys, monthlyPeriod, subjectTag, verifyChallengeToken } from "@gatekeeper/core";
+ import type { EventPublisher } from "./events.js";
+ import { NOOP_EVENTS } from "./events.js";
+@@ -40,7 +40,16 @@ export class CheckService {
+     const started = performance.now();
+     const response = await this.decide(project, req);
+     const elapsedMs = performance.now() - started;
+-    this.options.metrics.checks.inc({ decision: response.decision, reason: response.reason });
++    // A rule on trial is counted apart (decision="dry_run_deny", and so on), so the trial's
++    // effect can be read from the metrics without touching what callers experience.
++    this.options.metrics.checks.inc(
++      response.dryRun === undefined
++        ? { decision: response.decision, reason: response.reason }
++        : {
++            decision: `dry_run_${response.dryRun.decision}`,
++            reason: response.dryRun.reason,
++          },
++    );
+     this.options.metrics.checkDuration.observe(elapsedMs / 1000);
+     const subject = resolveSubject(req.subject);
+     this.events.publish({
+@@ -108,14 +117,18 @@ export class CheckService {
+       );
+     }
+ 
++    const dryRun = rule.mode === "dry_run";
+     const period = monthlyPeriod(nowMs);
+-    const keys = buildKeys(tag, rule.id, period.key);
++    const enforceKeys = buildKeys(tag, rule.id, period.key);
++    // A rule on trial keeps all of its state apart, so it can neither ban a client nor use up a
++    // quota that the rule will count once it is enforced.
++    const keys = dryRun ? trialKeys(enforceKeys) : enforceKeys;
+     const quota: QuotaSpec | undefined =
+       monthlyQuota === undefined
+         ? undefined
+         : { limit: monthlyQuota, resetsAtMs: period.resetsAtMs };
+     const leaseId = rule.algorithm === "concurrency" ? randomUUID() : undefined;
+-    const spec = toSpec(rule, limit);
++    const spec = dryRun ? { ...toSpec(rule, limit), penalty: TRIAL_PENALTY } : toSpec(rule, limit);
+ 
+     const result = await this.limiter.check({
+       keys,
+@@ -124,7 +137,7 @@ export class CheckService {
+       ...(quota === undefined ? {} : { quota }),
+       ...(leaseId === undefined ? {} : { leaseId }),
+     });
+-    return toResponse(
++    const response = toResponse(
+       project,
+       rule,
+       spec,
+@@ -134,6 +147,7 @@ export class CheckService {
+         ? undefined
+         : `${rule.id}${LEASE_SEPARATOR}${tag}${LEASE_SEPARATOR}${leaseId}`,
+     );
++    return dryRun ? asDryRun(response) : response;
+   }
+ 
+   private listsFor(project: ProjectConfig): CompiledLists {
+@@ -162,6 +176,29 @@ function resolveSubject(subject: Subject): Subject {
+   return { type: "composite", value, parts };
+ }
+ 
++/** Penalties are off while a rule is on trial: no challenge, no ban, and violations forgotten after a second. */
++const TRIAL_PENALTY = { challengeAfter: 0, banAfter: 0, decayMs: 1000, banLadderMs: [] } as const;
++
++function trialKeys(keys: LimiterKeys): LimiterKeys {
++  return {
++    state: `${keys.state}:dry`,
++    ban: `${keys.ban}:dry`,
++    viol: `${keys.viol}:dry`,
++    quota: `${keys.quota}:dry`,
++  };
++}
++
++/** The caller is always let through; what the rule would have said travels in `dryRun`. */
++function asDryRun(r: CheckResponse): CheckResponse {
++  return {
++    ...r,
++    decision: "allow",
++    reason: "ok",
++    retryAfterMs: 0,
++    dryRun: { decision: r.decision, reason: r.reason },
++  };
++}
++
+ function toSpec(rule: Rule, limit: number): LimitSpec {
+   return {
+     algorithm: rule.algorithm,
+diff --git a/apps/api/src/schemas.ts b/apps/api/src/schemas.ts
+index 065c7c6..9dd946e 100644
+--- a/apps/api/src/schemas.ts
++++ b/apps/api/src/schemas.ts
+@@ -60,6 +60,7 @@ const RuleSchema = z
+     burst: z.number().int().min(0).default(0),
+     leaseTtlMs: positiveInt.default(30_000),
+     penalty: PenaltySchema.default({}),
++    mode: z.enum(["enforce", "dry_run"]).optional(),
+     monthlyQuota: positiveInt.optional(),
+     plans: z
+       .record(z.object({ limit: positiveInt.optional(), monthlyQuota: positiveInt.optional() }))
+diff --git a/apps/api/src/types.ts b/apps/api/src/types.ts
+index 40ca456..99e7a84 100644
+--- a/apps/api/src/types.ts
++++ b/apps/api/src/types.ts
+@@ -29,6 +29,11 @@ export interface CheckResponse {
+   readonly policy?: string;
+   readonly banUntil?: string;
+   readonly lease?: string;
++  /**
++   * Present only for a rule in `dry_run` mode. `decision` and `reason` above are then always
++   * allow / ok; this is what the rule would have answered if it were enforced.
++   */
++  readonly dryRun?: { readonly decision: DecisionKind; readonly reason: DecisionReason };
+   readonly quota?: { readonly used: number; readonly limit: number; readonly resetsAt: string };
+ }
+ 
+diff --git a/docs/APPLICATION-GUIDE.md b/docs/APPLICATION-GUIDE.md
+index 696932f..ad9e787 100644
+--- a/docs/APPLICATION-GUIDE.md
++++ b/docs/APPLICATION-GUIDE.md
+@@ -201,6 +201,7 @@ Rules are data, not code. They are versioned per project, validated on input, an
+ | `monthlyQuota`, `plans` | Quota and per-plan overrides |
+ | `challenge.multiplier` | How much a solved challenge raises the limit (1 to 100) |
+ | `penalty` | The ladder; a ban requires a ban ladder, and `challengeAfter` must be below `banAfter` |
++| `mode` | `enforce` (default) or `dry_run`, which never blocks and reports what would have happened |
+ 
+ Invalid rules are rejected with a clear message before they are stored.
+ 
+@@ -226,9 +227,9 @@ Pub/sub is fast but can lose a message, so each API server also polls the versio
+ 
+ The public demo has no Postgres. It loads a bootstrap rules file at start-up, registers one public demo key, and keeps serving the bootstrap rules for a short time even if Redis resets. Its demo rule allows 5 requests per minute on `/api/login` per visitor.
+ 
+-### Planned: dry-run mode
++### Dry-run mode
+ 
+-A rule will be able to run in a `dry_run` mode. The limiter evaluates the request, but the caller is always allowed, and the response reports what would have happened. The penalty ladder is switched off in this mode, so trial violations cannot cause bans when the rule later moves to enforcement. This is designed (ADR planned) but not yet built.
++Set `"mode": "dry_run"` on a rule to try it on live traffic without blocking anyone (ADR-016). The limiter evaluates every request, but the caller is always allowed (`allow`, `ok`, `retryAfterMs: 0`), and the response carries a `dryRun` object with the decision and reason the rule would have given. The rule keeps its state apart from everything else, so a trial cannot ban or challenge anyone and cannot use up a monthly quota. Trial results appear in `/metrics` as `gatekeeper_checks_total{decision="dry_run_deny"}` and its `dry_run_allow` and `dry_run_challenge` siblings, so the share of traffic a new limit would have blocked is `dry_run_deny` divided by all `dry_run_*` checks. Change the mode back to `enforce` (or remove the field) to start enforcing. Counters start clean at that moment.
+ 
+ ## 6. API reference
+ 
+@@ -617,7 +618,7 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
+ - Redis is the clock. One Lua script and one round trip per check.
+ - Every algorithm has a Lua and a TypeScript implementation behind one interface, compared by property tests.
+ - All external input is validated with Zod, and secrets stay server-side.
+-- A significant decision gets a new ADR in `docs/adr`. Fifteen exist so far, from the choice of Fastify and Lua to the public decisions endpoint.
++- A significant decision gets a new ADR in `docs/adr`. Sixteen exist so far, from the choice of Fastify and Lua to dry-run mode.
+ - Prettier formats the code (100 columns, double quotes, trailing commas), and CI fails if a file is not formatted.
+ 
+ ## 13. Roadmap, decisions and glossary
+@@ -636,18 +637,15 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
+ | Benchmarks, threat model, runbooks, incident log | Written |
+ | Dashboard UI, Postgres-backed control store, sign-in | Not built |
+ | `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
+-| Dry-run mode for rules | Designed, not built |
++| Dry-run mode for rules | Built (ADR-016) |
+ | Command line tool (`init`, `doctor`, `simulate`, replay) | Not built |
+ 
+ ### Next steps
+ 
+-1. Dry-run mode for rules, with the penalty ladder switched off while a rule is on trial, an ADR, and a before and after benchmark.
+-2. A command line tool for checks, replay and pushing rules.
+-3. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
+-4. A Grafana dashboard definition for the existing metrics.
+-5. Throttling of failed authentication, using Gatekeeper's own limiter.
+-6. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.
+-7. Removing the free-tier cold start with a paid instance or an uptime ping.
++1. A command line tool for checks, replay and pushing rules.
++2. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
++3. A Grafana dashboard definition for the existing metrics.
++4. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.
+ 
+ ### Architecture decision records
+ 
+diff --git a/docs/INTEGRATION-GUIDE.md b/docs/INTEGRATION-GUIDE.md
+index 8906b21..c26d0de 100644
+--- a/docs/INTEGRATION-GUIDE.md
++++ b/docs/INTEGRATION-GUIDE.md
+@@ -112,6 +112,7 @@ What the main fields mean:
+ - `algorithm`: `fixed_window` (simple), `sliding_window_counter` (smoother) or `token_bucket` (allows short bursts, set `burst`).
+ - `penalty`: people who keep hitting the limit are escalated, first to a challenge, then to a temporary ban that grows each time.
+ - `trustedProxyDepth`: how many proxies sit in front of your app (section 7).
++- `mode`: set `"dry_run"` on a rule to try it on real traffic without blocking anyone. Everyone is let through, each answer says what the rule would have done, and `/metrics` counts it as `dry_run_deny` and so on. Remove it (or set `"enforce"`) when you are happy with the limit.
+ 
+ A complete example with per-plan limits and monthly quotas is in `apps/api/config/rules.example.json`.
+ 
+diff --git a/docs/adr/016-dry-run-mode-for-rules.md b/docs/adr/016-dry-run-mode-for-rules.md
+new file mode 100644
+index 0000000..1230605
+--- /dev/null
++++ b/docs/adr/016-dry-run-mode-for-rules.md
+@@ -0,0 +1,21 @@
++# ADR-016: Dry-run mode for rules
++
++Status: Accepted (2026-12-10)
++
++## Context
++Changing a limit on live traffic is risky: a rule that is too strict blocks real customers, and you only find out after they complain. The simulator and replay answer "what would happen" against recorded traffic, but not against what your site is receiving right now. We want a rule to be tried on live traffic without anyone being blocked.
++
++## Decision
++A rule gets an optional `mode`: `enforce` (the default, and today's behaviour) or `dry_run`.
++
++- **The caller is always let through.** A dry-run rule answers `allow` with reason `ok` and `retryAfterMs: 0`. The response gains a `dryRun` object with the `decision` and `reason` the rule would have given.
++- **Nothing leaks in either direction.** A dry-run rule uses its own Redis keys (the usual four with a `:dry` suffix, still inside the same hash tag). It cannot ban or challenge anyone, cannot add to the subject's violation count that other rules use, and cannot use up a monthly quota that the rule will count once enforced. Switching a rule to `enforce` starts it clean.
++- **Penalties are off.** The trial uses a penalty policy with no challenge and no ban, and violations are forgotten after a second.
++- **Visible in metrics.** Trial results are counted as `gatekeeper_checks_total{decision="dry_run_allow|dry_run_deny|dry_run_challenge"}`, with the would-be reason. The ratio of `dry_run_deny` to all trial checks is the share of traffic the new limit would have blocked.
++- **Same code path.** The limiter, the Lua scripts and the algorithms are unchanged. The only hot-path addition is one comparison on the rule's mode.
++
++## Consequences
++- **Trial traffic is not in the decision events.** Events record what callers were told (`allow`). The would-be answer is in the response and the metrics, not in the event stream, so Replay does not show it.
++- **Counters start fresh at the switch.** A client that was over the limit during the trial gets a clean window once the rule is enforced. This is deliberate, and it means the first minutes of enforcement can look a little more generous than the trial predicted.
++- **Concurrency rules** still issue a lease when the trial would have allowed the request, so SDK callers release it as usual.
++- **Allow and deny lists still win.** They are checked before the rule, so a denylisted client is still blocked by the denylist while the rule is on trial.
+diff --git a/docs/adr/README.md b/docs/adr/README.md
+index f674bab..1e73c44 100644
+--- a/docs/adr/README.md
++++ b/docs/adr/README.md
+@@ -17,3 +17,4 @@ One file per significant decision. Status values: Proposed, Accepted, Superseded
+ - ADR-013: Row-level security as defense in depth
+ - ADR-014: Control-plane logic in a package
+ - ADR-015: Public read-only decisions endpoint for the live replay
++- ADR-016: Dry-run mode for rules
+diff --git a/packages/core/src/config.ts b/packages/core/src/config.ts
+index b0aec1e..e143c2d 100644
+--- a/packages/core/src/config.ts
++++ b/packages/core/src/config.ts
+@@ -17,6 +17,11 @@ export interface Rule {
+   readonly burst: number;
+   readonly leaseTtlMs: number;
+   readonly penalty: PenaltyPolicy;
++  /**
++   * `dry_run` evaluates the rule but never blocks: the caller is always allowed and the response
++   * reports what would have happened. Defaults to `enforce`.
++   */
++  readonly mode?: "enforce" | "dry_run";
+   readonly monthlyQuota?: number;
+   readonly plans?: Readonly<
+     Record<string, { readonly limit?: number; readonly monthlyQuota?: number }>
+diff --git a/packages/core/src/rule-tools.test.ts b/packages/core/src/rule-tools.test.ts
+index 38f835f..bde6ca2 100644
+--- a/packages/core/src/rule-tools.test.ts
++++ b/packages/core/src/rule-tools.test.ts
+@@ -22,6 +22,16 @@ describe("validateRule", () => {
+       });
+   });
+ 
++  it("accepts mode dry_run, treats enforce as the default and rejects anything else", () => {
++    const dry = validateRule({ ...GOOD, mode: "dry_run" });
++    expect(dry.ok && dry.value.mode).toBe("dry_run");
++    const enforce = validateRule({ ...GOOD, mode: "enforce" });
++    expect(enforce.ok && "mode" in enforce.value).toBe(false);
++    const bad = validateRule({ ...GOOD, mode: "shadow" });
++    expect(bad.ok).toBe(false);
++    if (!bad.ok) expect(bad.errors.some((e) => e.path === "mode")).toBe(true);
++  });
++
+   it("reports every problem with a path, including typos in field names", () => {
+     const r = validateRule({
+       id: "bad id",
+diff --git a/packages/core/src/rule-validation.ts b/packages/core/src/rule-validation.ts
+index 457367f..fe79fac 100644
+--- a/packages/core/src/rule-validation.ts
++++ b/packages/core/src/rule-validation.ts
+@@ -46,6 +46,7 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
+     "burst",
+     "leaseTtlMs",
+     "penalty",
++    "mode",
+     "monthlyQuota",
+     "plans",
+     "challenge",
+@@ -141,6 +142,12 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
+     }
+   }
+ 
++  let mode: "enforce" | "dry_run" = "enforce";
++  if (input.mode !== undefined) {
++    if (input.mode === "enforce" || input.mode === "dry_run") mode = input.mode;
++    else err("mode", 'must be "enforce" or "dry_run"');
++  }
++
+   const monthlyQuota =
+     input.monthlyQuota === undefined
+       ? undefined
+@@ -206,6 +213,7 @@ export function validateRule(input: unknown): ValidationResult<Rule> {
+       burst,
+       leaseTtlMs,
+       penalty,
++      ...(mode === "dry_run" ? { mode } : {}),
+       ...(methods === undefined ? {} : { methods }),
+       ...(monthlyQuota === undefined ? {} : { monthlyQuota }),
+       ...(plans === undefined ? {} : { plans }),
