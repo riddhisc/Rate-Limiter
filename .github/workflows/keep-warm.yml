@@ -1,0 +1,24 @@
+name: Keep demo API awake
+
+# The free Render instance falls asleep after about 15 minutes without traffic and then takes
+# around a minute to wake. A small request every few minutes keeps it ready for visitors.
+# GitHub may delay scheduled runs by a few minutes, which is fine for this purpose.
+# Remove this file if the API moves to a paid instance that stays on.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping the health endpoint
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 --retry 2 --retry-delay 5 \
+            https://gatekeeper-api-f0xw.onrender.com/healthz || true)
+          echo "healthz answered: ${code:-no response}"
