@@ -473,6 +473,8 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `BOOTSTRAP_PROJECT_ID` | Project the bootstrap key belongs to | `demo` |
 | `BOOTSTRAP_READ_KEY` | Registers the public read key with the `decisions:read` scope only | none |
 | `DECISIONS_PUBLIC_PROJECT` | The one project the decisions endpoint may serve | the bootstrap project, else `demo` |
+| `AUTH_FAILURE_LIMIT` | Wrong API keys allowed per client address and window before answering `429` (`0` turns it off) | `20` |
+| `AUTH_FAILURE_WINDOW_MS` | Window for the failed-key limit, in milliseconds | `60000` |
 | `DECISIONS_PROXY_DEPTH` | Trusted proxies in front of the API, for the per-visitor rate limit | `1` |
 | `DECISIONS_CLIENT_IP_HEADER` | A platform header carrying the real client IP, if one exists | none |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API from a browser | the public site |

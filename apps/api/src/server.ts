@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import type { RedisClient } from "@gatekeeper/core";
+import { limiterIp, type RedisClient } from "@gatekeeper/core";
+import type { AuthFailureGuard } from "./auth-guard.js";
 import {
   handleCheck,
   handleConnectionTest,
@@ -13,7 +14,7 @@ import {
   type ChallengeDeps,
   type VerifyChallengeRequest,
 } from "./challenge.js";
-import type { DecisionsService } from "./decisions.js";
+import { resolveClientIp, type ClientIpOptions, type DecisionsService } from "./decisions.js";
 import { registerDocs } from "./docs.js";
 import {
   CheckRequestSchema,
@@ -29,6 +30,8 @@ export interface ServerDeps extends HandlerDeps {
   readonly decisions?: DecisionsService;
   /** Human-check verification. Absent when no challenge provider is configured: the route is then not served. */
   readonly challenge?: ChallengeDeps;
+  /** Throttles clients that keep sending wrong API keys. Absent in tests and when switched off. */
+  readonly authGuard?: { readonly guard: AuthFailureGuard; readonly client: ClientIpOptions };
 }
 
 export function buildServer(deps: ServerDeps): FastifyInstance {
@@ -46,6 +49,49 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     for (const [k, v] of Object.entries(r.headers)) void reply.header(k, v);
     return reply.status(r.status).send(r.body ?? undefined);
   };
+
+  const authGuard = deps.authGuard;
+  if (authGuard !== undefined) {
+    const GUARDED = new Set([
+      "/v1/check",
+      "/v1/check/release",
+      "/v1/connection-test",
+      "/v1/challenge/verify",
+    ]);
+    const addressOf = (request: import("fastify").FastifyRequest): string | null => {
+      if (!GUARDED.has(request.url.split("?")[0] ?? "")) return null;
+      const remote = request.socket.remoteAddress;
+      const ip = resolveClientIp(request.headers, remote, authGuard.client);
+      // Behind a proxy, falling back to the socket address means the proxy's own address, which
+      // every visitor shares. Never throttle on that, or one bad client would block everyone.
+      if (ip === "unknown" || (authGuard.client.proxyDepth > 0 && ip === remote)) return null;
+      return limiterIp(ip);
+    };
+    app.addHook("onRequest", async (request, reply) => {
+      const ip = addressOf(request);
+      if (ip === null) return;
+      const waitMs = authGuard.guard.blockedFor(ip);
+      if (waitMs <= 0) return;
+      deps.metrics.authFailures.inc({ reason: "throttled" });
+      const r = problem(
+        429,
+        "too_many_auth_failures",
+        "Too many failed authentication attempts",
+        "Check the API key, then retry after the time given in Retry-After.",
+      );
+      return send(reply, {
+        ...r,
+        headers: { ...r.headers, "Retry-After": String(Math.ceil(waitMs / 1000)) },
+      });
+    });
+    app.addHook("onResponse", (request, reply, done) => {
+      if (reply.statusCode === 401) {
+        const ip = addressOf(request);
+        if (ip !== null) authGuard.guard.recordFailure(ip);
+      }
+      done();
+    });
+  }
 
   app.post("/v1/check", async (request, reply) => {
     const parsed = CheckRequestSchema.safeParse(request.body);

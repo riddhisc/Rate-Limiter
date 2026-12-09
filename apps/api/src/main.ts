@@ -6,6 +6,7 @@ import {
   RedisLimiter,
   writeKeyProjection,
 } from "@gatekeeper/core";
+import { AuthFailureGuard } from "./auth-guard.js";
 import { KeyAuthenticator } from "./auth.js";
 import { TurnstileVerifier } from "./challenge.js";
 import { CheckService } from "./check-service.js";
@@ -71,16 +72,25 @@ const readRedis = redisRaw.duplicate({
 });
 readRedis.on("error", () => undefined); // a failed read connection only disables this endpoint
 const clientIpHeader = process.env.DECISIONS_CLIENT_IP_HEADER;
+// One definition of "who is the client", shared by the public decisions feed and the auth throttle.
+const clientIp = {
+  ...(clientIpHeader === undefined || clientIpHeader === "" ? {} : { header: clientIpHeader }),
+  proxyDepth: Number(process.env.DECISIONS_PROXY_DEPTH ?? 1),
+};
+const authGuard = {
+  guard: new AuthFailureGuard({
+    limit: Number(process.env.AUTH_FAILURE_LIMIT ?? 20),
+    windowMs: Number(process.env.AUTH_FAILURE_WINDOW_MS ?? 60_000),
+  }),
+  client: clientIp,
+};
 const decisions = new DecisionsService({
   redis: { command: (...args) => readRedis.call(String(args[0]), ...args.slice(1).map(String)) },
   auth,
   metrics,
   pepper: requireEnv("KEY_PEPPER"),
   publicProject,
-  client: {
-    ...(clientIpHeader === undefined || clientIpHeader === "" ? {} : { header: clientIpHeader }),
-    proxyDepth: Number(process.env.DECISIONS_PROXY_DEPTH ?? 1),
-  },
+  client: clientIp,
 });
 
 // Human checks are optional: without a Turnstile secret the verify route is simply not served.
@@ -103,6 +113,7 @@ const app = buildServer({
   projects,
   auth,
   decisions,
+  authGuard,
   ...(challenge === undefined ? {} : { challenge }),
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });
