@@ -244,8 +244,8 @@ The API is a small JSON service on Fastify. The live reference with a try-it con
 | `POST /v1/challenge/verify` | `check` | Verify a human challenge and issue a signed token (served only when `TURNSTILE_SECRET` is set) |
 | `GET /v1/decisions/recent` | `decisions:read` | Recent masked decisions of the public demo project |
 | `GET /healthz` | none | Liveness |
-| `GET /readyz` | none | Readiness: `503` if Redis is down or configuration is missing |
-| `GET /metrics` | none | Prometheus metrics |
+| `GET /readyz` | none (detail needs the ops token, when set) | Readiness: `503` if Redis is down or configuration is missing |
+| `GET /metrics` | ops token, when set | Prometheus metrics |
 | `GET /docs`, `GET /openapi.json` | none | Interactive reference and OpenAPI document |
 | `GET /` | none | Redirects to the public website |
 
@@ -473,6 +473,7 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `BOOTSTRAP_PROJECT_ID` | Project the bootstrap key belongs to | `demo` |
 | `BOOTSTRAP_READ_KEY` | Registers the public read key with the `decisions:read` scope only | none |
 | `DECISIONS_PUBLIC_PROJECT` | The one project the decisions endpoint may serve | the bootstrap project, else `demo` |
+| `METRICS_TOKEN` | Bearer token for `/metrics` and for the detail in `/readyz`. When unset both stay public and the server logs a warning | none |
 | `AUTH_FAILURE_LIMIT` | Wrong API keys allowed per client address and window before answering `429` (`0` turns it off) | `20` |
 | `AUTH_FAILURE_WINDOW_MS` | Window for the failed-key limit, in milliseconds | `60000` |
 | `DECISIONS_PROXY_DEPTH` | Trusted proxies in front of the API, for the per-visitor rate limit | `1` |

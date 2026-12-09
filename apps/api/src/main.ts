@@ -77,6 +77,10 @@ const clientIp = {
   ...(clientIpHeader === undefined || clientIpHeader === "" ? {} : { header: clientIpHeader }),
   proxyDepth: Number(process.env.DECISIONS_PROXY_DEPTH ?? 1),
 };
+const opsToken = process.env.METRICS_TOKEN?.trim();
+if (opsToken === undefined || opsToken === "") {
+  console.warn("[ops] METRICS_TOKEN is not set: /metrics and /readyz details are public");
+}
 const authGuard = {
   guard: new AuthFailureGuard({
     limit: Number(process.env.AUTH_FAILURE_LIMIT ?? 20),
@@ -114,6 +118,7 @@ const app = buildServer({
   auth,
   decisions,
   authGuard,
+  ...(opsToken === undefined || opsToken === "" ? {} : { opsToken }),
   ...(challenge === undefined ? {} : { challenge }),
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });

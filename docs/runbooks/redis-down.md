@@ -2,7 +2,7 @@
 
 ## How you notice
 
-- `GET /readyz` returns `503` with `"redis": "down"`.
+- `GET /readyz` returns `503` with `"redis": "down"` (the `redis` detail appears only when you send the `METRICS_TOKEN` bearer token, if one is set).
 - `gatekeeper_store_errors_total` keeps rising on `/metrics`.
 - Callers using the SDK report decisions with source `fail-open` or `fail-closed`, or `fallback`.
 - Everything returns `401 invalid_api_key` after Redis came back (see "After Redis returns" below).

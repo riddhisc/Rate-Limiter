@@ -229,7 +229,7 @@ With a limit of 5 per minute you should see five normal responses, then `429`. F
 - **Timeout:** keep it small. The check itself is fast, so a timeout of 100 to 200 ms mostly covers the network.
 - **Free hosting sleeps:** a free Render instance can take about a minute to wake after being idle. The SDK's timeout and fallback keep your site responsive meanwhile, but for a real site use an instance that stays on, or host the API yourself.
 - **Watch for degraded answers:** every decision carries a `source`. Anything other than `api` means the SDK is running degraded, so log it with the `onError` callback.
-- **Metrics:** the API exposes `/metrics` with allow and deny counts.
+- **Metrics:** the API exposes `/metrics` with allow and deny counts. Set `METRICS_TOKEN` so only requests with that bearer token can read it.
 - **Redis persistence:** the free and development Redis forget everything on restart, including bans and monthly quotas. For a real site use a Redis with persistence and `maxmemory-policy noeviction`. See [REDIS-OPERATIONS.md](REDIS-OPERATIONS.md).
 
 ## 11. Current limits of the project

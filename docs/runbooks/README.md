@@ -18,6 +18,9 @@ Real problems from the first deployment, and how they were solved, are written u
 curl https://YOUR-API/healthz      # the process is up
 curl https://YOUR-API/readyz       # Redis reachable and rules loaded (503 if not)
 curl https://YOUR-API/metrics      # counters, including gatekeeper_auth_failures_total
+
+# With METRICS_TOKEN set, /metrics needs the token, and /readyz shows which part is down only with it:
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/readyz
 ```
 
 Useful metrics: `gatekeeper_checks_total` (decisions), `gatekeeper_store_errors_total` (Redis trouble), `gatekeeper_auth_failures_total` (wrong or unknown keys, by reason), `gatekeeper_events_dropped_total` (analytics events skipped), `gatekeeper_check_duration_seconds` (latency).

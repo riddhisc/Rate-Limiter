@@ -51,6 +51,7 @@ The **Attack lab** on the website lets you try this: pick credential stuffing, s
 ## Known gaps and next hardening steps
 
 - **Failed authentication is throttled in memory, per API instance.** After 20 wrong keys from one address (IPv6 counted by /64) in a minute, that address gets `429` with `Retry-After` before any hashing or Redis lookup. It is not shared between instances, and a shared egress address with a bad key can lock itself out until the minute ends. It depends on the proxy depth being right: if the real client address cannot be found, the throttle stays off rather than blocking everyone.
+- **`/metrics` and the `/readyz` detail are open unless `METRICS_TOKEN` is set.** They reveal traffic volumes and which dependency is down, not secrets. Set the token in production. `/docs` stays public on purpose, because it is the demo's API explorer.
 - **Bans live in Redis.** If Redis loses its data, bans reset. The free demo Redis can do this. Production needs Redis persistence and `noeviction` (see [REDIS-OPERATIONS.md](REDIS-OPERATIONS.md)).
 - **No bot or reputation signals.** Gatekeeper sees counts, not behaviour. It does not use IP reputation, device fingerprints or header analysis.
 - **Subject honesty.** If the app sends an attacker-controlled value as the subject (for example an unverified header), the attacker can pick a new identity for every request.

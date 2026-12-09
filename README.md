@@ -182,7 +182,7 @@ curl -X POST https://gatekeeper-api-f0xw.onrender.com/v1/check \
 | `POST /v1/connection-test` | Confirm an integration reaches Gatekeeper |
 | `GET /healthz` | Liveness |
 | `GET /readyz` | Readiness (Redis and configuration loaded) |
-| `GET /metrics` | Prometheus metrics, including `gatekeeper_auth_failures_total` |
+| `GET /metrics` | Prometheus metrics, including `gatekeeper_auth_failures_total` (bearer token when `METRICS_TOKEN` is set) |
 | `GET /docs` and `GET /openapi.json` | Interactive API reference and its OpenAPI document |
 
 Errors use `application/problem+json` with a stable `code` such as `invalid_api_key`.

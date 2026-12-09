@@ -16,6 +16,7 @@ import {
 } from "./challenge.js";
 import { resolveClientIp, type ClientIpOptions, type DecisionsService } from "./decisions.js";
 import { registerDocs } from "./docs.js";
+import { opsAccess } from "./ops-access.js";
 import {
   CheckRequestSchema,
   ReleaseRequestSchema,
@@ -31,6 +32,8 @@ export interface ServerDeps extends HandlerDeps {
   /** Human-check verification. Absent when no challenge provider is configured: the route is then not served. */
   readonly challenge?: ChallengeDeps;
   /** Throttles clients that keep sending wrong API keys. Absent in tests and when switched off. */
+  /** Bearer token for `/metrics` and the detail in `/readyz`. Both stay open when it is not set. */
+  readonly opsToken?: string;
   readonly authGuard?: { readonly guard: AuthFailureGuard; readonly client: ClientIpOptions };
 }
 
@@ -167,22 +170,35 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
 
   app.get("/healthz", () => ({ status: "ok" }));
 
-  app.get("/readyz", async (_request, reply) => {
+  app.get("/readyz", async (request, reply) => {
     const redisOk = await deps.redis.ping().then(
       () => true,
       () => false,
     );
     const ready = redisOk && deps.configLoaded();
-    return reply.status(ready ? 200 : 503).send({
-      ready,
-      redis: redisOk ? "ok" : "down",
-      config: deps.configLoaded() ? "loaded" : "missing",
-    });
+    // The status code is what load balancers need. Which dependency is down is only for operators.
+    const detail = opsAccess(deps.opsToken, request.headers.authorization) !== "denied";
+    return reply.status(ready ? 200 : 503).send(
+      detail
+        ? {
+            ready,
+            redis: redisOk ? "ok" : "down",
+            config: deps.configLoaded() ? "loaded" : "missing",
+          }
+        : { ready },
+    );
   });
 
-  app.get("/metrics", async (_request, reply) =>
-    reply.header("content-type", "text/plain; version=0.0.4").send(deps.metrics.render()),
-  );
+  app.get("/metrics", async (request, reply) => {
+    if (opsAccess(deps.opsToken, request.headers.authorization) === "denied") {
+      void reply.header("www-authenticate", "Bearer");
+      return send(
+        reply,
+        problem(401, "ops_token_required", "A bearer token is required for /metrics"),
+      );
+    }
+    return reply.header("content-type", "text/plain; version=0.0.4").send(deps.metrics.render());
+  });
 
   return app;
 }
