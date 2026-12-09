@@ -1,7 +1,7 @@
 services:
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    command: ["redis-server", "--appendonly", "no", "--save", ""] # dev only: no persistence. See docs/REDIS-OPERATIONS.md for production.
     ports: ["6379:6379"]
     healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, timeout: 3s, retries: 10 }
   postgres:

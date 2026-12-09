@@ -31,6 +31,6 @@ Confirm with a test call (`POST /v1/check`) and check the dashboard or metrics f
 
 ## Prevent it next time
 
-- Use a Redis with persistence or a replica for production. The free demo Redis is memory only.
+- Use a Redis with persistence for production, with `maxmemory-policy noeviction`. See [../REDIS-OPERATIONS.md](../REDIS-OPERATIONS.md). The free demo Redis is memory only.
 - Keep Gatekeeper and its Redis in the same region, so a slow link is not mistaken for an outage.
 - Alert on `/readyz` failing and on `gatekeeper_store_errors_total` rising.

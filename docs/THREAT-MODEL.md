@@ -51,7 +51,7 @@ The **Attack lab** on the website lets you try this: pick credential stuffing, s
 ## Known gaps and next hardening steps
 
 - **Failed authentication is counted but not throttled.** A flood of requests with wrong keys is visible in `/metrics` but each one still costs a lookup. Next step: limit failed authentication per address, using Gatekeeper's own limiter (the control plane already follows this "dogfood" idea in ADR 011).
-- **Bans live in Redis.** If Redis loses its data, bans reset. The free demo Redis can do this. Production needs Redis persistence or a replica.
+- **Bans live in Redis.** If Redis loses its data, bans reset. The free demo Redis can do this. Production needs Redis persistence and `noeviction` (see [REDIS-OPERATIONS.md](REDIS-OPERATIONS.md)).
 - **No bot or reputation signals.** Gatekeeper sees counts, not behaviour. It does not use IP reputation, device fingerprints or header analysis.
 - **Subject honesty.** If the app sends an attacker-controlled value as the subject (for example an unverified header), the attacker can pick a new identity for every request.
 - **Demo key is public on purpose.** It can only call the rate-limited `demo` project, but anyone can use it to consume that project's allowance.

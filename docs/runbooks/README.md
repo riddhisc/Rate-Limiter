@@ -5,6 +5,7 @@ Short, step by step guides for the situations most likely to happen when Gatekee
 | Situation | Runbook |
 | --- | --- |
 | Redis is down or slow | [redis-down.md](redis-down.md) |
+| Setting up Redis for production (persistence, memory limit) | [../REDIS-OPERATIONS.md](../REDIS-OPERATIONS.md) |
 | A customer says they are wrongly blocked | [wrongly-blocked.md](wrongly-blocked.md) |
 | An API key has leaked | [leaked-key.md](leaked-key.md) |
 | A deploy failed or broke something | [deploy-and-rollback.md](deploy-and-rollback.md) |
