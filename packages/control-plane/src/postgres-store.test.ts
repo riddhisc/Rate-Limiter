@@ -75,16 +75,19 @@ if (adminUrl !== undefined) {
     }
   });
 
-  useStoreFactory(() => {
+  useStoreFactory(async () => {
+    // Tests run one after another, so the previous test's connections can be closed now.
+    // Keeping them open until the end exhausts the server's connection limit.
+    await pools.pop()?.end();
     counter += 1;
     const name = `${prefix}_${String(counter)}`;
     psql(adminUrl, `CREATE DATABASE ${name} TEMPLATE ${template}`);
     created.push(name);
-    const pool = new pg.Pool({ connectionString: urlFor(name), max: 8 });
+    const pool = new pg.Pool({ connectionString: urlFor(name), max: 4 });
     pool.on("error", () => undefined);
     pools.push(pool);
     const sql = asSqlPool(pool);
-    return Promise.resolve(new PostgresControlStore({ pool: sql, system: sql }));
+    return new PostgresControlStore({ pool: sql, system: sql });
   });
 
   afterAll(async () => {
