@@ -1,6 +1,7 @@
 import type { DataPlanePublisher, KeyProjection, ProjectConfig } from "@gatekeeper/core";
 import { ControlPlane } from "./control-plane.js";
 import { MemoryControlStore } from "./memory-store.js";
+import type { ControlStore } from "./store.js";
 import type { Actor, Organization, Project } from "./types.js";
 
 export class FakePublisher implements DataPlanePublisher {
@@ -43,9 +44,15 @@ export class FakePublisher implements DataPlanePublisher {
   }
 }
 
+/** Tests build their store through this, so the same suites can run against Postgres. */
+let storeFactory: () => Promise<ControlStore> = () => Promise.resolve(new MemoryControlStore());
+export function useStoreFactory(factory: () => Promise<ControlStore>): void {
+  storeFactory = factory;
+}
+
 export interface World {
   readonly cp: ControlPlane;
-  readonly store: MemoryControlStore;
+  readonly store: ControlStore;
   readonly publisher: FakePublisher;
   readonly clock: { now: number };
   readonly orgA: Organization;
@@ -68,7 +75,7 @@ export const RULE = {
 export async function makeWorld(
   options: { rateLimit?: ConstructorParameters<typeof ControlPlane>[0]["rateLimit"] } = {},
 ): Promise<World> {
-  const store = new MemoryControlStore();
+  const store = await storeFactory();
   const publisher = new FakePublisher();
   const clock = { now: 1_700_000_000_000 };
   const cp = new ControlPlane({

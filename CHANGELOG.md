@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- `PostgresControlStore` (ADR-017): the control store on Postgres with Row Level Security. The control-plane test suite runs against it when `DATABASE_URL` is set.
 - `gatekeeper` command line tool (`packages/cli`): `init`, `validate`, `simulate` and `doctor`. See docs/CLI.md.
 - Grafana dashboard and monitoring guide (`infra/grafana-dashboard.json`, docs/MONITORING.md).
 

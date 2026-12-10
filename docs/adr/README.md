@@ -18,3 +18,4 @@ One file per significant decision. Status values: Proposed, Accepted, Superseded
 - ADR-014: Control-plane logic in a package
 - ADR-015: Public read-only decisions endpoint for the live replay
 - ADR-016: Dry-run mode for rules
+- ADR-017: Two database connections for the Postgres control store

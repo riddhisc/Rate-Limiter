@@ -635,7 +635,8 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 | Public website: live demo, attack lab, simulator, replay with live traffic | Built and deployed |
 | Decisions endpoint for live replay | Built, tested and deployed |
 | Benchmarks, threat model, runbooks, incident log | Written |
-| Dashboard UI, Postgres-backed control store, sign-in | Not built |
+| Postgres-backed control store (`PostgresControlStore`, ADR-017) | Built; the control-plane suite also runs against a real Postgres |
+| Dashboard UI and sign-in | Not built |
 | `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
 | Dry-run mode for rules | Built (ADR-016) |
 | Command line tool (`init`, `validate`, `simulate`, `doctor`) | Built (`packages/cli`); replay and pushing rules not built |
@@ -643,7 +644,7 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 ### Next steps
 
 1. Command line replay of recorded traffic and pushing rules (`init`, `validate`, `simulate` and `doctor` exist).
-2. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
+2. The dashboard with sign-in, so rules and keys are managed through a UI on top of the Postgres control store.
 3. A Grafana dashboard definition for the existing metrics.
 4. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.
 

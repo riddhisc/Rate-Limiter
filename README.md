@@ -302,7 +302,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 | `apps/api` | Fastify service: `/v1/check`, auth, rule matching, metrics, API docs, CORS |
 | `apps/worker` | BullMQ worker: rollups, retention, alerts |
 | `packages/sdk-js` | Client SDK with timeouts, circuit breaker, fallback limiter, Express and Next.js adapters |
-| `packages/control-plane` | Rule versioning, API keys, audit log, propagation to the data plane |
+| `packages/control-plane` | Rule versioning, API keys, audit log, propagation to the data plane, in-memory and Postgres stores |
 | `packages/db` | Postgres migrations and row-level security |
 | `examples/nextjs-saas` | A sample app protected by Gatekeeper, with an attack script |
 | `tests/integration` | End-to-end tests over real HTTP and real Redis |
@@ -314,7 +314,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 
 **Built and tested:** core limiting engine, API, SDK, command line tool ([docs/CLI.md](docs/CLI.md)), control-plane backend, live configuration, and the analytics worker. **Deployed:** public API and website with a live demo and simulator.
 
-**Still in progress:** the dashboard UI, the Postgres-backed control store with sign-in, and the remaining guides and runbooks.
+**Still in progress:** the dashboard UI with sign-in, and the remaining guides and runbooks.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for local setup, [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) for the main design ideas, [docs/PROPOSAL.md](docs/PROPOSAL.md) for the roadmap and [docs/adr](docs/adr) for the decisions. Full write-ups: [docs/APPLICATION-GUIDE.md](docs/APPLICATION-GUIDE.md) and [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md). To protect your own site, see [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md).
 
