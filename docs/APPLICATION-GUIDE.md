@@ -638,11 +638,11 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 | Dashboard UI, Postgres-backed control store, sign-in | Not built |
 | `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
 | Dry-run mode for rules | Built (ADR-016) |
-| Command line tool (`init`, `doctor`, `simulate`, replay) | Not built |
+| Command line tool (`init`, `validate`, `simulate`, `doctor`) | Built (`packages/cli`); replay and pushing rules not built |
 
 ### Next steps
 
-1. A command line tool for checks, replay and pushing rules.
+1. Command line replay of recorded traffic and pushing rules (`init`, `validate`, `simulate` and `doctor` exist).
 2. The dashboard with sign-in and the Postgres control store, so rules and keys are managed through a UI.
 3. A Grafana dashboard definition for the existing metrics.
 4. A 10-second recording of the Attack lab for the home page (a placeholder is in place), and a tagged release.

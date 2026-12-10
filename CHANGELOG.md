@@ -4,6 +4,10 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Added
+- `gatekeeper` command line tool (`packages/cli`): `init`, `validate`, `simulate` and `doctor`. See docs/CLI.md.
+- Grafana dashboard and monitoring guide (`infra/grafana-dashboard.json`, docs/MONITORING.md).
+
 ## [0.1.0] - 2026-12-10
 
 First tagged release. The data plane, SDK, control-plane logic, worker and public demo are in place. The dashboard UI, the Postgres-backed control store with sign-in and the command line tool are not built yet.
