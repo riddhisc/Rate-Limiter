@@ -1,0 +1,934 @@
+// The dashboard screens. Plain browser JavaScript with no build step: every piece of text is set
+// through text nodes and never parsed as markup, so values from the server cannot inject HTML.
+const root = document.getElementById("app");
+const state = { user: null, orgs: [], roles: new Map() };
+
+class ApiError extends Error {
+  constructor(status, body) {
+    super(body?.error?.message ?? `Request failed (${String(status)})`);
+    this.status = status;
+    this.code = body?.error?.code ?? "error";
+    this.issues = body?.error?.issues ?? [];
+    this.currentVersion = body?.error?.currentVersion;
+  }
+}
+
+async function api(method, path, body, headers = {}) {
+  const res = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: { ...(body === undefined ? {} : { "content-type": "application/json" }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  const data = text === "" ? null : JSON.parse(text);
+  if (!res.ok) {
+    if (res.status === 401 && !path.startsWith("/api/auth/")) {
+      state.user = null;
+      location.hash = "#/login";
+    }
+    throw new ApiError(res.status, data);
+  }
+  return data;
+}
+
+function h(tag, props = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === false || value === null || value === undefined) continue;
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
+    else if (key === "class") el.className = value;
+    else if (key in el) el[key] = value;
+    else el.setAttribute(key, String(value));
+  }
+  for (const kid of kids.flat(Infinity)) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(typeof kid === "object" ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+const link = (href, text) => h("a", { href }, text);
+const button = (text, onclick, cls = "") =>
+  h("button", { type: "button", class: cls, onclick }, text);
+const when = (ms) => new Date(ms).toLocaleString();
+
+function notice(kind, content) {
+  return h(
+    "div",
+    { class: `notice ${kind}`, role: kind === "error" ? "alert" : "status" },
+    content,
+  );
+}
+
+function errorNotice(error) {
+  if (!(error instanceof ApiError))
+    return notice("error", error instanceof Error ? error.message : "Something went wrong");
+  const parts = [error.message];
+  if (error.issues.length > 0)
+    parts.push(
+      h(
+        "ul",
+        {},
+        error.issues.map((i) => h("li", {}, `${i.path === "" ? "request" : i.path}: ${i.message}`)),
+      ),
+    );
+  return notice("error", parts);
+}
+
+/** Runs an action, showing its error (or a success note) in `slot`. */
+async function attempt(slot, action, success) {
+  slot.replaceChildren();
+  try {
+    const result = await action();
+    if (success) slot.append(notice("ok", success));
+    return result;
+  } catch (error) {
+    slot.append(errorNotice(error));
+    return undefined;
+  }
+}
+
+function field(label, input, hint) {
+  return h(
+    "div",
+    {},
+    h("label", {}, label, hint ? h("span", { class: "hint" }, ` ${hint}`) : null),
+    input,
+  );
+}
+
+function mount(...nodes) {
+  const header = h(
+    "header",
+    { class: "top" },
+    h("a", { class: "brand", href: "#/" }, "Gatekeeper"),
+    state.user
+      ? h(
+          "div",
+          { class: "who" },
+          h("span", {}, state.user.email),
+          button("Sign out", async () => {
+            await api("POST", "/api/auth/logout").catch(() => undefined);
+            state.user = null;
+            state.roles.clear();
+            location.hash = "#/login";
+          }),
+        )
+      : null,
+  );
+  root.replaceChildren(header, h("main", {}, nodes));
+}
+
+function crumbs(...items) {
+  return h(
+    "div",
+    { class: "crumbs" },
+    items.flatMap((item, i) => [i > 0 ? " / " : null, item]),
+  );
+}
+
+function table(headers, rows, emptyText) {
+  if (rows.length === 0) return h("p", { class: "empty" }, emptyText);
+  return h(
+    "table",
+    {},
+    h(
+      "thead",
+      {},
+      h(
+        "tr",
+        {},
+        headers.map((x) => h("th", {}, x)),
+      ),
+    ),
+    h(
+      "tbody",
+      {},
+      rows.map((cells) =>
+        h(
+          "tr",
+          {},
+          cells.map((c) => h("td", {}, c)),
+        ),
+      ),
+    ),
+  );
+}
+
+const slugify = (s) =>
+  s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+
+// ---- sign in --------------------------------------------------------------------------------
+function authPage(mode) {
+  const signup = mode === "signup";
+  const slot = h("div");
+  const email = h("input", { type: "email", autocomplete: "email", required: true });
+  const password = h("input", {
+    type: "password",
+    autocomplete: signup ? "new-password" : "current-password",
+    required: true,
+    minLength: signup ? 10 : 1,
+  });
+  const submit = h(
+    "button",
+    { type: "submit", class: "primary" },
+    signup ? "Create account" : "Sign in",
+  );
+  const form = h(
+    "form",
+    {
+      onsubmit: async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        const ok = await attempt(slot, () =>
+          api("POST", signup ? "/api/auth/signup" : "/api/auth/login", {
+            email: email.value,
+            password: password.value,
+          }),
+        );
+        submit.disabled = false;
+        if (ok) {
+          await loadMe();
+          location.hash = "#/";
+        }
+      },
+    },
+    field("Email", email),
+    field("Password", password, signup ? "(at least 10 characters)" : undefined),
+    slot,
+    h("div", { class: "actions" }, submit),
+  );
+  mount(
+    h(
+      "section",
+      { class: "card auth" },
+      h("h1", {}, signup ? "Create your account" : "Sign in"),
+      form,
+      h(
+        "p",
+        { class: "muted" },
+        signup ? "Already have an account? " : "New here? ",
+        link(signup ? "#/login" : "#/signup", signup ? "Sign in" : "Create an account"),
+      ),
+    ),
+  );
+}
+
+async function loadMe() {
+  const me = await api("GET", "/api/me");
+  state.user = me.user;
+  state.orgs = me.orgs;
+}
+
+// ---- organizations --------------------------------------------------------------------------
+async function orgsPage() {
+  await loadMe();
+  const slot = h("div");
+  const name = h("input", { required: true, maxLength: 120 });
+  const slug = h("input", { required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,62}" });
+  let edited = false;
+  slug.addEventListener("input", () => {
+    edited = true;
+  });
+  name.addEventListener("input", () => {
+    if (!edited) slug.value = slugify(name.value);
+  });
+  mount(
+    h("h1", {}, "Your organizations"),
+    h(
+      "section",
+      { class: "card" },
+      table(
+        ["Name", "Slug"],
+        state.orgs.map((o) => [link(`#/org/${o.id}`, o.name), h("code", {}, o.slug)]),
+        "You are not in an organization yet. Create one below.",
+      ),
+    ),
+    h(
+      "section",
+      { class: "card" },
+      h("h2", {}, "Create an organization"),
+      h(
+        "form",
+        {
+          onsubmit: async (event) => {
+            event.preventDefault();
+            const out = await attempt(slot, () =>
+              api("POST", "/api/orgs", { name: name.value, slug: slug.value }),
+            );
+            if (out) location.hash = `#/org/${out.org.id}`;
+          },
+        },
+        h(
+          "div",
+          { class: "row" },
+          field("Name", name),
+          field("Slug", slug, "(lowercase letters, digits, dashes)"),
+        ),
+        slot,
+        h("div", { class: "actions" }, h("button", { type: "submit", class: "primary" }, "Create")),
+      ),
+    ),
+  );
+}
+
+async function roleIn(orgId) {
+  if (state.roles.has(orgId)) return state.roles.get(orgId);
+  let role = "viewer";
+  try {
+    const { members } = await api("GET", `/api/orgs/${orgId}/members`);
+    role = members.find((m) => m.userId === state.user.id)?.role ?? "viewer";
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 403) throw error;
+  }
+  state.roles.set(orgId, role);
+  return role;
+}
+
+async function orgPage(orgId) {
+  await loadMe();
+  const org = state.orgs.find((o) => o.id === orgId);
+  if (!org) return mount(notice("error", "Organization not found"), link("#/", "Back"));
+  const role = await roleIn(orgId);
+  const canWrite = role !== "viewer";
+  const isOwner = role === "owner";
+  const base = `/api/orgs/${orgId}`;
+  const { projects } = await api("GET", `${base}/projects`);
+
+  const createSlot = h("div");
+  const pName = h("input", { required: true, maxLength: 120 });
+  const pSlug = h("input", { required: true, pattern: "[A-Za-z0-9_\\-]{1,64}" });
+  let edited = false;
+  pSlug.addEventListener("input", () => {
+    edited = true;
+  });
+  pName.addEventListener("input", () => {
+    if (!edited) pSlug.value = slugify(pName.value);
+  });
+
+  const sections = [
+    crumbs(link("#/", "Organizations"), org.name),
+    h("h1", {}, org.name),
+    h("p", { class: "muted" }, "Your role: ", h("span", { class: "pill" }, role)),
+    h(
+      "section",
+      { class: "card" },
+      h("h2", {}, "Projects"),
+      table(
+        ["Name", "Slug", "If Gatekeeper is unreachable"],
+        projects.map((p) => [
+          link(`#/org/${orgId}/p/${p.id}`, p.name),
+          h("code", {}, p.slug),
+          p.failMode === "open" ? "let requests through" : "block requests",
+        ]),
+        "No projects yet.",
+      ),
+      canWrite
+        ? h(
+            "form",
+            {
+              onsubmit: async (event) => {
+                event.preventDefault();
+                const out = await attempt(createSlot, () =>
+                  api("POST", `${base}/projects`, { name: pName.value, slug: pSlug.value }),
+                );
+                if (out) location.hash = `#/org/${orgId}/p/${out.project.id}`;
+              },
+            },
+            h("h2", {}, "New project"),
+            h("div", { class: "row" }, field("Name", pName), field("Slug", pSlug)),
+            createSlot,
+            h(
+              "div",
+              { class: "actions" },
+              h("button", { type: "submit", class: "primary" }, "Create project"),
+            ),
+          )
+        : h("p", { class: "muted" }, "Viewers can look but not change things."),
+    ),
+  ];
+  if (canWrite) sections.push(await membersSection(orgId, isOwner), await auditSection(orgId));
+  sections.push(
+    h(
+      "p",
+      { class: "muted" },
+      "Your user ID (share it so an owner can add you): ",
+      h("code", {}, state.user.id),
+    ),
+  );
+  mount(sections);
+}
+
+async function membersSection(orgId, isOwner) {
+  const base = `/api/orgs/${orgId}/members`;
+  const { members } = await api("GET", base);
+  const slot = h("div");
+  const userId = h("input", { placeholder: "User ID", required: true });
+  const role = h(
+    "select",
+    {},
+    ["viewer", "admin", "owner"].map((r) => h("option", { value: r }, r)),
+  );
+  const reload = () => router();
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "Members"),
+    table(
+      ["User ID", "Role", ""],
+      members.map((m) => [
+        h("code", {}, m.userId),
+        m.role,
+        isOwner && m.userId !== state.user.id
+          ? button(
+              "Remove",
+              async () => {
+                if (
+                  await attempt(slot, () =>
+                    api("DELETE", `${base}/${encodeURIComponent(m.userId)}`),
+                  )
+                )
+                  reload();
+              },
+              "danger",
+            )
+          : null,
+      ]),
+      "No members.",
+    ),
+    slot,
+    isOwner
+      ? h(
+          "form",
+          {
+            onsubmit: async (event) => {
+              event.preventDefault();
+              if (
+                await attempt(slot, () =>
+                  api("PUT", `${base}/${encodeURIComponent(userId.value.trim())}`, {
+                    role: role.value,
+                  }),
+                )
+              )
+                reload();
+            },
+          },
+          h("div", { class: "row" }, field("Add or change a member", userId), field("Role", role)),
+          h("div", { class: "actions" }, h("button", { type: "submit" }, "Save member")),
+        )
+      : null,
+  );
+}
+
+async function auditSection(orgId) {
+  const { entries } = await api("GET", `/api/orgs/${orgId}/audit?limit=25`);
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "Recent changes"),
+    table(
+      ["When", "Who", "What", "Target"],
+      entries.map((e) => [
+        when(e.at),
+        h("code", {}, e.actorId.slice(0, 8)),
+        e.action,
+        `${e.targetType} ${e.targetId.slice(0, 8)}`,
+      ]),
+      "Nothing yet.",
+    ),
+  );
+}
+
+// ---- project --------------------------------------------------------------------------------
+async function projectPage(orgId, projectId) {
+  await loadMe();
+  const org = state.orgs.find((o) => o.id === orgId);
+  if (!org) return mount(notice("error", "Organization not found"), link("#/", "Back"));
+  const role = await roleIn(orgId);
+  const canWrite = role !== "viewer";
+  const base = `/api/orgs/${orgId}/projects/${projectId}`;
+  const { project } = await api("GET", base);
+  mount(
+    crumbs(link("#/", "Organizations"), link(`#/org/${orgId}`, org.name), project.name),
+    h("h1", {}, project.name),
+    settingsSection(orgId, project, role, base),
+    await keysSection(base, canWrite),
+    await rulesSection(base, canWrite),
+    await listsSection(base, canWrite),
+  );
+}
+
+function settingsSection(orgId, project, role, base) {
+  const slot = h("div");
+  const name = h("input", { value: project.name, disabled: role === "viewer" });
+  const failMode = h(
+    "select",
+    { disabled: role === "viewer" },
+    h(
+      "option",
+      { value: "open", selected: project.failMode === "open" },
+      "Let requests through (fail open)",
+    ),
+    h(
+      "option",
+      { value: "closed", selected: project.failMode === "closed" },
+      "Block requests (fail closed)",
+    ),
+  );
+  const depth = h("input", {
+    type: "number",
+    min: 0,
+    max: 10,
+    value: String(project.trustedProxyDepth),
+    disabled: role === "viewer",
+  });
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "Settings"),
+    h(
+      "p",
+      { class: "muted" },
+      "Project ID: ",
+      h("code", {}, project.id),
+      " · config version ",
+      String(project.configVersion),
+    ),
+    h(
+      "div",
+      { class: "row" },
+      field("Name", name),
+      field("When Gatekeeper cannot decide", failMode),
+      field("Proxies in front of your app", depth, "(for client IP detection)"),
+    ),
+    slot,
+    role === "viewer"
+      ? null
+      : h(
+          "div",
+          { class: "actions" },
+          button(
+            "Save settings",
+            async () => {
+              await attempt(
+                slot,
+                () =>
+                  api("PATCH", base, {
+                    name: name.value,
+                    failMode: failMode.value,
+                    trustedProxyDepth: Number(depth.value),
+                  }),
+                "Saved. The change reaches the API within seconds.",
+              );
+            },
+            "primary",
+          ),
+          role === "owner"
+            ? button(
+                "Delete project",
+                async () => {
+                  if (!confirm(`Delete ${project.name}? Its keys stop working immediately.`))
+                    return;
+                  if (await attempt(slot, () => api("DELETE", base)))
+                    location.hash = `#/org/${orgId}`;
+                },
+                "danger",
+              )
+            : null,
+        ),
+  );
+}
+
+async function keysSection(base, canWrite) {
+  const { keys } = await api("GET", `${base}/keys`);
+  const slot = h("div");
+  const secret = h("div");
+  const label = h("input", { placeholder: "for example: production" });
+  const reload = () => router();
+  const showSecret = (title, key) => {
+    secret.replaceChildren(
+      notice("warn", [
+        h("strong", {}, title),
+        h("p", {}, "Copy it now. It is shown once and cannot be retrieved later."),
+        h("div", { class: "secret mono" }, key),
+        h(
+          "div",
+          { class: "actions" },
+          button("Copy", () => navigator.clipboard?.writeText(key)),
+        ),
+      ]),
+    );
+  };
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "API keys"),
+    secret,
+    table(
+      ["Key", "Label", "Status", ""],
+      keys.map((k) => [
+        h("code", {}, `${k.prefix}…`),
+        k.label || h("span", { class: "muted" }, "(none)"),
+        k.status === "active" && k.rotatingUntil
+          ? `rotating until ${when(k.rotatingUntil)}`
+          : k.status,
+        canWrite && k.status === "active"
+          ? h(
+              "span",
+              {},
+              button(
+                "Rotate",
+                async () => {
+                  const out = await attempt(slot, () => api("POST", `${base}/keys/${k.id}/rotate`));
+                  if (out) {
+                    showSecret("New key", out.key);
+                    slot.append(
+                      notice(
+                        "ok",
+                        `The old key keeps working until ${when(out.oldKeyValidUntil)}.`,
+                      ),
+                    );
+                  }
+                },
+                "link",
+              ),
+              button(
+                "Revoke",
+                async () => {
+                  if (!confirm("Revoke this key? Anything using it stops being protected.")) return;
+                  if (await attempt(slot, () => api("POST", `${base}/keys/${k.id}/revoke`)))
+                    reload();
+                },
+                "link",
+              ),
+            )
+          : null,
+      ]),
+      "No keys yet.",
+    ),
+    slot,
+    canWrite
+      ? h(
+          "div",
+          {},
+          h("div", { class: "row" }, field("Label", label)),
+          h(
+            "div",
+            { class: "actions" },
+            button(
+              "Create key",
+              async () => {
+                const out = await attempt(slot, () =>
+                  api("POST", `${base}/keys`, { label: label.value, scopes: ["check"] }),
+                );
+                if (out) {
+                  showSecret("Your new key", out.key);
+                  label.value = "";
+                }
+              },
+              "primary",
+            ),
+          ),
+        )
+      : null,
+  );
+}
+
+// ---- rules ----------------------------------------------------------------------------------
+const PRESETS = {
+  none: undefined,
+  repeat: {
+    challengeAfter: 2,
+    banAfter: 5,
+    decayMs: 600000,
+    banLadderMs: [60000, 600000, 3600000],
+  },
+};
+
+const describeRule = (r) =>
+  `${String(r.limit)} per ${String(r.windowMs / 1000)}s${r.burst ? `, burst ${String(r.burst)}` : ""}`;
+
+async function rulesSection(base, canWrite) {
+  const { rules } = await api("GET", `${base}/rules`);
+  const editor = h("div");
+  const open = (rule) => {
+    editor.replaceChildren(ruleEditor(base, rule));
+    editor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "Rules"),
+    table(
+      ["Rule", "Routes", "Limit", "Mode", "Version", ""],
+      rules.map((r) => [
+        h("strong", {}, r.key),
+        r.spec.routes.map((x) => h("div", {}, h("code", {}, x))),
+        `${r.spec.algorithm.replaceAll("_", " ")}: ${describeRule(r.spec)}`,
+        r.spec.mode === "dry_run" ? h("span", { class: "pill" }, "trial") : "enforcing",
+        String(r.version),
+        canWrite ? button(canWrite ? "Edit" : "View", () => open(r), "link") : null,
+      ]),
+      "No rules yet. Without a rule nothing is limited.",
+    ),
+    canWrite
+      ? h(
+          "div",
+          { class: "actions" },
+          button("New rule", () => open(null), "primary"),
+        )
+      : null,
+    editor,
+  );
+}
+
+function ruleEditor(base, existing) {
+  const spec = existing?.spec;
+  const slot = h("div");
+  const result = h("div");
+  const id = h("input", {
+    value: spec?.id ?? "",
+    disabled: Boolean(spec),
+    required: true,
+    pattern: "[A-Za-z0-9_\\-]{1,64}",
+  });
+  const routes = h("textarea", { value: (spec?.routes ?? ["/api/*"]).join("\n") });
+  const methods = h("input", {
+    value: (spec?.methods ?? []).join(", "),
+    placeholder: "all methods",
+  });
+  const algorithm = h(
+    "select",
+    {},
+    ["fixed_window", "sliding_window_counter", "token_bucket", "concurrency"].map((a) =>
+      h(
+        "option",
+        { value: a, selected: (spec?.algorithm ?? "sliding_window_counter") === a },
+        a.replaceAll("_", " "),
+      ),
+    ),
+  );
+  const limit = h("input", { type: "number", min: 1, value: String(spec?.limit ?? 100) });
+  const windowSeconds = h("input", {
+    type: "number",
+    min: 1,
+    value: String((spec?.windowMs ?? 60000) / 1000),
+  });
+  const burst = h("input", { type: "number", min: 0, value: String(spec?.burst ?? 0) });
+  const quota = h("input", {
+    type: "number",
+    min: 1,
+    value: spec?.monthlyQuota ? String(spec.monthlyQuota) : "",
+    placeholder: "none",
+  });
+  const mode = h(
+    "select",
+    {},
+    h("option", { value: "enforce", selected: spec?.mode !== "dry_run" }, "Enforce"),
+    h(
+      "option",
+      { value: "dry_run", selected: spec?.mode === "dry_run" },
+      "Trial (never blocks, only reports)",
+    ),
+  );
+  const preset = h(
+    "select",
+    { disabled: Boolean(spec) },
+    h("option", { value: "none" }, "Just limit requests"),
+    h("option", { value: "repeat" }, "Challenge, then ban repeat offenders"),
+  );
+  const pattern = h(
+    "select",
+    {},
+    ["attack", "steady", "burst"].map((p) => h("option", { value: p }, p)),
+  );
+
+  const build = () => {
+    const out = {
+      ...(spec ?? {}),
+      id: id.value.trim(),
+      routes: routes.value
+        .split("\n")
+        .map((x) => x.trim())
+        .filter(Boolean),
+      algorithm: algorithm.value,
+      limit: Number(limit.value),
+      windowMs: Math.round(Number(windowSeconds.value) * 1000),
+      burst: Number(burst.value || 0),
+      mode: mode.value,
+    };
+    const m = methods.value
+      .split(",")
+      .map((x) => x.trim().toUpperCase())
+      .filter(Boolean);
+    if (m.length > 0) out.methods = m;
+    else delete out.methods;
+    if (quota.value !== "") out.monthlyQuota = Number(quota.value);
+    else delete out.monthlyQuota;
+    if (!spec && PRESETS[preset.value]) out.penalty = PRESETS[preset.value];
+    return out;
+  };
+
+  const test = async () => {
+    result.replaceChildren();
+    const out = await attempt(slot, () =>
+      api("POST", `${base}/simulate`, {
+        rule: build(),
+        pattern: pattern.value,
+        subjects: 3,
+        ratePerSecond: 1,
+        durationMs: 60000,
+      }),
+    );
+    if (!out) return;
+    const s = out.summary;
+    result.replaceChildren(
+      notice("ok", [
+        `Simulated 3 clients for one minute (${pattern.value} traffic): ${String(s.total)} requests, ${String(s.allowed)} allowed, ${String(s.blocked)} blocked`,
+        s.firstBlockAtMs === null ? ". Nothing was blocked." : ".",
+      ]),
+    );
+  };
+
+  const save = async () => {
+    result.replaceChildren();
+    const rule = build();
+    const out = await attempt(
+      slot,
+      () =>
+        existing
+          ? api("PUT", `${base}/rules/${encodeURIComponent(rule.id)}`, rule, {
+              "if-match": String(existing.version),
+            })
+          : api("POST", `${base}/rules`, rule),
+      "Saved. The change reaches the API within seconds.",
+    );
+    if (out) setTimeout(() => router(), 800);
+  };
+
+  return h(
+    "div",
+    { class: "card" },
+    h("h2", {}, existing ? `Edit rule ${spec.id}` : "New rule"),
+    h("div", { class: "row" }, field("Name", id), field("Algorithm", algorithm)),
+    field("Routes", routes, "(one per line; * at the end matches everything below)"),
+    h("div", { class: "row" }, field("Methods", methods, "(comma separated)"), field("Mode", mode)),
+    h(
+      "div",
+      { class: "row" },
+      field("Limit", limit),
+      field("Per (seconds)", windowSeconds),
+      field("Burst", burst, "(token bucket)"),
+      field("Monthly quota", quota),
+    ),
+    field("Penalties", preset, existing ? "(kept as saved)" : undefined),
+    slot,
+    result,
+    h(
+      "div",
+      { class: "actions" },
+      button("Save rule", save, "primary"),
+      h("span", { class: "muted" }, "Try it first:"),
+      pattern,
+      button("Test", test),
+    ),
+  );
+}
+
+// ---- lists ----------------------------------------------------------------------------------
+const toLines = (entries) => entries.map((e) => `${e.type} ${e.value}`).join("\n");
+
+function fromLines(text) {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const [type, ...rest] = line.split(/\s+/);
+      return { type, value: rest.join(" ") };
+    });
+}
+
+async function listsSection(base, canWrite) {
+  const lists = await api("GET", `${base}/lists`);
+  const slot = h("div");
+  const allow = h("textarea", {
+    value: toLines(lists.allowlist),
+    disabled: !canWrite,
+    placeholder: "ip 203.0.113.0/24",
+  });
+  const deny = h("textarea", {
+    value: toLines(lists.denylist),
+    disabled: !canWrite,
+    placeholder: "ip 198.51.100.7",
+  });
+  return h(
+    "section",
+    { class: "card" },
+    h("h2", {}, "Allow and deny lists"),
+    h(
+      "p",
+      { class: "muted" },
+      "One entry per line: ",
+      h("code", {}, "ip"),
+      ", ",
+      h("code", {}, "api_key"),
+      " or ",
+      h("code", {}, "user"),
+      " followed by the value. IPs may be ranges like 10.0.0.0/8. A denied client is always blocked; an allowed one skips the rules.",
+    ),
+    h("div", { class: "row" }, field("Always allow", allow), field("Always block", deny)),
+    slot,
+    canWrite
+      ? h(
+          "div",
+          { class: "actions" },
+          button(
+            "Save lists",
+            () =>
+              attempt(
+                slot,
+                () =>
+                  api("PUT", `${base}/lists`, {
+                    allowlist: fromLines(allow.value),
+                    denylist: fromLines(deny.value),
+                  }),
+                "Saved.",
+              ),
+            "primary",
+          ),
+        )
+      : null,
+  );
+}
+
+// ---- routing --------------------------------------------------------------------------------
+async function router() {
+  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  try {
+    if (parts[0] === "login" || parts[0] === "signup") return authPage(parts[0]);
+    if (!state.user) {
+      try {
+        await loadMe();
+      } catch {
+        location.hash = "#/login";
+        return;
+      }
+    }
+    if (parts[0] === "org" && parts[1] && parts[2] === "p" && parts[3])
+      return await projectPage(parts[1], parts[3]);
+    if (parts[0] === "org" && parts[1]) return await orgPage(parts[1]);
+    return await orgsPage();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return;
+    mount(errorNotice(error), link("#/", "Back to start"));
+  }
+}
+
+window.addEventListener("hashchange", router);
+router();

@@ -48,4 +48,16 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`). A
 
 ## Not built yet
 
-The screens, email verification, password reset, and running the dashboard on Render.
+Email verification, password reset, and running the dashboard on Render.
+
+## The screens
+
+The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): sign in, organizations, projects, members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
+
+To try it with no Docker, Redis or Postgres:
+
+```
+pnpm --filter @gatekeeper/dashboard dev:memory
+```
+
+Then open http://localhost:3002. Data lives in memory and is lost on restart.

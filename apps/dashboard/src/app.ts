@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import {
@@ -56,6 +57,32 @@ interface Route {
 }
 
 export const COOKIE = "gk_session";
+
+const PAGE_HEADERS = {
+  "cache-control": "no-cache",
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "content-security-policy":
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+};
+
+/** The screens (apps/dashboard/public), read once at start-up. Only these exact paths are served. */
+function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
+  const pages = new Map<string, { type: string; body: Buffer }>();
+  const files: [string, string, string][] = [
+    ["/", "index.html", "text/html; charset=utf-8"],
+    ["/app.js", "app.js", "text/javascript; charset=utf-8"],
+    ["/style.css", "style.css", "text/css; charset=utf-8"],
+  ];
+  for (const [path, file, type] of files) {
+    try {
+      pages.set(path, { type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
+    } catch {
+      // running without the screens (for example in a stripped-down test setup): the API still works
+    }
+  }
+  return pages;
+}
 const MAX_BODY = 256 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES: readonly string[] = ["owner", "admin", "viewer"];
@@ -170,6 +197,7 @@ export function createApp(options: AppOptions): Server {
   const byAddress = new AttemptLimiter(30, 10 * 60_000, clock);
   const byAccount = new AttemptLimiter(10, 10 * 60_000, clock);
 
+  const pages = loadPages();
   const routes: Route[] = [];
   const route = (method: string, path: string, handler: Handler, open = false): void => {
     routes.push({ method, segments: path.split("/").filter((s) => s !== ""), handler, open });
@@ -512,6 +540,13 @@ export function createApp(options: AppOptions): Server {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
+      const page =
+        req.method === "GET" || req.method === "HEAD" ? pages.get(url.pathname) : undefined;
+      if (page !== undefined) {
+        res.writeHead(200, { "content-type": page.type, ...PAGE_HEADERS });
+        res.end(req.method === "HEAD" ? undefined : page.body);
+        return;
+      }
       const segments = url.pathname.split("/").filter((s) => s !== "");
       let matched: { route: Route; params: Record<string, string> } | undefined;
       let pathKnown = false;

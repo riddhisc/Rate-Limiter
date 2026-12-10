@@ -413,3 +413,33 @@ describe("helpers", () => {
     expect(limiter.retryAfterSeconds("e")).toBe(0); // dropped, not tracked
   });
 });
+
+describe("the screens", () => {
+  it("serves the page, script and styles with a strict content security policy", async () => {
+    const { base } = await start();
+    const page = await fetch(`${base}/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    const csp = page.headers.get("content-security-policy") ?? "";
+    expect(csp).toContain("script-src 'self'");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("unsafe-inline");
+    expect(await page.text()).toContain('src="/app.js"');
+    const script = await fetch(`${base}/app.js`);
+    expect(script.headers.get("content-type")).toContain("javascript");
+    expect(await script.text()).not.toContain("innerHTML");
+    expect((await fetch(`${base}/style.css`)).status).toBe(200);
+  });
+
+  it("serves nothing else from disk", async () => {
+    const { base } = await start();
+    for (const path of [
+      "/package.json",
+      "/../package.json",
+      "/%2e%2e/package.json",
+      "/src/app.ts",
+      "/index.html",
+    ])
+      expect([404, 405]).toContain((await fetch(`${base}${path}`)).status);
+  });
+});

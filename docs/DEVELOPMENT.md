@@ -78,4 +78,4 @@ psql $DATABASE_URL -c "select decision, sum(count) from rollup_1m group by 1"
 
 Built and tested: the core engine, the API, the SDK, the control-plane backend, live configuration, and the analytics worker (rollups, alerts, retention). Deployed: the public API and the website with a live demo.
 
-Not built yet: the dashboard screens (the server with sign-in exists), command line replay and pushing rules, and the remaining guides. The worker's BullMQ and `pg` wiring (`apps/worker/src/main.ts`) has no automated test of its own; the rollup logic it calls does. See the roadmap in [PROPOSAL.md](PROPOSAL.md).
+Not built yet: email verification and password reset, deploying the dashboard, command line replay and pushing rules, and the remaining guides. The worker's BullMQ and `pg` wiring (`apps/worker/src/main.ts`) has no automated test of its own; the rollup logic it calls does. See the roadmap in [PROPOSAL.md](PROPOSAL.md).

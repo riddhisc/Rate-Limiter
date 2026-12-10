@@ -314,7 +314,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 
 **Built and tested:** core limiting engine, API, SDK, command line tool ([docs/CLI.md](docs/CLI.md)), control-plane backend, live configuration, and the analytics worker. **Deployed:** public API and website with a live demo and simulator.
 
-**Still in progress:** the dashboard screens (the server and sign-in exist, see [docs/DASHBOARD-API.md](docs/DASHBOARD-API.md)), and the remaining guides and runbooks.
+**Still in progress:** email verification and password reset, deploying the dashboard, and the remaining guides and runbooks. The dashboard server and screens exist, see [docs/DASHBOARD-API.md](docs/DASHBOARD-API.md); try them with `pnpm --filter @gatekeeper/dashboard dev:memory`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for local setup, [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) for the main design ideas, [docs/PROPOSAL.md](docs/PROPOSAL.md) for the roadmap and [docs/adr](docs/adr) for the decisions. Full write-ups: [docs/APPLICATION-GUIDE.md](docs/APPLICATION-GUIDE.md) and [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md). To protect your own site, see [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md).
 

@@ -4,7 +4,11 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Changed
+- Dependabot no longer proposes major updates for vitest, typescript and vite, which must be upgraded together.
+
 ### Added
+- Dashboard screens (`apps/dashboard/public`) and a `dev:memory` script to try them locally with no services.
 - Dashboard server (`apps/dashboard`): email and password sign-in with server-side sessions, and the control plane over HTTP (organizations, members, projects, keys, versioned rules, lists, audit). See docs/DASHBOARD-API.md and ADR-018.
 - `PostgresControlStore` (ADR-017): the control store on Postgres with Row Level Security. The control-plane test suite runs against it when `DATABASE_URL` is set.
 - `gatekeeper` command line tool (`packages/cli`): `init`, `validate`, `simulate` and `doctor`. See docs/CLI.md.
