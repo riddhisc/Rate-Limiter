@@ -1,0 +1,415 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call */
+import type { AddressInfo } from "node:net";
+import type { Server } from "node:http";
+import { afterEach, describe, expect, it } from "vitest";
+import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
+import type { DataPlanePublisher } from "@gatekeeper/core";
+import { AttemptLimiter } from "./attempts.js";
+import { createApp, COOKIE } from "./app.js";
+import { MemoryAuthStore } from "./auth-store.js";
+import { AuthService } from "./auth.js";
+
+const RULE = {
+  id: "login",
+  routes: ["/api/login"],
+  algorithm: "fixed_window",
+  limit: 5,
+  windowMs: 60_000,
+};
+const PASSWORD = "a long enough password";
+
+const publisher: DataPlanePublisher = {
+  publishSnapshot: () => Promise.resolve(),
+  setKeyProjection: () => Promise.resolve(),
+  revokeKey: () => Promise.resolve(),
+};
+
+const servers: Server[] = [];
+afterEach(async () => {
+  await Promise.all(
+    servers.splice(0).map(
+      (s) =>
+        new Promise<void>((resolve) => {
+          s.close(() => {
+            resolve();
+          });
+        }),
+    ),
+  );
+});
+
+interface Reply {
+  status: number;
+  body: any;
+  headers: Headers;
+}
+
+async function start(options: { secureCookies?: boolean; origin?: string; depth?: number } = {}) {
+  const clock = { now: 1_700_000_000_000 };
+  const cp = new ControlPlane({
+    store: new MemoryControlStore(),
+    publisher,
+    pepper: "pepper",
+    clock: () => clock.now,
+  });
+  const auth = new AuthService({ store: new MemoryAuthStore(), clock: () => clock.now });
+  const server = createApp({
+    cp,
+    auth,
+    secureCookies: options.secureCookies ?? false,
+    clock: () => clock.now,
+    log: () => undefined,
+    ...(options.origin === undefined ? {} : { origin: options.origin }),
+    ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  servers.push(server);
+  const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+
+  const call = async (
+    method: string,
+    path: string,
+    init: { body?: unknown; cookie?: string; headers?: Record<string, string> } = {},
+  ): Promise<Reply> => {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
+        ...init.headers,
+      },
+      ...(init.body === undefined
+        ? {}
+        : { body: typeof init.body === "string" ? init.body : JSON.stringify(init.body) }),
+    });
+    const text = await res.text();
+    return {
+      status: res.status,
+      body: text === "" ? null : JSON.parse(text),
+      headers: res.headers,
+    };
+  };
+
+  const signUp = async (email: string): Promise<string> => {
+    const r = await call("POST", "/api/auth/signup", { body: { email, password: PASSWORD } });
+    expect(r.status).toBe(201);
+    return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+  };
+  return { clock, call, signUp, base };
+}
+
+describe("sign-in", () => {
+  it("signup sets an HttpOnly session cookie and /api/me recognises it", async () => {
+    const { call } = await start({ secureCookies: true });
+    const r = await call("POST", "/api/auth/signup", {
+      body: { email: "  Ada@Example.com ", password: PASSWORD },
+    });
+    expect(r.status).toBe(201);
+    expect(r.body.user.email).toBe("ada@example.com");
+    const setCookie = r.headers.get("set-cookie") ?? "";
+    for (const flag of ["HttpOnly", "SameSite=Lax", "Secure", "Path=/", `${COOKIE}=`])
+      expect(setCookie).toContain(flag);
+    const cookie = setCookie.split(";")[0] ?? "";
+    const me = await call("GET", "/api/me", { cookie });
+    expect(me.status).toBe(200);
+    expect(me.body).toEqual({ user: r.body.user, orgs: [] });
+    expect((await call("GET", "/api/me")).status).toBe(401);
+    expect((await call("GET", "/api/me", { cookie: `${COOKIE}=forged` })).status).toBe(401);
+  });
+
+  it("rejects weak input and duplicate accounts", async () => {
+    const { call, signUp } = await start();
+    const weak = await call("POST", "/api/auth/signup", {
+      body: { email: "not-an-email", password: "short" },
+    });
+    expect(weak.status).toBe(400);
+    expect(weak.body.error.issues.map((i: { path: string }) => i.path).sort()).toEqual([
+      "email",
+      "password",
+    ]);
+    await signUp("ada@example.com");
+    const dup = await call("POST", "/api/auth/signup", {
+      body: { email: "ADA@example.com", password: PASSWORD },
+    });
+    expect(dup.status).toBe(409);
+  });
+
+  it("login is the same failure for a wrong password and an unknown account", async () => {
+    const { call, signUp } = await start();
+    await signUp("ada@example.com");
+    const wrong = await call("POST", "/api/auth/login", {
+      body: { email: "ada@example.com", password: "wrong password!!" },
+    });
+    const unknown = await call("POST", "/api/auth/login", {
+      body: { email: "nobody@example.com", password: PASSWORD },
+    });
+    expect([wrong.status, unknown.status]).toEqual([401, 401]);
+    expect(wrong.body).toEqual(unknown.body);
+    const ok = await call("POST", "/api/auth/login", {
+      body: { email: "ada@example.com", password: PASSWORD },
+    });
+    expect(ok.status).toBe(200);
+  });
+
+  it("logout ends the session on the server, and sessions expire", async () => {
+    const { call, signUp, clock } = await start();
+    const cookie = await signUp("ada@example.com");
+    const out = await call("POST", "/api/auth/logout", { cookie });
+    expect(out.status).toBe(200);
+    expect(out.headers.get("set-cookie")).toContain("Max-Age=0");
+    expect((await call("GET", "/api/me", { cookie })).status).toBe(401);
+
+    const second = await signUp("bob@example.com");
+    expect((await call("GET", "/api/me", { cookie: second })).status).toBe(200);
+    clock.now += 15 * 86_400_000;
+    expect((await call("GET", "/api/me", { cookie: second })).status).toBe(401);
+  });
+
+  it("slows down password guessing per account, even with the right password afterwards", async () => {
+    const { call, signUp } = await start();
+    await signUp("ada@example.com");
+    for (let i = 0; i < 10; i++)
+      expect(
+        (
+          await call("POST", "/api/auth/login", {
+            body: { email: "ada@example.com", password: `guess number ${String(i)} xx` },
+          })
+        ).status,
+      ).toBe(401);
+    const blocked = await call("POST", "/api/auth/login", {
+      body: { email: "ada@example.com", password: PASSWORD },
+    });
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+  });
+});
+
+describe("request safety", () => {
+  it("refuses cross-site writes and accepts same-site ones", async () => {
+    const { call, signUp, base } = await start();
+    const cookie = await signUp("ada@example.com");
+    const evil = await call("POST", "/api/orgs", {
+      cookie,
+      body: { name: "X", slug: "xx" },
+      headers: { origin: "https://evil.example" },
+    });
+    expect(evil.status).toBe(403);
+    const fetchSite = await call("POST", "/api/orgs", {
+      cookie,
+      body: { name: "X", slug: "xx" },
+      headers: { "sec-fetch-site": "cross-site" },
+    });
+    expect(fetchSite.status).toBe(403);
+    const same = await call("POST", "/api/orgs", {
+      cookie,
+      body: { name: "X", slug: "xx" },
+      headers: { origin: base },
+    });
+    expect(same.status).toBe(201);
+  });
+
+  it("with a configured origin, only that origin may write", async () => {
+    const { call, signUp } = await start({ origin: "https://dash.example.com" });
+    const cookie = await signUp("ada@example.com");
+    const wrong = await call("POST", "/api/orgs", {
+      cookie,
+      body: { name: "X", slug: "xx" },
+      headers: { origin: "https://other.example.com" },
+    });
+    expect(wrong.status).toBe(403);
+    const right = await call("POST", "/api/orgs", {
+      cookie,
+      body: { name: "X", slug: "xx" },
+      headers: { origin: "https://dash.example.com" },
+    });
+    expect(right.status).toBe(201);
+  });
+
+  it("answers bad requests with clear errors", async () => {
+    const { call, signUp } = await start();
+    const cookie = await signUp("ada@example.com");
+    expect((await call("POST", "/api/orgs", { cookie, body: "{nope" })).status).toBe(400);
+    const text = await fetch(`${(await start()).base}/api/auth/login`, {
+      method: "POST",
+      headers: { "content-type": "text/plain" },
+      body: "hello",
+    });
+    expect(text.status).toBe(415);
+    expect((await call("GET", "/api/nothing", { cookie })).status).toBe(404);
+    expect((await call("DELETE", "/api/me", { cookie })).status).toBe(405);
+    expect((await call("GET", "/api/orgs/not-a-uuid/members", { cookie })).status).toBe(404);
+    expect((await call("POST", "/api/orgs", { cookie, body: [] })).status).toBe(400);
+    const big = await call("POST", "/api/orgs", {
+      cookie,
+      body: JSON.stringify({ name: "x".repeat(300_000), slug: "xx" }),
+    });
+    expect(big.status).toBe(413);
+    expect((await call("GET", "/healthz")).body).toEqual({ status: "ok" });
+  });
+});
+
+describe("the control plane over HTTP", () => {
+  it("runs a project from empty to a protected rule with versioning", async () => {
+    const { call, signUp } = await start();
+    const cookie = await signUp("ada@example.com");
+    const org = (await call("POST", "/api/orgs", { cookie, body: { name: "Acme", slug: "acme" } }))
+      .body.org;
+    const base = `/api/orgs/${String(org.id)}`;
+    expect((await call("GET", "/api/me", { cookie })).body.orgs).toEqual([org]);
+
+    const created = await call("POST", `${base}/projects`, {
+      cookie,
+      body: { slug: "shop", name: "Shop", failMode: "closed", trustedProxyDepth: 1 },
+    });
+    expect(created.status).toBe(201);
+    const pid = created.body.project.id as string;
+    expect(created.body.project).toMatchObject({ failMode: "closed", trustedProxyDepth: 1 });
+    expect(
+      (await call("PATCH", `${base}/projects/${pid}`, { cookie, body: { name: "Shop 2" } })).body
+        .project.name,
+    ).toBe("Shop 2");
+
+    const key = await call("POST", `${base}/projects/${pid}/keys`, {
+      cookie,
+      body: { label: "prod", scopes: ["check"] },
+    });
+    expect(key.status).toBe(201);
+    expect(key.headers.get("cache-control")).toBe("no-store");
+    expect(key.body.key).toMatch(/^gk_live_/);
+    const listed = JSON.stringify(await call("GET", `${base}/projects/${pid}/keys`, { cookie }));
+    expect(listed).not.toContain(key.body.key);
+    const rotated = await call(
+      "POST",
+      `${base}/projects/${pid}/keys/${String(key.body.apiKey.id)}/rotate`,
+      { cookie },
+    );
+    expect(rotated.status).toBe(200);
+    expect(rotated.body.key).not.toBe(key.body.key);
+
+    const rule = await call("POST", `${base}/projects/${pid}/rules`, { cookie, body: RULE });
+    expect(rule.status).toBe(201);
+    expect(rule.headers.get("etag")).toBe('"1"');
+    const noMatch = await call("PUT", `${base}/projects/${pid}/rules/login`, {
+      cookie,
+      body: { ...RULE, limit: 9 },
+    });
+    expect(noMatch.status).toBe(428);
+    const updated = await call("PUT", `${base}/projects/${pid}/rules/login`, {
+      cookie,
+      body: { ...RULE, limit: 9 },
+      headers: { "if-match": '"1"' },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get("etag")).toBe('"2"');
+    const stale = await call("PUT", `${base}/projects/${pid}/rules/login`, {
+      cookie,
+      body: { ...RULE, limit: 7 },
+      headers: { "if-match": "1" },
+    });
+    expect(stale.status).toBe(412);
+    expect(stale.body.error.currentVersion).toBe(2);
+    const invalid = await call("POST", `${base}/projects/${pid}/rules`, {
+      cookie,
+      body: { ...RULE, id: "bad", limit: -1 },
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error.issues.length).toBeGreaterThan(0);
+    const versions = await call("GET", `${base}/projects/${pid}/rules/login/versions`, { cookie });
+    expect(versions.body.versions.map((v: { spec: { limit: number } }) => v.spec.limit)).toEqual([
+      5, 9,
+    ]);
+
+    const sim = await call("POST", `${base}/projects/${pid}/simulate`, {
+      cookie,
+      body: { rule: RULE, pattern: "attack", subjects: 3, ratePerSecond: 0.05 },
+    });
+    expect(sim.body.summary.blocked).toBeGreaterThan(0);
+
+    const put = await call("PUT", `${base}/projects/${pid}/lists`, {
+      cookie,
+      body: { allowlist: [{ type: "ip", value: "10.0.0.0/8" }], denylist: [] },
+    });
+    expect(put.status).toBe(200);
+    expect((await call("GET", `${base}/projects/${pid}/lists`, { cookie })).body.allowlist).toEqual(
+      [{ type: "ip", value: "10.0.0.0/8" }],
+    );
+
+    const audit = await call("GET", `${base}/audit?limit=5`, { cookie });
+    expect(audit.body.entries.length).toBe(5);
+    expect(audit.body.entries[0].actorId).toBe(
+      (await call("GET", "/api/me", { cookie })).body.user.id,
+    );
+    const del = await call("DELETE", `${base}/projects/${pid}`, { cookie });
+    expect(del.status).toBe(200);
+    expect((await call("GET", `${base}/projects/${pid}`, { cookie })).status).toBe(404);
+  });
+
+  it("keeps organizations apart and enforces roles", async () => {
+    const { call, signUp } = await start();
+    const ada = await signUp("ada@example.com");
+    const bob = await signUp("bob@example.com");
+    const org = (
+      await call("POST", "/api/orgs", { cookie: ada, body: { name: "Acme", slug: "acme" } })
+    ).body.org;
+    const base = `/api/orgs/${String(org.id)}`;
+    const project = (
+      await call("POST", `${base}/projects`, { cookie: ada, body: { slug: "shop", name: "Shop" } })
+    ).body.project;
+
+    // a stranger is not a member
+    for (const path of ["/members", "/projects", `/projects/${String(project.id)}`, "/audit"])
+      expect((await call("GET", base + path, { cookie: bob })).status).toBe(403);
+    // naming the project through his own org finds nothing
+    const bobOrg = (
+      await call("POST", "/api/orgs", { cookie: bob, body: { name: "Bob", slug: "bobs" } })
+    ).body.org;
+    expect(
+      (
+        await call("GET", `/api/orgs/${String(bobOrg.id)}/projects/${String(project.id)}`, {
+          cookie: bob,
+        })
+      ).status,
+    ).toBe(404);
+
+    // a viewer can read but not write
+    const bobId = (await call("GET", "/api/me", { cookie: bob })).body.user.id as string;
+    const add = await call("PUT", `${base}/members/${bobId}`, {
+      cookie: ada,
+      body: { role: "viewer" },
+    });
+    expect(add.status).toBe(200);
+    expect((await call("GET", `${base}/projects`, { cookie: bob })).status).toBe(200);
+    expect(
+      (await call("POST", `${base}/projects`, { cookie: bob, body: { slug: "x1", name: "X" } }))
+        .status,
+    ).toBe(403);
+    expect(
+      (await call("PUT", `${base}/members/${bobId}`, { cookie: ada, body: { role: "king" } }))
+        .status,
+    ).toBe(400);
+  });
+});
+
+describe("helpers", () => {
+  it("limits attempts per window and forgets them afterwards", () => {
+    let now = 0;
+    const limiter = new AttemptLimiter(2, 1000, () => now);
+    limiter.record("k");
+    expect(limiter.retryAfterSeconds("k")).toBe(0);
+    limiter.record("k");
+    expect(limiter.retryAfterSeconds("k")).toBe(1);
+    expect(limiter.retryAfterSeconds("other")).toBe(0);
+    now = 1001;
+    expect(limiter.retryAfterSeconds("k")).toBe(0);
+    limiter.record("k");
+    limiter.reset("k");
+    expect(limiter.retryAfterSeconds("k")).toBe(0);
+  });
+
+  it("never grows past its key limit", () => {
+    const limiter = new AttemptLimiter(1, 60_000, () => 0, 3);
+    for (const k of ["a", "b", "c", "d", "e"]) limiter.record(k);
+    expect(limiter.retryAfterSeconds("a")).toBeGreaterThan(0);
+    expect(limiter.retryAfterSeconds("e")).toBe(0); // dropped, not tracked
+  });
+});

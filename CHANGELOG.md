@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- Dashboard server (`apps/dashboard`): email and password sign-in with server-side sessions, and the control plane over HTTP (organizations, members, projects, keys, versioned rules, lists, audit). See docs/DASHBOARD-API.md and ADR-018.
 - `PostgresControlStore` (ADR-017): the control store on Postgres with Row Level Security. The control-plane test suite runs against it when `DATABASE_URL` is set.
 - `gatekeeper` command line tool (`packages/cli`): `init`, `validate`, `simulate` and `doctor`. See docs/CLI.md.
 - Grafana dashboard and monitoring guide (`infra/grafana-dashboard.json`, docs/MONITORING.md).

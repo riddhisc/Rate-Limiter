@@ -67,6 +67,37 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@22.20.7)
 
+  apps/dashboard:
+    dependencies:
+      '@gatekeeper/control-plane':
+        specifier: workspace:*
+        version: link:../../packages/control-plane
+      '@gatekeeper/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      ioredis:
+        specifier: ^5.4.2
+        version: 5.11.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.2
+        version: 22.20.7
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.15
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@22.20.7)
+
   apps/worker:
     dependencies:
       '@gatekeeper/core':

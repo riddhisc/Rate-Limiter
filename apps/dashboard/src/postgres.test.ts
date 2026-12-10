@@ -1,0 +1,189 @@
+/* eslint-disable @typescript-eslint/no-unsafe-member-access */
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import { fileURLToPath } from "node:url";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ConflictError, ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
+import type { DataPlanePublisher } from "@gatekeeper/core";
+import { createApp } from "./app.js";
+import { PostgresAuthStore } from "./auth-store.js";
+import { AuthService } from "./auth.js";
+import { toSqlPool } from "./pg-adapter.js";
+
+/**
+ * Real Postgres: accounts, sessions and the whole HTTP API on top of the Postgres stores.
+ * CI provides DATABASE_URL (a superuser able to CREATE DATABASE). Without it this is skipped.
+ */
+const adminUrl = process.env.DATABASE_URL;
+const suite = adminUrl === undefined ? describe.skip : describe;
+
+const publisher: DataPlanePublisher = {
+  publishSnapshot: () => Promise.resolve(),
+  setKeyProjection: () => Promise.resolve(),
+  revokeKey: () => Promise.resolve(),
+};
+
+function psql(url: string, sql: string): string {
+  return execFileSync("psql", [url, "-X", "-q", "-t", "-A", "-v", "ON_ERROR_STOP=1", "-c", sql], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+}
+function failure(url: string, sql: string): string {
+  try {
+    psql(url, sql);
+  } catch (error) {
+    return String((error as { stderr?: unknown }).stderr ?? error);
+  }
+  throw new Error(`expected SQL to fail: ${sql}`);
+}
+
+suite("dashboard on a real Postgres", () => {
+  const dbName = `gk_dash_${randomBytes(4).toString("hex")}`;
+  let url = "";
+  let pool: InstanceType<typeof pg.Pool>;
+  const clock = { now: 1_700_000_000_000 };
+
+  beforeAll(async () => {
+    const admin = new URL(adminUrl ?? "");
+    psql(adminUrl ?? "", `CREATE DATABASE ${dbName}`);
+    admin.pathname = `/${dbName}`;
+    url = admin.toString();
+    const script = fileURLToPath(
+      new URL("../../../packages/db/scripts/migrate.sh", import.meta.url),
+    );
+    // Other test files create the shared role at the same moment; a collision is worth a retry.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        execFileSync("bash", [script], {
+          env: { ...process.env, DATABASE_URL: url },
+          stdio: "pipe",
+        });
+        break;
+      } catch (error) {
+        if (attempt === 4) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
+      }
+    }
+    pool = new pg.Pool({ connectionString: url, max: 8 });
+    pool.on("error", () => undefined);
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    psql(adminUrl ?? "", `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+  });
+
+  it("stores accounts and sessions, and only hashes of session tokens", async () => {
+    const auth = new AuthService({
+      store: new PostgresAuthStore(toSqlPool(pool)),
+      clock: () => clock.now,
+    });
+    const session = await auth.signUp("Ada@Example.com", "a long enough password");
+    expect((await auth.authenticate(session.token))?.email).toBe("ada@example.com");
+    expect(psql(url, "SELECT token_hash FROM sessions")).not.toContain(session.token);
+    expect(psql(url, "SELECT password_hash FROM users")).toMatch(/^scrypt\$/);
+    await expect(auth.signUp("ada@example.com", "another long password")).rejects.toThrow(
+      ConflictError,
+    );
+    const again = await auth.login("ADA@example.com", "a long enough password");
+    expect(again.token).not.toBe(session.token);
+    await auth.logout(session.token);
+    expect(await auth.authenticate(session.token)).toBeNull();
+
+    clock.now += 15 * 86_400_000;
+    expect(await auth.authenticate(again.token)).toBeNull();
+    expect(await auth.sweepExpired()).toBe(0); // authenticate already removed it
+    await auth.login("ada@example.com", "a long enough password");
+    clock.now += 15 * 86_400_000;
+    expect(await auth.sweepExpired()).toBe(1);
+  });
+
+  it("the app role can create accounts but not change or delete them", () => {
+    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET password_hash = 'x'")).toMatch(
+      /permission denied/,
+    );
+    expect(failure(url, "SET ROLE gatekeeper_app; DELETE FROM users")).toMatch(/permission denied/);
+    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE sessions SET user_id = 'x'")).toMatch(
+      /permission denied/,
+    );
+    expect(
+      failure(
+        url,
+        "INSERT INTO users (id, email, password_hash) VALUES ('u', 'MiXed@Case.com', 'h')",
+      ),
+    ).toMatch(/check constraint/);
+  });
+
+  it("serves the whole HTTP API from the Postgres stores", async () => {
+    const sql = toSqlPool(pool);
+    const cp = new ControlPlane({
+      store: new PostgresControlStore({ pool: sql, system: sql }),
+      publisher,
+      pepper: "pepper",
+    });
+    const server = createApp({
+      cp,
+      auth: new AuthService({ store: new PostgresAuthStore(sql) }),
+      secureCookies: false,
+      log: () => undefined,
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+      const send = async (method: string, path: string, body?: unknown, cookie?: string) => {
+        const res = await fetch(base + path, {
+          method,
+          headers: {
+            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...(cookie === undefined ? {} : { cookie }),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+        return { res, json: (await res.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+      };
+      const signup = await send("POST", "/api/auth/signup", {
+        email: "owner@example.com",
+        password: "a long enough password",
+      });
+      expect(signup.res.status).toBe(201);
+      const cookie = (signup.res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      const org = await send("POST", "/api/orgs", { name: "Acme", slug: "acme" }, cookie);
+      expect(org.res.status).toBe(201);
+      const prefix = `/api/orgs/${String(org.json.org.id)}`;
+      const project = await send(
+        "POST",
+        `${prefix}/projects`,
+        { slug: "shop", name: "Shop" },
+        cookie,
+      );
+      expect(project.res.status).toBe(201);
+      const pid = String(project.json.project.id);
+      const rule = await send(
+        "POST",
+        `${prefix}/projects/${pid}/rules`,
+        { id: "login", routes: ["/login"], algorithm: "fixed_window", limit: 5, windowMs: 60_000 },
+        cookie,
+      );
+      expect(rule.res.status).toBe(201);
+      const me = await send("GET", "/api/me", undefined, cookie);
+      expect(me.json.orgs).toHaveLength(1);
+      const other = await send("POST", "/api/auth/signup", {
+        email: "other@example.com",
+        password: "a long enough password",
+      });
+      const otherCookie = (other.res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      expect((await send("GET", `${prefix}/projects`, undefined, otherCookie)).res.status).toBe(
+        403,
+      );
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
+  });
+});
