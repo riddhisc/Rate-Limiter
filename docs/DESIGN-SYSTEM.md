@@ -244,5 +244,5 @@ The home page differs only at the top: the hero has the headline and the status 
 
 ### Open design items
 
-- The hero GIF slot is a placeholder until the 10-second Attack lab recording is supplied as `site/assets/attack-lab.gif`.
+- The hero shows `site/assets/attack-lab.gif` (a 10-second recording of the Attack lab, credential stuffing) in `.gifshot`. `.gifslot` is the dashed placeholder style kept for any future slot.
 - The dashboard (`apps/dashboard`) is not built yet; when it is, it should reuse these tokens so the product and the website look like one system.

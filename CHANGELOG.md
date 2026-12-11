@@ -8,6 +8,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 - Dependabot no longer proposes major updates for vitest, typescript and vite, which must be upgraded together.
 
 ### Added
+- Home page: a 10-second Attack lab recording (`site/assets/attack-lab.gif`) replaces the placeholder.
 - Dashboard deployment: `apps/dashboard/Dockerfile`, a `gatekeeper-dashboard` service and database in `render.yaml`, and `RUN_MIGRATIONS=true` so the server applies its own migrations on start. See docs/runbooks/deploy-dashboard.md.
 - Email confirmation and password reset (ADR-019): hashed single-use links (24 hours to confirm, 30 minutes to reset), rate limits, all sessions ended after a reset, Resend for sending and a console mode for development only. Migration `0004_email_tokens.sql`. Unconfirmed accounts cannot create organizations.
 - Dashboard screens (`apps/dashboard/public`) and a `dev:memory` script to try them locally with no services.

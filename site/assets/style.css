@@ -1400,6 +1400,22 @@ footer {
   gap: 16px;
   min-width: 0;
 }
+.gifshot {
+  margin: 0;
+}
+.gifshot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.gifshot figcaption {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .gifslot {
   margin: 0;
   padding: 22px 16px;
