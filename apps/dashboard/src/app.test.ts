@@ -57,6 +57,7 @@ async function start(options: { secureCookies?: boolean; origin?: string; depth?
     cp,
     auth,
     secureCookies: options.secureCookies ?? false,
+    requireVerifiedEmail: false, // email.test.ts covers the verification rules
     clock: () => clock.now,
     log: () => undefined,
     ...(options.origin === undefined ? {} : { origin: options.origin }),

@@ -1,6 +1,6 @@
 # Dashboard API
 
-`apps/dashboard` is the server behind the dashboard: sign-in plus the control plane over HTTP. It is JSON only; the screens are not built yet. See ADR-017 for the database connections and ADR-018 for sign-in.
+`apps/dashboard` is the server behind the dashboard: sign-in plus the control plane over HTTP. It is JSON only; it also serves the screens (below). See ADR-017 for the database connections, ADR-018 for sign-in and ADR-019 for email.
 
 ## Running it
 
@@ -12,14 +12,20 @@ KEY_PEPPER=<32+ random characters, same value the API uses>
 DASHBOARD_ORIGIN=https://dashboard.example.com         # the exact site origin; checked on writes
 COOKIE_SECURE=true                                     # default; set false only for local http
 TRUSTED_PROXY_DEPTH=1                                  # proxies in front of the server
+RESEND_API_KEY=re_...                                  # required in production; the server will not start without it
+EMAIL_FROM="Gatekeeper <no-reply@your-domain.com>"     # required with the key; the domain must be verified in Resend
+NODE_ENV=production                                    # production never uses console mode
+REQUIRE_VERIFIED_EMAIL=true                            # default; unconfirmed accounts cannot create organizations
 PORT=3002
 ```
+
+Without `RESEND_API_KEY` (and outside production) emails are printed to the server log instead of sent: handy locally, never used in production. `DASHBOARD_ORIGIN` is also the address used in emailed links.
 
 Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`). A background timer delivers queued changes to Redis every 5 seconds, finishes key rotations every minute and removes expired sessions hourly.
 
 ## Conventions
 
-- Every route except `/healthz`, sign-up and login needs the session cookie.
+- Every route except `/healthz`, sign-up, login, forgot, reset and verify needs the session cookie.
 - Writes need `Content-Type: application/json` and, from a browser, a same-origin request.
 - Errors look like `{ "error": { "code": "...", "message": "..." } }`. Validation errors add `issues: [{ path, message }]`.
 - Status codes: 400 invalid, 401 not signed in, 403 not allowed, 404 not found (also for another organization's ids), 409 conflict, 412 someone changed it, 422 reused Idempotency-Key, 428 If-Match missing, 429 slow down (with `Retry-After`).
@@ -31,6 +37,10 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`). A
 | Method and path | What it does | Role |
 | --- | --- | --- |
 | `POST /api/auth/signup`, `/login`, `/logout` | Create an account, sign in, sign out | none |
+| `POST /api/auth/forgot` | Email a reset link (always answers 202, for any address) | none |
+| `POST /api/auth/reset` | Set a new password with `{ token, password }`; ends all sessions | none |
+| `POST /api/auth/verify` | Confirm an address with `{ token }` | none |
+| `POST /api/auth/resend-verification` | Email a new confirmation link | any |
 | `GET /api/me` | The signed-in user and their organizations | any |
 | `POST /api/orgs` | Create an organization (the creator becomes owner) | any |
 | `GET /api/orgs/:org/members` | List members | admin |
@@ -48,7 +58,7 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`). A
 
 ## Not built yet
 
-Email verification, password reset, and running the dashboard on Render.
+Running the dashboard on Render.
 
 ## The screens
 

@@ -20,3 +20,4 @@ One file per significant decision. Status values: Proposed, Accepted, Superseded
 - ADR-016: Dry-run mode for rules
 - ADR-017: Two database connections for the Postgres control store
 - ADR-018: Email and password sign-in built into the dashboard server
+- ADR-019: Email confirmation and password reset

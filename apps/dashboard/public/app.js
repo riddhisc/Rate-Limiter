@@ -117,7 +117,28 @@ function mount(...nodes) {
         )
       : null,
   );
-  root.replaceChildren(header, h("main", {}, nodes));
+  root.replaceChildren(header, h("main", {}, state.user ? [verifyBanner(), nodes] : nodes));
+}
+
+/** Shown to a signed-in user whose email address is not confirmed yet. */
+function verifyBanner() {
+  if (!state.user || state.user.emailVerified) return null;
+  const slot = h("span");
+  return h(
+    "div",
+    { class: "notice warn", role: "status" },
+    `Confirm your email address: we sent a link to ${state.user.email}. `,
+    button("Send it again", async () => {
+      slot.replaceChildren();
+      try {
+        await api("POST", "/api/auth/resend-verification", {});
+        slot.append(" Sent, if it was not confirmed already.");
+      } catch (error) {
+        slot.append(` ${error instanceof Error ? error.message : "Could not send"}`);
+      }
+    }),
+    slot,
+  );
 }
 
 function crumbs(...items) {
@@ -215,8 +236,98 @@ function authPage(mode) {
         signup ? "Already have an account? " : "New here? ",
         link(signup ? "#/login" : "#/signup", signup ? "Sign in" : "Create an account"),
       ),
+      signup ? null : h("p", { class: "muted" }, link("#/forgot", "Forgot your password?")),
     ),
   );
+}
+
+function forgotPage() {
+  const slot = h("div");
+  const email = h("input", { type: "email", autocomplete: "email", required: true });
+  const form = h(
+    "form",
+    {
+      onsubmit: async (event) => {
+        event.preventDefault();
+        await attempt(
+          slot,
+          () => api("POST", "/api/auth/forgot", { email: email.value }),
+          "If that address has an account, a reset link is on its way. It works once and expires in 30 minutes.",
+        );
+      },
+    },
+    field("Email", email),
+    slot,
+    h(
+      "div",
+      { class: "actions" },
+      h("button", { type: "submit", class: "primary" }, "Send reset link"),
+    ),
+  );
+  mount(
+    h(
+      "section",
+      { class: "card auth" },
+      h("h1", {}, "Reset your password"),
+      form,
+      h("p", { class: "muted" }, link("#/login", "Back to sign in")),
+    ),
+  );
+}
+
+function resetPage(token) {
+  const slot = h("div");
+  const password = h("input", {
+    type: "password",
+    autocomplete: "new-password",
+    required: true,
+    minLength: 10,
+  });
+  const form = h(
+    "form",
+    {
+      onsubmit: async (event) => {
+        event.preventDefault();
+        const ok = await attempt(slot, () =>
+          api("POST", "/api/auth/reset", { token, password: password.value }),
+        );
+        if (ok) {
+          state.user = null;
+          form.replaceWith(
+            h(
+              "div",
+              {},
+              notice(
+                "ok",
+                "Password changed. You were signed out everywhere; sign in with the new one.",
+              ),
+              h("p", {}, link("#/login", "Go to sign in")),
+            ),
+          );
+        }
+      },
+    },
+    field("New password", password, "(at least 10 characters)"),
+    slot,
+    h(
+      "div",
+      { class: "actions" },
+      h("button", { type: "submit", class: "primary" }, "Set new password"),
+    ),
+  );
+  mount(h("section", { class: "card auth" }, h("h1", {}, "Choose a new password"), form));
+}
+
+async function verifyPage(token) {
+  const slot = h("div");
+  mount(h("section", { class: "card auth" }, h("h1", {}, "Confirming your email"), slot));
+  const ok = await attempt(
+    slot,
+    () => api("POST", "/api/auth/verify", { token }),
+    "Your email address is confirmed.",
+  );
+  if (ok) state.user = null; // reload the account on the next screen
+  slot.append(h("p", {}, link("#/", "Continue")));
 }
 
 async function loadMe() {
@@ -909,9 +1020,16 @@ async function listsSection(base, canWrite) {
 
 // ---- routing --------------------------------------------------------------------------------
 async function router() {
-  const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  const [path = "", query = ""] = location.hash.replace(/^#\/?/, "").split("?");
+  const parts = path.split("/").filter(Boolean);
+  const token = new URLSearchParams(query).get("token") ?? "";
+  // Keep the one-time token out of the address bar, history and later screenshots.
+  if (token !== "") history.replaceState(null, "", `#/${parts.join("/")}`);
   try {
     if (parts[0] === "login" || parts[0] === "signup") return authPage(parts[0]);
+    if (parts[0] === "forgot") return forgotPage();
+    if (parts[0] === "reset") return resetPage(token);
+    if (parts[0] === "verify") return await verifyPage(token);
     if (!state.user) {
       try {
         await loadMe();

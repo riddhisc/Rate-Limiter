@@ -16,7 +16,7 @@ The dashboard server has its own small email-and-password sign-in (`apps/dashboa
 - **The user id is the link.** Memberships already hold a text user id, so a different identity provider can replace this later without touching the control plane.
 
 ## Consequences
-- **No email verification and no password reset yet.** Anyone can register any email address, and a forgotten password cannot be recovered. Both need outgoing email and are the first things to add before real customers.
+- **Email verification and password reset were added in ADR-019.**
 - **Sign-up says when an email is taken.** That lets someone check whether an address has an account. Closing it needs email verification.
 - **We own the security of this code.** It is small and tested, but a maintained library would also get fixes we would otherwise have to write. If Better Auth or an OIDC provider is adopted later, only `auth.ts` and `auth-store.ts` change.
 - **The per-account limit can be used to lock someone out for ten minutes.** It is the usual trade for slowing down guessing, and the per-address limit does not help against that.

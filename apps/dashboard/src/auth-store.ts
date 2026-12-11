@@ -5,6 +5,18 @@ export interface UserRecord {
   readonly email: string;
   readonly passwordHash: string;
   readonly createdAt: number;
+  /** When the address was confirmed, or null while it is not. */
+  readonly emailVerifiedAt: number | null;
+}
+
+export type TokenPurpose = "verify" | "reset";
+
+export interface EmailTokenRecord {
+  readonly tokenHash: string;
+  readonly userId: string;
+  readonly purpose: TokenPurpose;
+  readonly createdAt: number;
+  readonly expiresAt: number;
 }
 
 export interface SessionRecord {
@@ -24,11 +36,28 @@ export interface AuthStore {
   findSession(tokenHash: string): Promise<SessionRecord | null>;
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(nowMs: number): Promise<number>;
+  deleteSessionsForUser(userId: string): Promise<number>;
+  setPassword(userId: string, passwordHash: string): Promise<void>;
+  markEmailVerified(userId: string, nowMs: number): Promise<void>;
+  createEmailToken(token: EmailTokenRecord): Promise<void>;
+  /**
+   * Atomically marks a token used and returns it, or null when it is unknown, of another purpose,
+   * already used or expired. Two requests with the same token cannot both succeed.
+   */
+  consumeEmailToken(
+    tokenHash: string,
+    purpose: TokenPurpose,
+    nowMs: number,
+  ): Promise<EmailTokenRecord | null>;
+  /** Removes a user's tokens (of one purpose, or all) so that older links stop working. */
+  deleteEmailTokens(userId: string, purpose?: TokenPurpose): Promise<void>;
+  deleteExpiredEmailTokens(nowMs: number): Promise<number>;
 }
 
 export class MemoryAuthStore implements AuthStore {
   private readonly users = new Map<string, UserRecord>();
   private readonly sessions = new Map<string, SessionRecord>();
+  private readonly tokens = new Map<string, EmailTokenRecord & { usedAt: number | null }>();
 
   createUser(user: UserRecord): Promise<void> {
     if ([...this.users.values()].some((u) => u.email === user.email))
@@ -52,6 +81,62 @@ export class MemoryAuthStore implements AuthStore {
   deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
     return Promise.resolve();
+  }
+  deleteSessionsForUser(userId: string): Promise<number> {
+    let removed = 0;
+    for (const [hash, s] of this.sessions)
+      if (s.userId === userId) {
+        this.sessions.delete(hash);
+        removed += 1;
+      }
+    return Promise.resolve(removed);
+  }
+  setPassword(userId: string, passwordHash: string): Promise<void> {
+    const user = this.users.get(userId);
+    if (user !== undefined) this.users.set(userId, { ...user, passwordHash });
+    return Promise.resolve();
+  }
+  markEmailVerified(userId: string, nowMs: number): Promise<void> {
+    const user = this.users.get(userId);
+    if (user !== undefined && user.emailVerifiedAt === null)
+      this.users.set(userId, { ...user, emailVerifiedAt: nowMs });
+    return Promise.resolve();
+  }
+  createEmailToken(token: EmailTokenRecord): Promise<void> {
+    this.tokens.set(token.tokenHash, { ...token, usedAt: null });
+    return Promise.resolve();
+  }
+  consumeEmailToken(
+    tokenHash: string,
+    purpose: TokenPurpose,
+    nowMs: number,
+  ): Promise<EmailTokenRecord | null> {
+    const t = this.tokens.get(tokenHash);
+    if (t === undefined || t.purpose !== purpose || t.usedAt !== null || t.expiresAt <= nowMs)
+      return Promise.resolve(null);
+    t.usedAt = nowMs; // no await between the check and this line, so it is atomic here
+    return Promise.resolve({
+      tokenHash: t.tokenHash,
+      userId: t.userId,
+      purpose: t.purpose,
+      createdAt: t.createdAt,
+      expiresAt: t.expiresAt,
+    });
+  }
+  deleteEmailTokens(userId: string, purpose?: TokenPurpose): Promise<void> {
+    for (const [hash, t] of this.tokens)
+      if (t.userId === userId && (purpose === undefined || t.purpose === purpose))
+        this.tokens.delete(hash);
+    return Promise.resolve();
+  }
+  deleteExpiredEmailTokens(nowMs: number): Promise<number> {
+    let removed = 0;
+    for (const [hash, t] of this.tokens)
+      if (t.expiresAt <= nowMs) {
+        this.tokens.delete(hash);
+        removed += 1;
+      }
+    return Promise.resolve(removed);
   }
   deleteExpiredSessions(nowMs: number): Promise<number> {
     let removed = 0;
@@ -128,7 +213,9 @@ export class PostgresAuthStore implements AuthStore {
   private async findUser(column: "id" | "email", value: string): Promise<UserRecord | null> {
     const { rows } = await this.run((q) =>
       q.query(
-        `SELECT id, email, password_hash, ${ms("created_at")} AS created_at FROM users WHERE ${column} = $1`,
+        `SELECT id, email, password_hash, ${ms("created_at")} AS created_at,
+                CASE WHEN email_verified_at IS NULL THEN NULL ELSE ${ms("email_verified_at")} END AS email_verified_at
+         FROM users WHERE ${column} = $1`,
         [value],
       ),
     );
@@ -140,6 +227,7 @@ export class PostgresAuthStore implements AuthStore {
           email: text(row, "email"),
           passwordHash: text(row, "password_hash"),
           createdAt: num(row, "created_at"),
+          emailVerifiedAt: row.email_verified_at === null ? null : num(row, "email_verified_at"),
         };
   }
   findUserByEmail(email: string): Promise<UserRecord | null> {
@@ -186,6 +274,88 @@ export class PostgresAuthStore implements AuthStore {
     const { rows } = await this.run((q) =>
       q.query(
         "DELETE FROM sessions WHERE expires_at <= to_timestamp($1::float8 / 1000.0) RETURNING 1 AS gone",
+        [nowMs],
+      ),
+    );
+    return rows.length;
+  }
+
+  async deleteSessionsForUser(userId: string): Promise<number> {
+    const { rows } = await this.run((q) =>
+      q.query("DELETE FROM sessions WHERE user_id = $1 RETURNING 1 AS gone", [userId]),
+    );
+    return rows.length;
+  }
+
+  async setPassword(userId: string, passwordHash: string): Promise<void> {
+    await this.run((q) =>
+      q.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]),
+    );
+  }
+
+  async markEmailVerified(userId: string, nowMs: number): Promise<void> {
+    await this.run((q) =>
+      q.query(
+        `UPDATE users SET email_verified_at = to_timestamp($2::float8 / 1000.0)
+         WHERE id = $1 AND email_verified_at IS NULL`,
+        [userId, nowMs],
+      ),
+    );
+  }
+
+  async createEmailToken(t: EmailTokenRecord): Promise<void> {
+    await this.run((q) =>
+      q.query(
+        `INSERT INTO email_tokens (token_hash, user_id, purpose, created_at, expires_at)
+         VALUES ($1, $2, $3, to_timestamp($4::float8 / 1000.0), to_timestamp($5::float8 / 1000.0))`,
+        [t.tokenHash, t.userId, t.purpose, t.createdAt, t.expiresAt],
+      ),
+    );
+  }
+
+  async consumeEmailToken(
+    tokenHash: string,
+    purpose: TokenPurpose,
+    nowMs: number,
+  ): Promise<EmailTokenRecord | null> {
+    // One statement: the row is claimed and read back together, so a second request finds nothing.
+    const { rows } = await this.run((q) =>
+      q.query(
+        `UPDATE email_tokens SET used_at = to_timestamp($3::float8 / 1000.0)
+         WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL
+           AND expires_at > to_timestamp($3::float8 / 1000.0)
+         RETURNING token_hash, user_id, purpose, ${ms("created_at")} AS created_at,
+                   ${ms("expires_at")} AS expires_at`,
+        [tokenHash, purpose, nowMs],
+      ),
+    );
+    const row = rows[0];
+    return row === undefined
+      ? null
+      : {
+          tokenHash: text(row, "token_hash"),
+          userId: text(row, "user_id"),
+          purpose,
+          createdAt: num(row, "created_at"),
+          expiresAt: num(row, "expires_at"),
+        };
+  }
+
+  async deleteEmailTokens(userId: string, purpose?: TokenPurpose): Promise<void> {
+    await this.run((q) =>
+      purpose === undefined
+        ? q.query("DELETE FROM email_tokens WHERE user_id = $1", [userId])
+        : q.query("DELETE FROM email_tokens WHERE user_id = $1 AND purpose = $2", [
+            userId,
+            purpose,
+          ]),
+    );
+  }
+
+  async deleteExpiredEmailTokens(nowMs: number): Promise<number> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        "DELETE FROM email_tokens WHERE expires_at <= to_timestamp($1::float8 / 1000.0) RETURNING 1 AS gone",
         [nowMs],
       ),
     );

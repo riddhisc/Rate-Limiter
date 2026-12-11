@@ -101,8 +101,14 @@ suite("dashboard on a real Postgres", () => {
     expect(await auth.sweepExpired()).toBe(1);
   });
 
-  it("the app role can create accounts but not change or delete them", () => {
-    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET password_hash = 'x'")).toMatch(
+  it("the app role can create accounts and change only a password and the confirmed time", () => {
+    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET email = 'x'")).toMatch(
+      /permission denied/,
+    );
+    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET id = 'x'")).toMatch(
+      /permission denied/,
+    );
+    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE email_tokens SET user_id = 'x'")).toMatch(
       /permission denied/,
     );
     expect(failure(url, "SET ROLE gatekeeper_app; DELETE FROM users")).toMatch(/permission denied/);
@@ -117,6 +123,44 @@ suite("dashboard on a real Postgres", () => {
     ).toMatch(/check constraint/);
   });
 
+  it("verifies email and resets passwords on Postgres, each link working once", async () => {
+    const sql = toSqlPool(pool);
+    const sent: string[] = [];
+    const auth = new AuthService({
+      store: new PostgresAuthStore(sql),
+      mailer: { send: (m) => Promise.resolve(void sent.push(m.text)) },
+      baseUrl: "https://dash.test",
+      clock: () => clock.now,
+    });
+    const tokenOf = (text: string): string => /token=([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? "";
+    const session = await auth.signUp("grace@example.com", "a long enough password");
+    expect(session.user.emailVerified).toBe(false);
+    await auth.requestEmailVerification(session.user.id);
+    const verify = tokenOf(sent[0] ?? "");
+    expect(psql(url, "SELECT count(*) FROM email_tokens WHERE token_hash = '" + verify + "'")).toBe(
+      "0",
+    );
+    expect(await auth.verifyEmail(verify)).toBe(true);
+    expect(await auth.verifyEmail(verify)).toBe(false);
+    expect((await auth.authenticate(session.token))?.emailVerified).toBe(true);
+
+    await auth.requestPasswordReset("grace@example.com");
+    const reset = tokenOf(sent[1] ?? "");
+    const both = await Promise.all([
+      auth.resetPassword(reset, "brand new password"),
+      auth.resetPassword(reset, "another new password"),
+    ]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await auth.authenticate(session.token)).toBeNull();
+    await auth.login("grace@example.com", both[0] ? "brand new password" : "another new password");
+
+    await auth.requestPasswordReset("grace@example.com");
+    clock.now += 31 * 60_000;
+    expect(await auth.resetPassword(tokenOf(sent[2] ?? ""), "late password here")).toBe(false);
+    expect(await auth.sweepExpired()).toBeGreaterThanOrEqual(0);
+    expect(psql(url, "SELECT count(*) FROM email_tokens WHERE used_at IS NULL")).toBe("0");
+  });
+
   it("serves the whole HTTP API from the Postgres stores", async () => {
     const sql = toSqlPool(pool);
     const cp = new ControlPlane({
@@ -128,6 +172,7 @@ suite("dashboard on a real Postgres", () => {
       cp,
       auth: new AuthService({ store: new PostgresAuthStore(sql) }),
       secureCookies: false,
+      requireVerifiedEmail: false,
       log: () => undefined,
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

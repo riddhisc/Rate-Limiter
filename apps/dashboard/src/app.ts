@@ -28,6 +28,10 @@ export interface AppOptions {
   readonly secureCookies: boolean;
   /** How many proxies sit in front of this server. 0 trusts only the socket address. */
   readonly trustedProxyDepth?: number;
+  /** Refuse creating organizations until the account's email is confirmed. Default true. */
+  readonly requireVerifiedEmail?: boolean;
+  /** Runs sending work after the response is written, so its timing cannot reveal anything. */
+  readonly settle?: (work: Promise<void>) => void;
   readonly clock?: () => number;
   readonly log?: (message: string, error: unknown) => void;
 }
@@ -196,6 +200,19 @@ export function createApp(options: AppOptions): Server {
   // Per address: any sign-up or login attempt. Per account: failed logins only.
   const byAddress = new AttemptLimiter(30, 10 * 60_000, clock);
   const byAccount = new AttemptLimiter(10, 10 * 60_000, clock);
+  // Emails: at most 10 requests per address and 3 emails per mailbox in an hour, and 20 token
+  // submissions per address in 10 minutes. Counted whether or not the account exists.
+  const mailByAddress = new AttemptLimiter(10, 3_600_000, clock);
+  const mailByEmail = new AttemptLimiter(3, 3_600_000, clock);
+  const tokenByAddress = new AttemptLimiter(20, 10 * 60_000, clock);
+  const requireVerified = options.requireVerifiedEmail ?? true;
+  const settle =
+    options.settle ??
+    ((work: Promise<void>): void => {
+      work.catch((error: unknown) => {
+        log("sending an email failed", error);
+      });
+    });
 
   const pages = loadPages();
   const routes: Route[] = [];
@@ -220,8 +237,8 @@ export function createApp(options: AppOptions): Server {
     return attrs.join("; ");
   };
 
-  const throttle = (ip: string): void => {
-    const wait = byAddress.retryAfterSeconds(ip);
+  const throttle = (ip: string, limiter: AttemptLimiter = byAddress): void => {
+    const wait = limiter.retryAfterSeconds(ip);
     if (wait > 0)
       throw new HttpProblem(
         429,
@@ -243,6 +260,7 @@ export function createApp(options: AppOptions): Server {
       byAddress.record(ctx.ip);
       const b = obj(ctx.body);
       const session = await auth.signUp(reqStr(b, "email"), reqStr(b, "password"));
+      settle(auth.requestEmailVerification(session.user.id));
       return json(
         201,
         { user: session.user },
@@ -291,6 +309,62 @@ export function createApp(options: AppOptions): Server {
     true,
   );
 
+  // ---- email confirmation and password reset -----------------------------------------------
+  // The answers here never depend on whether an address has an account.
+  route(
+    "POST",
+    "/api/auth/forgot",
+    (ctx) => {
+      throttle(ctx.ip, mailByAddress);
+      mailByAddress.record(ctx.ip);
+      const email = reqStr(obj(ctx.body), "email").trim().toLowerCase();
+      if (email.length <= 254 && mailByEmail.retryAfterSeconds(email) === 0) {
+        mailByEmail.record(email);
+        settle(auth.requestPasswordReset(email));
+      }
+      return Promise.resolve(json(202, { ok: true }));
+    },
+    true,
+  );
+
+  route(
+    "POST",
+    "/api/auth/reset",
+    async (ctx) => {
+      throttle(ctx.ip, tokenByAddress);
+      tokenByAddress.record(ctx.ip);
+      const b = obj(ctx.body);
+      if (!(await auth.resetPassword(reqStr(b, "token"), reqStr(b, "password"))))
+        throw new HttpProblem(400, "invalid_token", "this link is invalid or has expired");
+      return json(200, { ok: true }, { "set-cookie": cookie("", null) });
+    },
+    true,
+  );
+
+  // A POST, not a GET, so a mail scanner that opens the link cannot use it up.
+  route(
+    "POST",
+    "/api/auth/verify",
+    async (ctx) => {
+      throttle(ctx.ip, tokenByAddress);
+      tokenByAddress.record(ctx.ip);
+      if (!(await auth.verifyEmail(reqStr(obj(ctx.body), "token"))))
+        throw new HttpProblem(400, "invalid_token", "this link is invalid or has expired");
+      return json(200, { ok: true });
+    },
+    true,
+  );
+
+  route("POST", "/api/auth/resend-verification", (ctx) => {
+    throttle(ctx.ip, mailByAddress);
+    mailByAddress.record(ctx.ip);
+    if (!ctx.user.emailVerified && mailByEmail.retryAfterSeconds(ctx.user.email) === 0) {
+      mailByEmail.record(ctx.user.email);
+      settle(auth.requestEmailVerification(ctx.user.id));
+    }
+    return Promise.resolve(json(202, { ok: true }));
+  });
+
   route("POST", "/api/auth/logout", async (ctx) => {
     await auth.logout(ctx.token);
     return json(200, { ok: true }, { "set-cookie": cookie("", null) });
@@ -302,6 +376,8 @@ export function createApp(options: AppOptions): Server {
 
   // ---- organizations and members -----------------------------------------------------------
   route("POST", "/api/orgs", async (ctx) => {
+    if (requireVerified && !ctx.user.emailVerified)
+      throw new HttpProblem(403, "email_not_verified", "confirm your email address first");
     const b = obj(ctx.body);
     const org = await cp.createOrg(ctx.user.id, reqStr(b, "name"), reqStr(b, "slug"));
     return json(201, { org });
@@ -593,7 +669,7 @@ export function createApp(options: AppOptions): Server {
         params: matched.params,
         query: url.searchParams,
         body,
-        user: user ?? { id: "", email: "" },
+        user: user ?? { id: "", email: "", emailVerified: false },
         ip,
         token,
         req,

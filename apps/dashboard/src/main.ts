@@ -7,6 +7,7 @@ import { createApp } from "./app.js";
 import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { IoRedisClient } from "./ioredis-client.js";
+import { createMailer, isProduction } from "./mailer.js";
 import { toSqlPool } from "./pg-adapter.js";
 
 function requireEnv(name: string): string {
@@ -26,15 +27,24 @@ const cp = new ControlPlane({
   publisher: new RedisDataPlanePublisher(new IoRedisClient(redis)),
   pepper: requireEnv("KEY_PEPPER"),
 });
-const auth = new AuthService({ store: new PostgresAuthStore(toSqlPool(appPool)) });
-
 const origin = process.env.DASHBOARD_ORIGIN;
+// Emailed links need the public address; in production the server also needs a real email sender.
+if (isProduction(process.env) && (origin === undefined || origin === ""))
+  throw new Error("missing required env var DASHBOARD_ORIGIN (used in emailed links)");
+const mailer = createMailer(process.env); // throws in production without RESEND_API_KEY
+const auth = new AuthService({
+  store: new PostgresAuthStore(toSqlPool(appPool)),
+  mailer,
+  ...(origin === undefined || origin === "" ? {} : { baseUrl: origin }),
+});
+
 const server = createApp({
   cp,
   auth,
   ...(origin === undefined || origin === "" ? {} : { origin }),
   secureCookies: process.env.COOKIE_SECURE !== "false",
   trustedProxyDepth: Number(process.env.TRUSTED_PROXY_DEPTH ?? 0),
+  requireVerifiedEmail: process.env.REQUIRE_VERIFIED_EMAIL !== "false",
 });
 
 const every = (ms: number, name: string, job: () => Promise<unknown>): void => {
