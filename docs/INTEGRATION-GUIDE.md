@@ -174,7 +174,7 @@ A full working Next.js app is in `examples/nextjs-saas`, with an attack script a
 
 **Other frameworks** (Hono, Cloudflare Workers, anything using `Request` and `Response`): use `guard(gatekeeper, request)`. It returns `response` (a 429 to send back, or `null`) and the headers to add.
 
-**Installing the SDK.** `npm install @riddhisc/gatekeeper-sdk` (it installs `@riddhisc/gatekeeper-core` with it). Releases are published from GitHub Actions with provenance; see [runbooks/publish-npm.md](runbooks/publish-npm.md). If npm says the package is not found, the first release has not been published yet: use option B, which needs nothing installed.
+**Installing the SDK.** `npm install @riddhisc/gatekeeper-sdk` (it installs `@riddhisc/gatekeeper-core` with it). Releases are published from GitHub Actions with provenance; see [runbooks/publish-npm.md](runbooks/publish-npm.md). Option B needs nothing installed.
 
 ### Option B: plain HTTP (any language)
 
