@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Use it in your project | Gatekeeper</title>
+    <meta
+      name="description"
+      content="Copy-paste steps to put Gatekeeper rate limiting in front of your own server or API."
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5eff'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <script src="assets/theme-init.js"></script>
+    <link rel="stylesheet" href="assets/style.css?v=5" />
+    <script type="speculationrules">
+      { "prefetch": [{ "where": { "href_matches": "/*" }, "eagerness": "moderate" }] }
+    </script>
+  </head>
+  <body>
+    <header class="nav" id="nav">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Gatekeeper home"
+          ><span class="logo"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.2"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3l7 2.6v5.4c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V5.6z" /></svg
+          ></span>
+          Gatekeeper</a
+        >
+        <nav class="links" id="navLinks" aria-label="Main">
+          <a href="live.html">Live demo</a><a href="attack-lab.html">Attack lab</a
+          ><a href="simulator.html">Simulator</a><a href="replay.html">Replay</a
+          ><a href="architecture.html">Architecture</a
+          ><a href="integrate.html" aria-current="page">Use it</a
+          ><a href="https://gatekeeper-api-f0xw.onrender.com/docs" target="_blank" rel="noopener"
+            >API docs</a
+          >
+        </nav>
+        <div class="nav-actions">
+          <button
+            class="theme-btn"
+            id="themeBtn"
+            type="button"
+            aria-label="Switch between light and dark mode"
+            title="Switch light or dark"
+          >
+            <svg
+              class="i-moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+            <svg
+              class="i-sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              />
+            </svg></button
+          ><button
+            class="menu-btn"
+            id="menuBtn"
+            type="button"
+            aria-label="Open menu"
+            aria-expanded="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="top">
+      <section class="page" id="integrate">
+        <div class="wrap">
+          <p class="eyebrow">Use it in your project</p>
+          <h1 class="page-title">Put Gatekeeper in front of your own server</h1>
+          <p class="sub">
+            Four steps: get a key, write a rule, add a few lines of code, check it works. Every code
+            box has a copy button.
+          </p>
+          <div class="note warn">
+            <b>It needs a server.</b> A limit has to be enforced where visitors cannot edit it, so
+            the check runs in your backend or API, never in browser code. A purely static site (like
+            this one on GitHub Pages) needs a small backend or serverless function in front of
+            whatever it calls. Keep the key in a server environment variable, never in the page or
+            in git.
+          </div>
+        </div>
+      </section>
+      <section class="alt" id="steps">
+        <div class="wrap">
+          <h2>1. Run your API and get a key</h2>
+          <p class="sub">
+            The public demo key only works for the demo project, so you run your own API. This
+            starts one on your machine (needs Docker, Node 22 and pnpm). To host it, the repository
+            has a <code>Dockerfile</code> and a <code>render.yaml</code>.
+          </p>
+          <div class="term">
+            <div class="bar2">
+              <i></i><i></i><i></i><span>terminal</span
+              ><button class="copy" type="button">Copy</button>
+            </div>
+            <pre><code class="plain">git clone https://github.com/riddhisc/Rate-Limiter.git
+cd Rate-Limiter
+pnpm install
+docker compose -f infra/docker-compose.yml up -d redis
+export KEY_PEPPER=dev-pepper CHALLENGE_SECRET=dev-secret
+pnpm --filter @gatekeeper/api seed mysite
+pnpm --filter @gatekeeper/api dev</code></pre>
+          </div>
+
+          <p class="hint">
+            The seed command prints your key once (<code>gk_test_...</code>). Copy it straight away:
+            only a hash is stored. The API listens on <code>http://localhost:3001</code>. On
+            Windows, use <code>set</code> instead of <code>export</code>.
+          </p>
+
+          <h2 style="margin-top: 40px">2. Write a rule</h2>
+          <p class="sub">
+            Rules are JSON. This one allows 5 login attempts a minute, escalates repeat offenders to
+            a challenge and then a growing ban, and limits everything else under
+            <code>/api/</code> to 100 a minute. Set <code>"mode": "dry_run"</code> on a rule to try
+            it on real traffic without blocking anyone.
+          </p>
+          <div class="term">
+            <div class="bar2">
+              <i></i><i></i><i></i><span>rules.json</span
+              ><button class="copy" type="button">Copy</button>
+            </div>
+            <pre><code class="plain">{
+  "projects": [
+    {
+      "id": "mysite",
+      "name": "My site",
+      "version": 1,
+      "failMode": "open",
+      "trustedProxyDepth": 1,
+      "allowlist": [],
+      "denylist": [],
+      "rules": [
+        {
+          "id": "login",
+          "routes": ["/login", "/api/login"],
+          "methods": ["POST"],
+          "algorithm": "fixed_window",
+          "limit": 5,
+          "windowMs": 60000,
+          "penalty": {
+            "challengeAfter": 2,
+            "banAfter": 5,
+            "decayMs": 600000,
+            "banLadderMs": [60000, 600000, 3600000]
+          }
+        },
+        {
+          "id": "api-default",
+          "routes": ["/api/*"],
+          "algorithm": "sliding_window_counter",
+          "limit": 100,
+          "windowMs": 60000
+        }
+      ]
+    }
+  ]
+}</code></pre>
+          </div>
+
+          <p class="hint">
+            Point the API at it with <code>RULES_FILE=./rules.json</code>. Try a draft rule on your
+            own traffic first with the <a href="replay.html">Replay page</a>.
+          </p>
+
+          <h2 style="margin-top: 40px">3. Add the check to your server</h2>
+          <p class="sub">
+            Ask Gatekeeper before doing any work. Pick your setup. If Gatekeeper is slow or down,
+            your server does not hang: it waits at most the timeout, then lets the request through
+            with a coarse local limit (or blocks it, if you choose <code>closed</code>).
+          </p>
+          <div class="tabs" id="codeTabs" role="tablist" aria-label="Your setup">
+            <button class="tab on" type="button" role="tab" data-p="express">Express</button>
+            <button class="tab" type="button" role="tab" data-p="next">Next.js</button>
+            <button class="tab" type="button" role="tab" data-p="http">Any language (HTTP)</button>
+          </div>
+          <div data-panel="express">
+            <div class="term">
+              <div class="bar2">
+                <i></i><i></i><i></i><span>gatekeeper.ts: create one client and reuse it</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">import { Gatekeeper } from "@gatekeeper/sdk";
+
+export const gatekeeper = new Gatekeeper({
+  apiUrl: process.env.GATEKEEPER_URL!, // for example http://localhost:3001
+  apiKey: process.env.GATEKEEPER_API_KEY!, // server side only
+  timeoutMs: 150,
+  failMode: "open",
+  trustedProxyDepth: 1,
+  fallback: {
+    rules: [
+      { id: "login-fallback", routes: ["/api/login"], algorithm: "fixed_window", limit: 3, windowMs: 60_000 },
+    ],
+  },
+});</code></pre>
+            </div>
+
+            <div class="term">
+              <div class="bar2">
+                <i></i><i></i><i></i><span>server.ts: Express</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">import express from "express";
+import { expressMiddleware } from "@gatekeeper/sdk";
+import { gatekeeper } from "./gatekeeper";
+
+const app = express();
+app.use("/api", expressMiddleware(gatekeeper)); // every /api route is checked</code></pre>
+            </div>
+          </div>
+          <div data-panel="next">
+            <div class="term">
+              <div class="bar2">
+                <i></i><i></i><i></i
+                ><span>middleware.ts: Next.js (uses the same gatekeeper.ts client)</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">import { NextResponse, type NextRequest } from "next/server";
+import { createGate } from "@gatekeeper/sdk";
+import { gatekeeper } from "@/lib/gatekeeper";
+
+const gate = createGate(gatekeeper);
+
+export async function middleware(req: NextRequest) {
+  const g = await gate(req);
+  if (g.response !== null) return g.response; // a ready-made 429
+  return NextResponse.next({ headers: g.headers });
+}
+
+export const config = { matcher: ["/api/:path*"] };</code></pre>
+            </div>
+
+            <p class="hint">
+              A full working app, with an attack script, is in
+              <a
+                href="https://github.com/riddhisc/Rate-Limiter/tree/main/examples/nextjs-saas"
+                target="_blank"
+                rel="noopener"
+                ><code>examples/nextjs-saas</code></a
+              >.
+            </p>
+          </div>
+          <div data-panel="http">
+            <div class="term">
+              <div class="bar2">
+                <i></i><i></i><i></i><span>any language: one HTTP call</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">curl -X POST http://localhost:3001/v1/check \
+  -H "Authorization: Bearer $GATEKEEPER_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"subject":{"type":"ip","value":"203.0.113.9"},"route":"/api/login","method":"POST"}'</code></pre>
+            </div>
+
+            <p class="hint">
+              The answer is <code>allow</code>, <code>deny</code> or <code>challenge</code>. On
+              <code>deny</code> or <code>challenge</code>, reply to your visitor with HTTP 429 and
+              pass <code>retryAfterMs</code> on as a <code>Retry-After</code> header in seconds. Use
+              a 100 to 200 ms timeout on this call. <code>subject.type</code> is <code>ip</code> for
+              anonymous visitors, <code>user</code> for signed-in users or <code>api_key</code> for
+              API clients. No SDK needed.
+            </p>
+          </div>
+
+          <h3 style="margin-top: 28px">Installing the SDK</h3>
+          <p class="sub">
+            The SDK is <b>not on npm yet</b>, so for now you build it from the repository and
+            install the two packed files. This route has not been tried in a separate project yet,
+            so test it on a small one first, or use the plain HTTP option above, which needs nothing
+            installed.
+          </p>
+          <div class="term">
+            <div class="bar2">
+              <i></i><i></i><i></i><span>terminal: from the Rate-Limiter folder</span
+              ><button class="copy" type="button">Copy</button>
+            </div>
+            <pre><code class="plain">pnpm --filter @gatekeeper/core build
+pnpm --filter @gatekeeper/sdk build
+(cd packages/core &amp;&amp; pnpm pack)
+(cd packages/sdk-js &amp;&amp; pnpm pack)</code></pre>
+          </div>
+
+          <div class="term">
+            <div class="bar2">
+              <i></i><i></i><i></i><span>terminal: in your own project</span
+              ><button class="copy" type="button">Copy</button>
+            </div>
+            <pre><code class="plain">npm install /path/to/Rate-Limiter/packages/core/gatekeeper-core-*.tgz /path/to/Rate-Limiter/packages/sdk-js/gatekeeper-sdk-*.tgz</code></pre>
+          </div>
+
+          <h2 style="margin-top: 40px">4. Check it works</h2>
+          <p class="sub">
+            Send more requests than the limit. With 5 a minute you should see five normal answers,
+            then <code>429</code>.
+          </p>
+          <div class="term">
+            <div class="bar2">
+              <i></i><i></i><i></i><span>terminal</span
+              ><button class="copy" type="button">Copy</button>
+            </div>
+            <pre><code class="plain">for i in 1 2 3 4 5 6 7 8; do
+  curl -s -o /dev/null -w "%{{http_code}}\n" -X POST http://localhost:3000/api/login
+done</code></pre>
+          </div>
+
+          <p class="hint">
+            Still all allowed? The usual causes are a route that no rule matches, the wrong project
+            key, or the check running after the work instead of before it.
+          </p>
+
+          <h2 style="margin-top: 40px">Before you go live</h2>
+          <div class="steps" style="counter-reset: none">
+            <div class="step nonum">
+              <h3>Protect the key</h3>
+              <p>Server environment variable only. Rotate it if it ever leaks.</p>
+            </div>
+            <div class="step nonum">
+              <h3>Real visitor IP</h3>
+              <p>
+                Set <code>trustedProxyDepth</code> to the number of proxies in front of your app.
+                Never trust the first <code>X-Forwarded-For</code> entry.
+              </p>
+            </div>
+            <div class="step nonum">
+              <h3>Fail open or closed</h3>
+              <p>
+                <code>open</code> keeps pages up if Gatekeeper is down. Login and payment routes
+                often want <code>closed</code>.
+              </p>
+            </div>
+            <div class="step nonum">
+              <h3>Keep Redis durable</h3>
+              <p>
+                Use a Redis with persistence and <code>noeviction</code>, or bans and quotas vanish
+                on restart.
+              </p>
+            </div>
+          </div>
+          <p class="hint">
+            The full guide, with static sites, IP details and the go-live list, is
+            <a
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/INTEGRATION-GUIDE.md"
+              target="_blank"
+              rel="noopener"
+              >docs/INTEGRATION-GUIDE.md</a
+            >. To check a setup from the command line, see the
+            <a
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/CLI.md"
+              target="_blank"
+              rel="noopener"
+              ><code>gatekeeper doctor</code> command</a
+            >.
+          </p>
+        </div>
+      </section>
+      <div class="wrap nextwrap">
+        <a class="nextlink" href="live.html"
+          ><div><small>Next</small><b>Try the live demo</b></div>
+          <span class="arrow">&rarr;</span></a
+        >
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>Gatekeeper &middot; a portfolio project by Riddhi</span>
+        <nav class="foot-links" aria-label="Footer">
+          <a href="live.html">Live demo</a><a href="attack-lab.html">Attack lab</a
+          ><a href="simulator.html">Simulator</a><a href="replay.html">Replay</a
+          ><a href="architecture.html">Architecture</a><a href="integrate.html">Use it</a
+          ><a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
+            >GitHub</a
+          ><a href="https://riddhichavan.com" target="_blank" rel="noopener">Portfolio</a
+          ><a href="https://www.linkedin.com/in/riddhichavan7/" target="_blank" rel="noopener"
+            >LinkedIn</a
+          ><a href="#top" id="toTopLink">Back to top &uarr;</a>
+        </nav>
+      </div>
+    </footer>
+    <button class="totop" id="totop" type="button" aria-label="Back to top" title="Back to top">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M12 19V5M5 12l7-7 7 7" />
+      </svg>
+    </button>
+    <script src="assets/site.js?v=4"></script>
+    <script src="assets/integrate.js"></script>
+  </body>
+</html>
