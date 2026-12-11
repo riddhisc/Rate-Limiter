@@ -25,7 +25,7 @@ jobs:
       REDIS_URL: localhost:6379
       DATABASE_URL: postgres://gatekeeper:gatekeeper@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version-file: .nvmrc, cache: pnpm }
@@ -39,7 +39,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the API image
         run: docker build -t gatekeeper-api .
       - name: Runs as an unprivileged user
