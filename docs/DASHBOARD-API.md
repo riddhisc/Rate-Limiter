@@ -21,7 +21,7 @@ PORT=3002
 
 Without `RESEND_API_KEY` (and outside production) emails are printed to the server log instead of sent: handy locally, never used in production. `DASHBOARD_ORIGIN` is also the address used in emailed links.
 
-Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`). A background timer delivers queued changes to Redis every 5 seconds, finishes key rotations every minute and removes expired sessions hourly.
+Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), or set `RUN_MIGRATIONS=true` and the server applies them itself on start. To deploy, see docs/runbooks/deploy-dashboard.md. A background timer delivers queued changes to Redis every 5 seconds, finishes key rotations every minute and removes expired sessions hourly.
 
 ## Conventions
 

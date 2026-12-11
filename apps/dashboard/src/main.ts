@@ -8,6 +8,7 @@ import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { IoRedisClient } from "./ioredis-client.js";
 import { createMailer, isProduction } from "./mailer.js";
+import { migrate, migrationsDir } from "./migrate.js";
 import { toSqlPool } from "./pg-adapter.js";
 
 function requireEnv(name: string): string {
@@ -19,6 +20,11 @@ function requireEnv(name: string): string {
 // Two database logins (ADR-017): the app role serves users, the system role serves cross-tenant jobs.
 const appPool = new pg.Pool({ connectionString: requireEnv("DATABASE_URL") });
 const systemPool = new pg.Pool({ connectionString: requireEnv("SYSTEM_DATABASE_URL"), max: 3 });
+// On a host with no separate release step (Render free tier) the server brings the schema up itself.
+if (process.env.RUN_MIGRATIONS === "true")
+  await migrate(systemPool, migrationsDir(process.env), (line) => {
+    console.log(`[migrate] ${line}`);
+  });
 const redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379");
 
 const store = new PostgresControlStore({ pool: toSqlPool(appPool), system: toSqlPool(systemPool) });

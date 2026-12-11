@@ -26,7 +26,56 @@ services:
       - key: DECISIONS_PROXY_DEPTH
         value: "1"
 
+  # The dashboard: sign-in, the screens and the control plane. Needs the database below.
+  # See docs/runbooks/deploy-dashboard.md. Not exercised by CI: check it on the first deploy.
+  - type: web
+    name: gatekeeper-dashboard
+    runtime: docker
+    plan: free
+    dockerfilePath: ./apps/dashboard/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gatekeeper-db
+          property: connectionString
+      # One login for everything on this plan: the server switches to the restricted gatekeeper_app
+      # role for tenant work, so row level security still applies (ADR-017, docs/runbooks).
+      - key: SYSTEM_DATABASE_URL
+        fromDatabase:
+          name: gatekeeper-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: gatekeeper-redis
+          property: connectionString
+      # Must be the same value the API uses.
+      - key: KEY_PEPPER
+        fromService:
+          type: web
+          name: gatekeeper-api
+          envVarKey: KEY_PEPPER
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: TRUSTED_PROXY_DEPTH
+        value: "1"
+      # The exact public address, for example https://gatekeeper-dashboard.onrender.com
+      - key: DASHBOARD_ORIGIN
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+
   - type: keyvalue
     name: gatekeeper-redis
     plan: free
     ipAllowList: []
+
+databases:
+  - name: gatekeeper-db
+    plan: free
