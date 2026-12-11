@@ -1,4 +1,4 @@
-import { StoreUnavailableError } from "@gatekeeper/core";
+import { StoreUnavailableError } from "@riddhisc/gatekeeper-core";
 import type { KeyAuthenticator } from "./auth.js";
 import type { CheckService } from "./check-service.js";
 import type { Metrics } from "./metrics.js";

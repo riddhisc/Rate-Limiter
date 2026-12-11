@@ -1,4 +1,4 @@
-import type { PenaltyPolicy } from "@gatekeeper/core";
+import type { PenaltyPolicy } from "@riddhisc/gatekeeper-core";
 import type { ProjectConfig, Rule } from "./types.js";
 
 export const NO_PENALTY: PenaltyPolicy = {

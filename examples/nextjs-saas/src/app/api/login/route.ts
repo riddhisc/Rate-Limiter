@@ -1,4 +1,4 @@
-import { withGatekeeper } from "@gatekeeper/sdk";
+import { withGatekeeper } from "@riddhisc/gatekeeper-sdk";
 import { checkCredentials } from "@/lib/auth";
 import { gatekeeper } from "@/lib/gatekeeper";
 

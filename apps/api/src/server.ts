@@ -1,5 +1,5 @@
 import Fastify, { type FastifyInstance } from "fastify";
-import { limiterIp, type RedisClient } from "@gatekeeper/core";
+import { limiterIp, type RedisClient } from "@riddhisc/gatekeeper-core";
 import type { AuthFailureGuard } from "./auth-guard.js";
 import {
   handleCheck,

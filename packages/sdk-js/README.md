@@ -1,9 +1,13 @@
-# @gatekeeper/sdk
+# @riddhisc/gatekeeper-sdk
 
 Rate limiting, quotas and abuse protection for Node, Express and Next.js, backed by a Gatekeeper API.
 
+```bash
+npm install @riddhisc/gatekeeper-sdk
+```
+
 ```ts
-import { Gatekeeper } from "@gatekeeper/sdk";
+import { Gatekeeper } from "@riddhisc/gatekeeper-sdk";
 
 export const gatekeeper = new Gatekeeper({
   apiUrl: process.env.GATEKEEPER_URL!,

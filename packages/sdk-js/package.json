@@ -1,8 +1,26 @@
 {
-  "name": "@gatekeeper/sdk",
+  "name": "@riddhisc/gatekeeper-sdk",
   "version": "0.1.0",
   "description": "Gatekeeper client SDK: rate limiting for Node, Express and Next.js with timeout, circuit breaker and local fallback",
   "license": "MIT",
+  "author": "Riddhi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/riddhisc/Rate-Limiter.git",
+    "directory": "packages/sdk-js"
+  },
+  "homepage": "https://riddhisc.github.io/Rate-Limiter/integrate.html",
+  "bugs": {
+    "url": "https://github.com/riddhisc/Rate-Limiter/issues"
+  },
+  "keywords": [
+    "rate-limit",
+    "rate-limiter",
+    "express",
+    "nextjs",
+    "middleware",
+    "abuse-prevention"
+  ],
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.js",
@@ -25,11 +43,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gatekeeper/core": "workspace:*"
+    "@riddhisc/gatekeeper-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }

@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gatekeeper/core": "workspace:*",
+    "@riddhisc/gatekeeper-core": "workspace:*",
     "bullmq": "^6.7.13",
     "ioredis": "^5.4.2",
     "pg": "^8.23.1"

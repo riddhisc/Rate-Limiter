@@ -215,7 +215,7 @@ pnpm --filter @gatekeeper/api dev</code></pre>
                 <i></i><i></i><i></i><span>gatekeeper.ts: create one client and reuse it</span
                 ><button class="copy" type="button">Copy</button>
               </div>
-              <pre><code class="plain">import { Gatekeeper } from "@gatekeeper/sdk";
+              <pre><code class="plain">import { Gatekeeper } from "@riddhisc/gatekeeper-sdk";
 
 export const gatekeeper = new Gatekeeper({
   apiUrl: process.env.GATEKEEPER_URL!, // for example http://localhost:3001
@@ -237,7 +237,7 @@ export const gatekeeper = new Gatekeeper({
                 ><button class="copy" type="button">Copy</button>
               </div>
               <pre><code class="plain">import express from "express";
-import { expressMiddleware } from "@gatekeeper/sdk";
+import { expressMiddleware } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "./gatekeeper";
 
 const app = express();
@@ -252,7 +252,7 @@ app.use("/api", expressMiddleware(gatekeeper)); // every /api route is checked</
                 ><button class="copy" type="button">Copy</button>
               </div>
               <pre><code class="plain">import { NextResponse, type NextRequest } from "next/server";
-import { createGate } from "@gatekeeper/sdk";
+import { createGate } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "@/lib/gatekeeper";
 
 const gate = createGate(gatekeeper);
@@ -300,29 +300,20 @@ export const config = { matcher: ["/api/:path*"] };</code></pre>
 
           <h3 style="margin-top: 28px">Installing the SDK</h3>
           <p class="sub">
-            The SDK is <b>not on npm yet</b>, so for now you build it from the repository and
-            install the two packed files. This route has not been tried in a separate project yet,
-            so test it on a small one first, or use the plain HTTP option above, which needs nothing
-            installed.
+            Install it from npm. It brings the core package with it. The same files were installed
+            into a blank project and ran correctly before release.
           </p>
-          <div class="term">
-            <div class="bar2">
-              <i></i><i></i><i></i><span>terminal: from the Rate-Limiter folder</span
-              ><button class="copy" type="button">Copy</button>
-            </div>
-            <pre><code class="plain">pnpm --filter @gatekeeper/core build
-pnpm --filter @gatekeeper/sdk build
-(cd packages/core &amp;&amp; pnpm pack)
-(cd packages/sdk-js &amp;&amp; pnpm pack)</code></pre>
-          </div>
-
           <div class="term">
             <div class="bar2">
               <i></i><i></i><i></i><span>terminal: in your own project</span
               ><button class="copy" type="button">Copy</button>
             </div>
-            <pre><code class="plain">npm install /path/to/Rate-Limiter/packages/core/gatekeeper-core-*.tgz /path/to/Rate-Limiter/packages/sdk-js/gatekeeper-sdk-*.tgz</code></pre>
+            <pre><code class="plain">npm install @riddhisc/gatekeeper-sdk</code></pre>
           </div>
+          <p class="hint">
+            If npm says the package is not found, the first release has not been published yet. Use
+            the plain HTTP option, which needs nothing installed.
+          </p>
 
           <h2 style="margin-top: 40px">4. Check it works</h2>
           <p class="sub">

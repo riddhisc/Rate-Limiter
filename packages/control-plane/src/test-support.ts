@@ -1,4 +1,4 @@
-import type { DataPlanePublisher, KeyProjection, ProjectConfig } from "@gatekeeper/core";
+import type { DataPlanePublisher, KeyProjection, ProjectConfig } from "@riddhisc/gatekeeper-core";
 import { ControlPlane } from "./control-plane.js";
 import { MemoryControlStore } from "./memory-store.js";
 import type { ControlStore } from "./store.js";

@@ -404,7 +404,7 @@ The event stream, the rollups, the alert logic and retention are built and teste
 
 ### The JavaScript SDK
 
-`@gatekeeper/sdk` is how an application talks to Gatekeeper. It is built so that Gatekeeper can never become the thing that takes the app down.
+`@riddhisc/gatekeeper-sdk` is how an application talks to Gatekeeper. It is built so that Gatekeeper can never become the thing that takes the app down.
 
 | Feature | Behaviour |
 | --- | --- |

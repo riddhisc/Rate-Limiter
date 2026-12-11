@@ -1,6 +1,17 @@
 import { randomUUID } from "node:crypto";
-import type { CheckResult, Limiter, LimiterKeys, LimitSpec, QuotaSpec } from "@gatekeeper/core";
-import { buildKeys, monthlyPeriod, subjectTag, verifyChallengeToken } from "@gatekeeper/core";
+import type {
+  CheckResult,
+  Limiter,
+  LimiterKeys,
+  LimitSpec,
+  QuotaSpec,
+} from "@riddhisc/gatekeeper-core";
+import {
+  buildKeys,
+  monthlyPeriod,
+  subjectTag,
+  verifyChallengeToken,
+} from "@riddhisc/gatekeeper-core";
 import type { EventPublisher } from "./events.js";
 import { NOOP_EVENTS } from "./events.js";
 import { ListMatcher } from "./lists.js";

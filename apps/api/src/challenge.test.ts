@@ -5,8 +5,13 @@ import {
   seenKey,
   verifyChallengeToken,
   writeKeyProjection,
-} from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+} from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { KeyAuthenticator } from "./auth.js";
 import { CheckService } from "./check-service.js";
 import { handleCheck, handleConnectionTest, type HandlerDeps } from "./handlers.js";

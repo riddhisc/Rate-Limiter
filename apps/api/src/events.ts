@@ -1,4 +1,4 @@
-import type { RedisClient } from "@gatekeeper/core";
+import type { RedisClient } from "@riddhisc/gatekeeper-core";
 import type { Metrics } from "./metrics.js";
 
 export interface DecisionEvent {

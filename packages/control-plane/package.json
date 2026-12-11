@@ -17,7 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gatekeeper/core": "workspace:*"
+    "@riddhisc/gatekeeper-core": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

@@ -1,4 +1,4 @@
-import type { ListEntry, Rule } from "@gatekeeper/core";
+import type { ListEntry, Rule } from "@riddhisc/gatekeeper-core";
 
 export type Role = "owner" | "admin" | "viewer";
 

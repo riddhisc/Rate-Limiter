@@ -125,7 +125,7 @@ The SDK is in `packages/sdk-js`. It adds the timeout, circuit breaker, local fal
 Create one client and reuse it:
 
 ```ts
-import { Gatekeeper } from "@gatekeeper/sdk";
+import { Gatekeeper } from "@riddhisc/gatekeeper-sdk";
 
 export const gatekeeper = new Gatekeeper({
   apiUrl: process.env.GATEKEEPER_URL!,
@@ -145,7 +145,7 @@ export const gatekeeper = new Gatekeeper({
 
 ```ts
 import express from "express";
-import { expressMiddleware } from "@gatekeeper/sdk";
+import { expressMiddleware } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "./gatekeeper";
 
 const app = express();
@@ -156,7 +156,7 @@ app.use("/api", expressMiddleware(gatekeeper)); // every /api route is checked
 
 ```ts
 import { NextResponse, type NextRequest } from "next/server";
-import { createGate } from "@gatekeeper/sdk";
+import { createGate } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "@/lib/gatekeeper";
 
 const gate = createGate(gatekeeper);
@@ -174,7 +174,7 @@ A full working Next.js app is in `examples/nextjs-saas`, with an attack script a
 
 **Other frameworks** (Hono, Cloudflare Workers, anything using `Request` and `Response`): use `guard(gatekeeper, request)`. It returns `response` (a 429 to send back, or `null`) and the headers to add.
 
-**Installing the SDK.** It is not published to npm yet. Until it is, you can build it inside this repository (`pnpm --filter @gatekeeper/sdk build`) and install the packed tarballs of `@gatekeeper/sdk` and `@gatekeeper/core` (`pnpm pack`) into your other project. This tarball route has not been tried in a separate project yet, so check it on a small test project first. If you want to skip installing anything, use option B.
+**Installing the SDK.** `npm install @riddhisc/gatekeeper-sdk` (it installs `@riddhisc/gatekeeper-core` with it). Releases are published from GitHub Actions with provenance; see [runbooks/publish-npm.md](runbooks/publish-npm.md). If npm says the package is not found, the first release has not been published yet: use option B, which needs nothing installed.
 
 ### Option B: plain HTTP (any language)
 
@@ -237,8 +237,7 @@ With a limit of 5 per minute you should see five normal responses, then `429`. F
 
 These are the honest gaps today, so you can plan around them:
 
-- The dashboard for creating projects, keys and rules in a browser is not built. Projects and keys come from the seed command or environment variables, and rules from the rules file.
-- The SDK is not published to npm.
+- The dashboard for creating projects, keys and rules in a browser exists (`apps/dashboard`, see [DASHBOARD-API.md](DASHBOARD-API.md)) but is not deployed for the public yet. You can run it yourself; otherwise projects and keys come from the seed command or environment variables, and rules from the rules file.
 - There is only one bootstrap key per API process through environment variables. More keys come from the seed command.
 - The public demo API runs on a free tier and is meant for demonstrations, not for your production traffic.
 

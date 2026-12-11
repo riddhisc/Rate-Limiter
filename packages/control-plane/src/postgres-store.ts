@@ -1,5 +1,5 @@
 import { isIP } from "node:net";
-import type { ListEntry, Rule } from "@gatekeeper/core";
+import type { ListEntry, Rule } from "@riddhisc/gatekeeper-core";
 import type { ControlStore } from "./store.js";
 import type {
   ApiKeyRecord,

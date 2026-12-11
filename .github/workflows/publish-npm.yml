@@ -1,0 +1,46 @@
+name: publish-npm
+
+# Publishes @riddhisc/gatekeeper-core and @riddhisc/gatekeeper-sdk to npm, with provenance.
+# Trigger: push a tag named npm-v<version>, where <version> matches both package.json files.
+# Setup and checks: docs/runbooks/publish-npm.md
+
+on:
+  push:
+    tags:
+      - "npm-v*"
+
+permissions:
+  contents: read
+  id-token: write # lets npm sign the provenance statement
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - name: The tag must match both package versions
+        run: |
+          v="${GITHUB_REF_NAME#npm-v}"
+          core="$(node -p "require('./packages/core/package.json').version")"
+          sdk="$(node -p "require('./packages/sdk-js/package.json').version")"
+          echo "tag=$v core=$core sdk=$sdk"
+          [ "$v" = "$core" ] && [ "$v" = "$sdk" ]
+      - run: pnpm install --frozen-lockfile --filter "@riddhisc/gatekeeper-sdk..."
+      - run: pnpm --filter "@riddhisc/gatekeeper-core" build
+      - run: pnpm --filter "@riddhisc/gatekeeper-sdk" build
+      - run: pnpm --filter "@riddhisc/gatekeeper-sdk" test
+      # core first: the SDK depends on it
+      - run: pnpm --filter "@riddhisc/gatekeeper-core" publish --access public --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - run: pnpm --filter "@riddhisc/gatekeeper-sdk" publish --access public --provenance --no-git-checks
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Redis } from "ioredis";
-import { hashApiKey, writeKeyProjection } from "@gatekeeper/core";
+import { hashApiKey, writeKeyProjection } from "@riddhisc/gatekeeper-core";
 import { IoRedisClient } from "./ioredis-client.js";
 
 /** Dev-only: mints an API key for a project from the rules file and writes its Redis projection. */

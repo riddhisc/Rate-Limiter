@@ -1,4 +1,4 @@
-import { seenKey, type RedisClient } from "@gatekeeper/core";
+import { seenKey, type RedisClient } from "@riddhisc/gatekeeper-core";
 
 /** Records "this project's key works" once per process, off the hot path, for the onboarding wizard. */
 export class FirstCheckTracker {

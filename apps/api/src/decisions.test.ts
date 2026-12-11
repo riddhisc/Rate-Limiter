@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hashApiKey, writeKeyProjection } from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+import { hashApiKey, writeKeyProjection } from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { KeyAuthenticator } from "./auth.js";
 import {
   DecisionsService,
@@ -12,7 +17,7 @@ import {
 import { handleCheck, type HandlerDeps } from "./handlers.js";
 import { Metrics } from "./metrics.js";
 import { CheckService } from "./check-service.js";
-import { MemoryLimiter } from "@gatekeeper/core";
+import { MemoryLimiter } from "@riddhisc/gatekeeper-core";
 import { makeProject } from "./test-support.js";
 
 const PEPPER = "pepper-for-tests";

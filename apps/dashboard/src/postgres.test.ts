@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ConflictError, ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
-import type { DataPlanePublisher } from "@gatekeeper/core";
+import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { createApp } from "./app.js";
 import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";

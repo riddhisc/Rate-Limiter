@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createGate } from "@gatekeeper/sdk";
+import { createGate } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "@/lib/gatekeeper";
 
 const gate = createGate(gatekeeper);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { signChallengeToken, subjectTag } from "@gatekeeper/core";
+import { signChallengeToken, subjectTag } from "@riddhisc/gatekeeper-core";
 import type { KeyAuthenticator } from "./auth.js";
 import { problem, type HttpResult, type ProjectDirectory } from "./handlers.js";
 import { selectRule } from "./route-match.js";

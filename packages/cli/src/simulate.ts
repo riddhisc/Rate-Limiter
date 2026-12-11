@@ -3,7 +3,7 @@ import {
   syntheticTraffic,
   type TrafficEvent,
   type TrafficPattern,
-} from "@gatekeeper/core";
+} from "@riddhisc/gatekeeper-core";
 import type { Args } from "./args.js";
 import { UsageError, type Io } from "./io.js";
 import { checkRulesDocument, readJsonFile } from "./rules-file.js";

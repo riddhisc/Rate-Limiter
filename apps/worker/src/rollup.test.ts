@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { StreamEventPublisher } from "../../api/src/events.js";
 import { Metrics } from "../../api/src/metrics.js";
 import { mergeHist, quantile } from "./histogram.js";

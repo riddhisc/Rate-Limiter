@@ -4,8 +4,13 @@ import {
   revokeKeyProjection,
   writeKeyProjection,
   type RedisClient,
-} from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+} from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { KeyAuthenticator } from "./auth.js";
 
 const PEPPER = "test-pepper";

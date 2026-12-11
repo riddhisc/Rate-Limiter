@@ -34,8 +34,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile --filter "@gatekeeper/core..."
-      - run: pnpm --filter "@gatekeeper/core" build
+      - run: pnpm install --frozen-lockfile --filter "@riddhisc/gatekeeper-core..."
+      - run: pnpm --filter "@riddhisc/gatekeeper-core" build
       - run: node scripts/build-site.mjs
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3

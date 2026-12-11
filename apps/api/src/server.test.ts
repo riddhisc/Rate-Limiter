@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { RedisClient } from "@gatekeeper/core";
-import { hashApiKey, MemoryLimiter, writeKeyProjection } from "@gatekeeper/core";
+import type { RedisClient } from "@riddhisc/gatekeeper-core";
+import { hashApiKey, MemoryLimiter, writeKeyProjection } from "@riddhisc/gatekeeper-core";
 import { AuthFailureGuard } from "./auth-guard.js";
 import { KeyAuthenticator } from "./auth.js";
 import { MockChallengeVerifier } from "./challenge.js";

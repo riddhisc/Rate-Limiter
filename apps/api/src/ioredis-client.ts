@@ -1,4 +1,4 @@
-import type { RedisClient } from "@gatekeeper/core";
+import type { RedisClient } from "@riddhisc/gatekeeper-core";
 import type { Redis } from "ioredis";
 
 /** Adapts ioredis to the narrow RedisClient interface. Kept tiny on purpose. */

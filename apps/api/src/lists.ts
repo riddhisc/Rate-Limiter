@@ -1,5 +1,5 @@
 import { BlockList, isIP } from "node:net";
-import { limiterIp } from "@gatekeeper/core";
+import { limiterIp } from "@riddhisc/gatekeeper-core";
 import type { ListEntry, Subject } from "./types.js";
 
 /**

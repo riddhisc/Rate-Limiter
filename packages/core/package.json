@@ -1,7 +1,25 @@
 {
-  "name": "@gatekeeper/core",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@riddhisc/gatekeeper-core",
+  "version": "0.1.0",
+  "description": "Gatekeeper core: rate limiting algorithms (Redis Lua and in-memory TypeScript), penalties and quotas. Used by @riddhisc/gatekeeper-sdk.",
+  "license": "MIT",
+  "author": "Riddhi",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/riddhisc/Rate-Limiter.git",
+    "directory": "packages/core"
+  },
+  "homepage": "https://riddhisc.github.io/Rate-Limiter/",
+  "bugs": {
+    "url": "https://github.com/riddhisc/Rate-Limiter/issues"
+  },
+  "keywords": [
+    "rate-limit",
+    "rate-limiter",
+    "quota",
+    "abuse-prevention",
+    "redis"
+  ],
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -31,5 +49,11 @@
   },
   "files": [
     "dist"
-  ]
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

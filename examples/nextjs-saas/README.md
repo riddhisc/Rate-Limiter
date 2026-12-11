@@ -1,7 +1,7 @@
 # Example: Next.js SaaS ("Acme AI")
 
 A realistic customer-style integration: a login page (Server Action), a JSON login route, a paid-style AI endpoint,
-and a middleware-guarded public route, all protected by `@gatekeeper/sdk`.
+and a middleware-guarded public route, all protected by `@riddhisc/gatekeeper-sdk`.
 
 See [DEMO.md](DEMO.md) for the 5-minute walkthrough.
 

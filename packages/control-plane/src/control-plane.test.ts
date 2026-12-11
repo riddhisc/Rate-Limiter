@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashApiKey } from "@gatekeeper/core";
+import { hashApiKey } from "@riddhisc/gatekeeper-core";
 import {
   ConflictError,
   ForbiddenError,

@@ -1,5 +1,5 @@
-import type { KeyProjection, RedisClient } from "@gatekeeper/core";
-import { CHANNELS, hashApiKey, parseApiKey, readKeyProjection } from "@gatekeeper/core";
+import type { KeyProjection, RedisClient } from "@riddhisc/gatekeeper-core";
+import { CHANNELS, hashApiKey, parseApiKey, readKeyProjection } from "@riddhisc/gatekeeper-core";
 
 export type AuthResult =
   | { readonly ok: true; readonly projection: KeyProjection }

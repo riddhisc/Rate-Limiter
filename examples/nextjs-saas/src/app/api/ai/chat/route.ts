@@ -1,4 +1,4 @@
-import { withGatekeeper } from "@gatekeeper/sdk";
+import { withGatekeeper } from "@riddhisc/gatekeeper-sdk";
 import { gatekeeper } from "@/lib/gatekeeper";
 import { fakeCompletion } from "@/lib/llm";
 

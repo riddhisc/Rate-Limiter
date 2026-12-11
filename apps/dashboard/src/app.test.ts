@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
-import type { DataPlanePublisher } from "@gatekeeper/core";
+import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { createApp, COOKIE } from "./app.js";
 import { MemoryAuthStore } from "./auth-store.js";

@@ -1,5 +1,5 @@
 // Measures the Gatekeeper hot path (the Redis Lua limiter) with no HTTP, no network and no auth.
-// Needs: pnpm --filter @gatekeeper/core build, and a Redis (default 127.0.0.1:6379, or REDIS_URL).
+// Needs: pnpm --filter @riddhisc/gatekeeper-core build, and a Redis (default 127.0.0.1:6379, or REDIS_URL).
 // Run:   node bench/core-bench.mjs
 import os from "node:os";
 import { performance } from "node:perf_hooks";

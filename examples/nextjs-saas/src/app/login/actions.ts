@@ -1,7 +1,7 @@
 "use server";
 
 import { headers } from "next/headers";
-import { protectAction, RateLimitError } from "@gatekeeper/sdk";
+import { protectAction, RateLimitError } from "@riddhisc/gatekeeper-sdk";
 import { checkCredentials } from "@/lib/auth";
 import { gatekeeper } from "@/lib/gatekeeper";
 

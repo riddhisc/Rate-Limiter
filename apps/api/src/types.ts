@@ -1,6 +1,6 @@
-import type { DecisionKind, DecisionReason, SubjectType } from "@gatekeeper/core";
+import type { DecisionKind, DecisionReason, SubjectType } from "@riddhisc/gatekeeper-core";
 
-export type { ListEntry, Rule, ProjectConfig } from "@gatekeeper/core";
+export type { ListEntry, Rule, ProjectConfig } from "@riddhisc/gatekeeper-core";
 
 export interface Subject {
   readonly type: SubjectType;

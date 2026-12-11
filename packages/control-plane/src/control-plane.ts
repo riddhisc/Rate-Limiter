@@ -1,13 +1,13 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import type { DataPlanePublisher, ListEntry, ProjectConfig, Rule } from "@gatekeeper/core";
+import type { DataPlanePublisher, ListEntry, ProjectConfig, Rule } from "@riddhisc/gatekeeper-core";
 import {
   hashApiKey,
   simulateRule,
   syntheticTraffic,
   validateRule,
   type TrafficPattern,
-} from "@gatekeeper/core";
+} from "@riddhisc/gatekeeper-core";
 import type { ControlStore } from "./store.js";
 import type {
   Actor,

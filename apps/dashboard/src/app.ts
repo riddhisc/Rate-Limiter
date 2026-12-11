@@ -15,7 +15,7 @@ import {
   type Lists,
   type Role,
 } from "@gatekeeper/control-plane";
-import type { TrafficPattern } from "@gatekeeper/core";
+import type { TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { InvalidCredentialsError, type AuthService, type UserView } from "./auth.js";
 

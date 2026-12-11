@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { CheckInput, CheckResult, Limiter } from "@gatekeeper/core";
+import type { CheckInput, CheckResult, Limiter } from "@riddhisc/gatekeeper-core";
 import {
   hashApiKey,
   MemoryLimiter,
@@ -8,8 +8,13 @@ import {
   StoreUnavailableError,
   subjectTag,
   writeKeyProjection,
-} from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+} from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { KeyAuthenticator } from "./auth.js";
 import { CheckService } from "./check-service.js";
 import { handleCheck, handleRelease, type HandlerDeps } from "./handlers.js";

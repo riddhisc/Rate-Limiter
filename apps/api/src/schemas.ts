@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ALGORITHM_KINDS } from "@gatekeeper/core";
+import { ALGORITHM_KINDS } from "@riddhisc/gatekeeper-core";
 
 const positiveInt = z.number().int().positive();
 

@@ -7,7 +7,7 @@ Two small scripts with no extra dependencies. Results and the machines they ran 
 Measures the Redis Lua limiter on its own: latency per check and checks per second, for all four algorithms.
 
 ```bash
-pnpm --filter @gatekeeper/core build
+pnpm --filter @riddhisc/gatekeeper-core build
 node bench/core-bench.mjs                              # Redis on 127.0.0.1:6379
 REDIS_URL=redis://127.0.0.1:6390 node bench/core-bench.mjs
 ```

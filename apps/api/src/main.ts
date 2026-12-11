@@ -5,7 +5,7 @@ import {
   parseApiKey,
   RedisLimiter,
   writeKeyProjection,
-} from "@gatekeeper/core";
+} from "@riddhisc/gatekeeper-core";
 import { AuthFailureGuard } from "./auth-guard.js";
 import { KeyAuthenticator } from "./auth.js";
 import { TurnstileVerifier } from "./challenge.js";

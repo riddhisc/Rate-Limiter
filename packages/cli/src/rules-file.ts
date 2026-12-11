@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { validateRule, type Rule } from "@gatekeeper/core";
+import { validateRule, type Rule } from "@riddhisc/gatekeeper-core";
 import { UsageError } from "./io.js";
 
 export interface LoadedRule {

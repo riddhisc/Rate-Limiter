@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Changed
+- The SDK and core packages are renamed `@riddhisc/gatekeeper-sdk` and `@riddhisc/gatekeeper-core` and are set up for publishing to npm from GitHub Actions with provenance (tag `npm-v<version>`, see docs/runbooks/publish-npm.md).
 - Dependabot no longer proposes major updates for vitest, typescript and vite, which must be upgraded together.
 
 ### Added

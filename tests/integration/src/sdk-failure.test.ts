@@ -1,9 +1,14 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { hashApiKey, RedisLimiter, writeKeyProjection } from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
-import { expressMiddleware, Gatekeeper, type GatekeeperOptions } from "@gatekeeper/sdk";
+import { hashApiKey, RedisLimiter, writeKeyProjection } from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
+import { expressMiddleware, Gatekeeper, type GatekeeperOptions } from "@riddhisc/gatekeeper-sdk";
 import { KeyAuthenticator } from "../../../apps/api/src/auth.js";
 import { CheckService } from "../../../apps/api/src/check-service.js";
 import type { HandlerDeps } from "../../../apps/api/src/handlers.js";

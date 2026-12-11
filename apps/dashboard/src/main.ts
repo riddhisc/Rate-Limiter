@@ -1,5 +1,5 @@
 // Wiring only: connections, background timers and the HTTP listener. The logic it starts is tested.
-import { RedisDataPlanePublisher } from "@gatekeeper/core";
+import { RedisDataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
 import { Redis } from "ioredis";
 import pg from "pg";

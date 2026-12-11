@@ -5,8 +5,13 @@ import {
   RedisLimiter,
   snapshotKey,
   versionKey,
-} from "@gatekeeper/core";
-import { connect, startRedis, type RedisHarness, type RespClient } from "@gatekeeper/core/testing";
+} from "@riddhisc/gatekeeper-core";
+import {
+  connect,
+  startRedis,
+  type RedisHarness,
+  type RespClient,
+} from "@riddhisc/gatekeeper-core/testing";
 import { ControlPlane } from "../../../packages/control-plane/src/control-plane.js";
 import { MemoryControlStore } from "../../../packages/control-plane/src/memory-store.js";
 import type { Actor } from "../../../packages/control-plane/src/types.js";

@@ -17,7 +17,7 @@
   },
   "dependencies": {
     "@gatekeeper/control-plane": "workspace:*",
-    "@gatekeeper/core": "workspace:*",
+    "@riddhisc/gatekeeper-core": "workspace:*",
     "ioredis": "^5.4.2",
     "pg": "^8.23.1"
   },

@@ -1,4 +1,4 @@
-import { MemoryLimiter } from "@gatekeeper/core/local";
+import { MemoryLimiter } from "@riddhisc/gatekeeper-core/local";
 import type { CheckParams, Decision, FallbackRule } from "./types.js";
 
 const NO_PENALTY = { challengeAfter: 0, banAfter: 0, decayMs: 1000, banLadderMs: [] } as const;
