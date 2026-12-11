@@ -19,6 +19,14 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: vite
         update-types: ["version-update:semver-major"]
+      # The commitlint CLI and its config must be upgraded as one pair, or every commit fails the hook.
+      - dependency-name: "@commitlint/cli"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@commitlint/config-conventional"
+        update-types: ["version-update:semver-major"]
+      # The example app follows its own upgrade schedule.
+      - dependency-name: next
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
@@ -31,3 +39,7 @@ updates:
       interval: weekly
     commit-message:
       prefix: "chore(deps)"
+    # Node runs on the long-term-support line only (22 now), so no automatic major jumps.
+    ignore:
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
