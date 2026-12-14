@@ -17,9 +17,9 @@ Real problems from the first deployment, and how they were solved, are written u
 ```bash
 curl https://YOUR-API/healthz      # the process is up
 curl https://YOUR-API/readyz       # Redis reachable and rules loaded (503 if not)
-curl https://YOUR-API/metrics      # counters, including gatekeeper_auth_failures_total
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/metrics      # counters, including gatekeeper_auth_failures_total
 
-# With METRICS_TOKEN set, /metrics needs the token, and /readyz shows which part is down only with it:
+# In production /metrics needs the token, and /readyz shows which part is down only with it:
 curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/readyz
 ```
 

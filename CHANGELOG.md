@@ -4,6 +4,13 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Security
+- Sign-in data (users, sessions, email tokens) moved behind a separate database role, `gatekeeper_auth`; the tenant role `gatekeeper_app` can no longer read it (migration `0005_auth_role.sql`, ADR-020).
+- Dashboard sign-in: login failures are throttled per email and address, with a delay (never a lockout) per account; sign-up always answers `202` and never reveals whether an address is registered; the session cookie is `__Host-gk_session` over HTTPS; unauthenticated routes accept bodies up to 8 KB; cookie-carrying writes with no Origin and no Sec-Fetch-Site are refused.
+- Passwords: scrypt cost raised to N=2^16, hashes upgrade on the next login, the 10,000 most common passwords and the account's own email are rejected, and a rejected reset password no longer burns the reset link.
+- CI and release: all workflow actions are pinned to commit IDs, npm publishing runs in the `npm-publish` environment from `main` only, packed packages are checked before publishing, and the dashboard Docker image is built and smoke-tested in CI.
+- API: in production, `/metrics` is refused and the `/readyz` detail is hidden when `METRICS_TOKEN` is not set (it used to be open). Set `METRICS_TOKEN` or Prometheus gets `401`.
+
 ### Changed
 - The SDK and core packages are renamed `@riddhisc/gatekeeper-sdk` and `@riddhisc/gatekeeper-core` and are set up for publishing to npm from GitHub Actions with provenance (tag `npm-v<version>`, see docs/runbooks/publish-npm.md).
 - Dependabot no longer proposes major updates for vitest, typescript and vite, which must be upgraded together.

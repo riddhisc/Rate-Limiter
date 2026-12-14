@@ -14,7 +14,7 @@ Gatekeeper exposes Prometheus metrics at `GET /metrics`. A ready-made Grafana da
 
 ## Scraping
 
-If `METRICS_TOKEN` is set (it should be), Prometheus must send it as a bearer token:
+In production `METRICS_TOKEN` is required (without it `/metrics` answers 401), so Prometheus must send it as a bearer token:
 
 ```yaml
 scrape_configs:

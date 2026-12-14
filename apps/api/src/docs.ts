@@ -237,14 +237,15 @@ export const openApiDocument = {
       get: {
         summary: "Readiness (Redis and config)",
         description:
-          "The status code says whether the service is ready. With METRICS_TOKEN set, the body only names which dependency is down when the request carries that bearer token.",
+          "The status code says whether the service is ready. The body only names which dependency is down when the request carries the METRICS_TOKEN bearer token. In production without METRICS_TOKEN the detail is never shown.",
         responses: { "200": { description: "Ready." }, "503": { description: "Not ready." } },
       },
     },
     "/metrics": {
       get: {
         summary: "Prometheus metrics",
-        description: "Open unless METRICS_TOKEN is set, then requires that bearer token.",
+        description:
+          "Needs the METRICS_TOKEN bearer token. Without a token it is open in development and refused (401) in production.",
         responses: {
           "200": { description: "Metrics text." },
           "401": { description: "A bearer token is required." },

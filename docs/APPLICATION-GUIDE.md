@@ -474,7 +474,7 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `BOOTSTRAP_PROJECT_ID` | Project the bootstrap key belongs to | `demo` |
 | `BOOTSTRAP_READ_KEY` | Registers the public read key with the `decisions:read` scope only | none |
 | `DECISIONS_PUBLIC_PROJECT` | The one project the decisions endpoint may serve | the bootstrap project, else `demo` |
-| `METRICS_TOKEN` | Bearer token for `/metrics` and for the detail in `/readyz`. When unset both stay public and the server logs a warning | none |
+| `METRICS_TOKEN` | Bearer token for `/metrics` and for the detail in `/readyz`. Required in production: when unset there, `/metrics` is refused and the `/readyz` detail is hidden, and the server logs a warning. Outside production both stay open | none |
 | `AUTH_FAILURE_LIMIT` | Wrong API keys allowed per client address and window before answering `429` (`0` turns it off) | `20` |
 | `AUTH_FAILURE_WINDOW_MS` | Window for the failed-key limit, in milliseconds | `60000` |
 | `DECISIONS_PROXY_DEPTH` | Trusted proxies in front of the API, for the per-visitor rate limit | `1` |
@@ -636,8 +636,8 @@ Then send ten `POST /v1/check` calls with the printed key and one subject. Expec
 | Decisions endpoint for live replay | Built, tested and deployed |
 | Benchmarks, threat model, runbooks, incident log | Written |
 | Postgres-backed control store (`PostgresControlStore`, ADR-017) | Built; the control-plane suite also runs against a real Postgres |
-| Dashboard server: sign-in and the control plane over HTTP (`apps/dashboard`, ADR-018) | Built and tested; not deployed |
-| Dashboard screens, email verification, password reset | Not built |
+| Dashboard server: sign-in and the control plane over HTTP (`apps/dashboard`, ADR-018) | Built and tested; deployable with its Dockerfile and `render.yaml` |
+| Dashboard screens, email verification, password reset | Built and tested (ADR-019); sign-up answers `202` and the cookie is `__Host-gk_session` over HTTPS |
 | `POST /v1/challenge/verify` route | Built and registered; served only when `TURNSTILE_SECRET` is set |
 | Dry-run mode for rules | Built (ADR-016) |
 | Command line tool (`init`, `validate`, `simulate`, `doctor`) | Built (`packages/cli`); replay and pushing rules not built |

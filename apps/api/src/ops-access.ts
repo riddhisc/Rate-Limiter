@@ -3,13 +3,15 @@ import { createHash, timingSafeEqual } from "node:crypto";
 /**
  * Operational endpoints (`/metrics` and the detail in `/readyz`) describe the service's internals,
  * so with an ops token configured they need `Authorization: Bearer <token>`. Without a token they
- * stay open, which keeps local development and the public demo working unchanged.
+ * stay open in development, which keeps local work unchanged. In production `tokenRequired` is true:
+ * with no token configured nobody is let in, so forgetting to set one fails closed, not open.
  */
 export function opsAccess(
   token: string | undefined,
   authorization: string | undefined,
+  tokenRequired = false,
 ): "open" | "granted" | "denied" {
-  if (token === undefined || token === "") return "open";
+  if (token === undefined || token === "") return tokenRequired ? "denied" : "open";
   const match = /^Bearer\s+(\S+)$/i.exec(authorization ?? "");
   const given = match?.[1];
   if (given === undefined) return "denied";

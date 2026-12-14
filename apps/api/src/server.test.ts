@@ -222,6 +222,46 @@ describe("ops endpoints", () => {
     await app.close();
   });
 
+  it("fail closed in production when no ops token is set", async () => {
+    const app = await build({ opsTokenRequired: true });
+    for (const authorization of [undefined, "Bearer anything", "Bearer "]) {
+      const res = await app.inject({
+        method: "GET",
+        url: "/metrics",
+        ...(authorization === undefined ? {} : { headers: { authorization } }),
+      });
+      expect(res.statusCode).toBe(401);
+      expect(res.headers["www-authenticate"]).toBe("Bearer");
+    }
+    // The status code still works for load balancers; the detail is hidden from everyone.
+    const ready = await app.inject({
+      method: "GET",
+      url: "/readyz",
+      headers: { authorization: "Bearer anything" },
+    });
+    expect(ready.statusCode).toBe(200);
+    expect(ready.json<Record<string, unknown>>()).toEqual({ ready: true });
+    await app.close();
+    const down = await build({ opsTokenRequired: true }, false);
+    const res = await down.inject({ method: "GET", url: "/readyz" });
+    expect(res.statusCode).toBe(503);
+    expect(res.json<Record<string, unknown>>()).toEqual({ ready: false });
+    await down.close();
+  });
+
+  it("still work with the token in production", async () => {
+    const app = await build({ opsToken: "ops-token-value", opsTokenRequired: true });
+    const headers = { authorization: "Bearer ops-token-value" };
+    expect((await app.inject({ method: "GET", url: "/metrics", headers })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: "/metrics" })).statusCode).toBe(401);
+    expect(
+      (await app.inject({ method: "GET", url: "/readyz", headers })).json<
+        Record<string, unknown>
+      >(),
+    ).toMatchObject({ ready: true, redis: "ok" });
+    await app.close();
+  });
+
   it("report not-ready with a 503 even when the detail is hidden", async () => {
     const app = await build({ opsToken: "ops-token-value" }, false);
     const res = await app.inject({ method: "GET", url: "/readyz" });

@@ -78,8 +78,14 @@ const clientIp = {
   proxyDepth: Number(process.env.DECISIONS_PROXY_DEPTH ?? 1),
 };
 const opsToken = process.env.METRICS_TOKEN?.trim();
+// In production a missing token fails closed: /metrics is refused and /readyz shows only the status.
+const production = process.env.NODE_ENV === "production";
 if (opsToken === undefined || opsToken === "") {
-  console.warn("[ops] METRICS_TOKEN is not set: /metrics and /readyz details are public");
+  console.warn(
+    production
+      ? "[ops] METRICS_TOKEN is not set in production: /metrics is refused and /readyz hides its detail until it is set"
+      : "[ops] METRICS_TOKEN is not set: /metrics and /readyz details are open (development only)",
+  );
 }
 const authGuard = {
   guard: new AuthFailureGuard({
@@ -119,6 +125,7 @@ const app = buildServer({
   decisions,
   authGuard,
   ...(opsToken === undefined || opsToken === "" ? {} : { opsToken }),
+  opsTokenRequired: production,
   ...(challenge === undefined ? {} : { challenge }),
   configLoaded: () => projects.size > 0 || bootstrap.size > 0,
 });

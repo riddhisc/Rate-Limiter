@@ -31,8 +31,10 @@ export interface ServerDeps extends HandlerDeps {
   readonly decisions?: DecisionsService;
   /** Human-check verification. Absent when no challenge provider is configured: the route is then not served. */
   readonly challenge?: ChallengeDeps;
-  /** Bearer token for `/metrics` and the detail in `/readyz`. Both stay open when it is not set. */
+  /** Bearer token for `/metrics` and the detail in `/readyz`. Both stay open when it is not set, unless `opsTokenRequired`. */
   readonly opsToken?: string;
+  /** Production setting: with no `opsToken`, refuse `/metrics` and hide the `/readyz` detail instead of leaving them open. */
+  readonly opsTokenRequired?: boolean;
   /** Throttles clients that keep sending wrong API keys. Absent in tests and when switched off. */
   readonly authGuard?: { readonly guard: AuthFailureGuard; readonly client: ClientIpOptions };
 }
@@ -179,7 +181,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     );
     const ready = redisOk && deps.configLoaded();
     // The status code is what load balancers need. Which dependency is down is only for operators.
-    const detail = opsAccess(deps.opsToken, request.headers.authorization) !== "denied";
+    const detail =
+      opsAccess(deps.opsToken, request.headers.authorization, deps.opsTokenRequired) !== "denied";
     return reply.status(ready ? 200 : 503).send(
       detail
         ? {
@@ -192,7 +195,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
 
   app.get("/metrics", async (request, reply) => {
-    if (opsAccess(deps.opsToken, request.headers.authorization) === "denied") {
+    if (
+      opsAccess(deps.opsToken, request.headers.authorization, deps.opsTokenRequired) === "denied"
+    ) {
       void reply.header("www-authenticate", "Bearer");
       return send(
         reply,
