@@ -72,10 +72,20 @@ export function checkFolder(dir) {
     .map((f) => join(dir, f));
   const problems = [];
   const byName = new Map();
+  const counts = new Map();
   for (const file of tarballs) {
     const result = checkTarball(file);
     problems.push(...result.problems);
-    if (result.pkg?.name !== undefined) byName.set(result.pkg.name, result);
+    const name = result.pkg?.name;
+    if (name === undefined) continue;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    byName.set(name, result);
+  }
+  // Exactly the two packages, one tarball each: what is checked is what gets published.
+  for (const [name, count] of counts) {
+    if (count > 1)
+      problems.push(`${String(count)} tarballs of ${name} in ${dir}; expected exactly one`);
+    if (name !== CORE && name !== SDK) problems.push(`unexpected package ${name} in ${dir}`);
   }
   const core = byName.get(CORE);
   const sdk = byName.get(SDK);
@@ -178,6 +188,36 @@ function selfTest() {
         );
       return checkFolder(dir).problems.join("\n");
     };
+    const packed = (...files) => {
+      const dir = mkdtempSync(join(root, "set-"));
+      for (const [i, file] of files.entries()) copyFileSync(file, join(dir, `${String(i)}.tgz`));
+      return checkFolder(dir).problems.join("\n");
+    };
+    const goodSdk = () => build(root, SDK, { version: "1.0.0", deps: { [CORE]: "1.0.0" } });
+    expect(
+      "two tarballs of the same package are caught",
+      /2 tarballs of @riddhisc\/gatekeeper-core/.test(
+        packed(
+          build(root, CORE, { version: "1.0.0" }),
+          build(root, CORE, { version: "1.0.0", extra: { "dist/other.js": "x" } }),
+          goodSdk(),
+        ),
+      ),
+    );
+    expect(
+      "a missing sdk tarball is caught",
+      /no packed @riddhisc\/gatekeeper-sdk/.test(packed(build(root, CORE, { version: "1.0.0" }))),
+    );
+    expect(
+      "a missing core tarball is caught",
+      /no packed @riddhisc\/gatekeeper-core/.test(packed(goodSdk())),
+    );
+    expect(
+      "a third, unexpected package is caught",
+      /unexpected package @x\/extra/.test(
+        packed(build(root, CORE, { version: "1.0.0" }), goodSdk(), build(root, "@x/extra", {})),
+      ),
+    );
     expect("sdk pinned to core's exact version passes", folder("1.0.0", "1.0.0") === "");
     expect(
       "a range for core is caught",
