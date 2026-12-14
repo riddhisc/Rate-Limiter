@@ -101,26 +101,51 @@ suite("dashboard on a real Postgres", () => {
     expect(await auth.sweepExpired()).toBe(1);
   });
 
-  it("the app role can create accounts and change only a password and the confirmed time", () => {
-    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET email = 'x'")).toMatch(
-      /permission denied/,
-    );
-    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE users SET id = 'x'")).toMatch(
-      /permission denied/,
-    );
-    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE email_tokens SET user_id = 'x'")).toMatch(
-      /permission denied/,
-    );
-    expect(failure(url, "SET ROLE gatekeeper_app; DELETE FROM users")).toMatch(/permission denied/);
-    expect(failure(url, "SET ROLE gatekeeper_app; UPDATE sessions SET user_id = 'x'")).toMatch(
-      /permission denied/,
-    );
+  it("the auth role can create accounts and change only a password and the confirmed time", () => {
+    const as = (sql: string): string => failure(url, `SET ROLE gatekeeper_auth; ${sql}`);
+    expect(as("UPDATE users SET email = 'x'")).toMatch(/permission denied/);
+    expect(as("UPDATE users SET id = 'x'")).toMatch(/permission denied/);
+    expect(as("UPDATE email_tokens SET user_id = 'x'")).toMatch(/permission denied/);
+    expect(as("DELETE FROM users")).toMatch(/permission denied/);
+    expect(as("UPDATE sessions SET user_id = 'x'")).toMatch(/permission denied/);
+    expect(as("SELECT * FROM api_keys")).toMatch(/permission denied/);
+    expect(as("SELECT * FROM memberships")).toMatch(/permission denied/);
     expect(
-      failure(
-        url,
-        "INSERT INTO users (id, email, password_hash) VALUES ('u', 'MiXed@Case.com', 'h')",
-      ),
+      as("INSERT INTO users (id, email, password_hash) VALUES ('u', 'MiXed@Case.com', 'h')"),
     ).toMatch(/check constraint/);
+  });
+
+  it("tenant transactions cannot read or change accounts, sessions or emailed links", async () => {
+    const forbidden = [
+      "SELECT password_hash FROM users",
+      "SELECT email FROM users",
+      "SELECT count(*) FROM users",
+      "SELECT token_hash FROM sessions",
+      "SELECT token_hash FROM email_tokens",
+      "UPDATE users SET password_hash = 'x'",
+      "INSERT INTO users (id, email, password_hash) VALUES ('t', 't@example.com', 'x')",
+      "DELETE FROM sessions",
+    ];
+    for (const statement of forbidden)
+      expect(failure(url, `SET ROLE gatekeeper_app; ${statement}`)).toMatch(/permission denied/);
+
+    // The same, through the pool the way a tenant request runs: BEGIN, SET LOCAL ROLE, org set.
+    const org = psql(
+      url,
+      "INSERT INTO organizations (name, slug) VALUES ('Tenant', 'tenant-perm') RETURNING id",
+    ).split("\n")[0];
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query('SET LOCAL ROLE "gatekeeper_app"');
+      await client.query("SELECT set_config('app.org_id', $1, true)", [org]);
+      await expect(client.query("SELECT password_hash FROM users")).rejects.toThrow(
+        /permission denied/,
+      );
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 
   it("verifies email and resets passwords on Postgres, each link working once", async () => {

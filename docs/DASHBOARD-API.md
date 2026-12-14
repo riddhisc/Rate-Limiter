@@ -5,7 +5,7 @@
 ## Running it
 
 ```
-DATABASE_URL=postgres://app_login@db/gatekeeper        # a login that is a member of gatekeeper_app
+DATABASE_URL=postgres://app_login@db/gatekeeper        # a login that is a member of gatekeeper_app and gatekeeper_auth
 SYSTEM_DATABASE_URL=postgres://system_login@db/gatekeeper  # a login that bypasses row level security
 REDIS_URL=redis://redis:6379
 KEY_PEPPER=<32+ random characters, same value the API uses>

@@ -20,8 +20,9 @@ const LOCK_KEY = 727_274_001;
  * Applies each migration file once, in name order, each in its own transaction, recording it in
  * `schema_migrations` (the same table packages/db/scripts/migrate.sh uses, so both can be mixed).
  * An advisory lock makes two instances starting together take turns. Then makes sure the login can
- * switch to the restricted `gatekeeper_app` role, which is how the app enforces row level security
- * when one database login is used for everything. Returns the names applied this time.
+ * switch to the restricted `gatekeeper_app` and `gatekeeper_auth` roles, which is how the app
+ * enforces row level security and keeps password hashes away from tenant queries when one database
+ * login is used for everything. Returns the names applied this time.
  */
 export async function migrate(
   pool: InstanceType<typeof pg.Pool>,
@@ -53,13 +54,15 @@ export async function migrate(
       }
       applied.push(name);
     }
-    await client.query(
-      `DO $$ BEGIN
-         IF NOT pg_has_role(current_user, 'gatekeeper_app', 'MEMBER') THEN
-           EXECUTE 'GRANT gatekeeper_app TO ' || quote_ident(current_user);
-         END IF;
-       END $$`,
-    );
+    for (const role of ["gatekeeper_app", "gatekeeper_auth"]) {
+      await client.query(
+        `DO $$ BEGIN
+           IF NOT pg_has_role(current_user, '${role}', 'MEMBER') THEN
+             EXECUTE 'GRANT ${role} TO ' || quote_ident(current_user);
+           END IF;
+         END $$`,
+      );
+    }
   } finally {
     try {
       await client.query("SELECT pg_advisory_unlock($1)", [LOCK_KEY]);

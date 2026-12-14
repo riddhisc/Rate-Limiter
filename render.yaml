@@ -42,8 +42,11 @@ services:
         fromDatabase:
           name: gatekeeper-db
           property: connectionString
-      # One login for everything on this plan: the server switches to the restricted gatekeeper_app
-      # role for tenant work, so row level security still applies (ADR-017, docs/runbooks).
+      # DEMO ONLY: one owner login for everything on the free plan. The server switches to the
+      # restricted gatekeeper_app role for tenant work and to gatekeeper_auth for accounts
+      # (ADR-017, ADR-020), but the owner login could still undo that. For real data create a
+      # separate login that is only a member of those two roles and use it here; keep the owner
+      # in SYSTEM_DATABASE_URL (docs/runbooks/deploy-dashboard.md).
       - key: SYSTEM_DATABASE_URL
         fromDatabase:
           name: gatekeeper-db

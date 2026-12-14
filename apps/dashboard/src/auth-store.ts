@@ -162,13 +162,17 @@ const text = (row: Readonly<Record<string, unknown>>, key: string): string => {
   return v;
 };
 
-/** Runs every statement as the restricted app role, like the control store does. */
+/**
+ * Runs every statement as `gatekeeper_auth`, a role that can touch only the sign-in tables
+ * (migration 0005). The tenant role cannot read them, so password hashes stay out of reach of
+ * tenant queries.
+ */
 export class PostgresAuthStore implements AuthStore {
   private readonly role: string;
 
   constructor(
     private readonly pool: SqlPool,
-    role = "gatekeeper_app",
+    role = "gatekeeper_auth",
   ) {
     if (!/^[a-z_][a-z0-9_]{0,62}$/.test(role)) throw new Error("invalid database role name");
     this.role = role;

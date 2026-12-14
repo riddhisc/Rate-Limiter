@@ -51,6 +51,7 @@ suite("migrate", () => {
     expect(psql(url, "SELECT count(*) FROM schema_migrations")).toBe(String(all.length));
     expect(psql(url, "SELECT count(*) FROM email_tokens")).toBe("0");
     expect(psql(url, "SELECT pg_has_role(current_user, 'gatekeeper_app', 'MEMBER')")).toBe("t");
+    expect(psql(url, "SELECT pg_has_role(current_user, 'gatekeeper_auth', 'MEMBER')")).toBe("t");
   });
 
   it("rolls a failing file back and reports which one", async () => {

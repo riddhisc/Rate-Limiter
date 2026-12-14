@@ -17,7 +17,8 @@ function requireEnv(name: string): string {
   return v;
 }
 
-// Two database logins (ADR-017): the app role serves users, the system role serves cross-tenant jobs.
+// Two database logins (ADR-017): the app login serves users, the system login serves cross-tenant jobs.
+// The app login must be a member of gatekeeper_app (tenant data) and gatekeeper_auth (accounts only).
 const appPool = new pg.Pool({ connectionString: requireEnv("DATABASE_URL") });
 const systemPool = new pg.Pool({ connectionString: requireEnv("SYSTEM_DATABASE_URL"), max: 3 });
 // On a host with no separate release step (Render free tier) the server brings the schema up itself.
@@ -39,7 +40,7 @@ if (isProduction(process.env) && (origin === undefined || origin === ""))
   throw new Error("missing required env var DASHBOARD_ORIGIN (used in emailed links)");
 const mailer = createMailer(process.env); // throws in production without RESEND_API_KEY
 const auth = new AuthService({
-  store: new PostgresAuthStore(toSqlPool(appPool)),
+  store: new PostgresAuthStore(toSqlPool(appPool), "gatekeeper_auth"),
   mailer,
   ...(origin === undefined || origin === "" ? {} : { baseUrl: origin }),
 });
