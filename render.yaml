@@ -14,6 +14,11 @@ services:
         generateValue: true
       - key: CHALLENGE_SECRET
         generateValue: true
+      # Bearer token for /metrics and the detail in /readyz. Required in production: without it
+      # /metrics answers 401. Read the generated value in the Render dashboard (service,
+      # Environment); docs/MONITORING.md shows how to send it.
+      - key: METRICS_TOKEN
+        generateValue: true
       - key: BOOTSTRAP_PROJECT_ID
         value: demo
       - key: BOOTSTRAP_API_KEY

@@ -19,7 +19,7 @@ curl https://YOUR-API/healthz      # the process is up
 curl https://YOUR-API/readyz       # Redis reachable and rules loaded (503 if not)
 curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/metrics      # counters, including gatekeeper_auth_failures_total
 
-# In production /metrics needs the token, and /readyz shows which part is down only with it:
+# Find the token in the Render dashboard (service, Environment, METRICS_TOKEN). In production /metrics needs it, and /readyz shows which part is down only with it:
 curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/readyz
 ```
 
