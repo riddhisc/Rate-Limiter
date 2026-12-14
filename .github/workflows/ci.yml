@@ -25,9 +25,9 @@ jobs:
       REDIS_URL: localhost:6379
       DATABASE_URL: postgres://gatekeeper:gatekeeper@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with: { node-version-file: .nvmrc, cache: pnpm }
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
@@ -39,7 +39,7 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build the API image
         run: docker build -t gatekeeper-api .
       - name: Runs as an unprivileged user
@@ -57,3 +57,71 @@ jobs:
           done
           docker logs api
           exit 1
+
+  dashboard-docker:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: gatekeeper
+          POSTGRES_PASSWORD: gatekeeper
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gatekeeper" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the dashboard image
+        run: docker build -f apps/dashboard/Dockerfile -t gatekeeper-dashboard .
+      - name: Runs as an unprivileged user
+        run: test "$(docker run --rm --entrypoint id gatekeeper-dashboard -u)" != "0"
+      - name: Holds the compiled code and production dependencies only
+        run: |
+          docker run --rm --entrypoint sh gatekeeper-dashboard -c '
+            set -e
+            test -f dist/main.js
+            test -f public/index.html
+            test -f data/common-passwords.txt
+            test -d migrations
+            test ! -e src
+            test ! -e tsconfig.json
+            test ! -d node_modules/typescript
+            test ! -d node_modules/vitest
+            test -z "$(find dist -name "*.test.js" -o -name "*.test.d.ts")"
+          '
+      - name: Starts, runs its migrations and answers its health check
+        # The console mailer is allowed because NODE_ENV is not production; the host network lets
+        # the container reach the Postgres and Redis services above.
+        run: |
+          docker run -d --name dashboard --network host \
+            -e NODE_ENV=development -e RUN_MIGRATIONS=true -e COOKIE_SECURE=false -e PORT=3002 \
+            -e DATABASE_URL=postgres://gatekeeper:gatekeeper@localhost:5432/postgres \
+            -e SYSTEM_DATABASE_URL=postgres://gatekeeper:gatekeeper@localhost:5432/postgres \
+            -e REDIS_URL=redis://localhost:6379 \
+            -e KEY_PEPPER=ci-pepper-ci-pepper-ci-pepper-ci-0123 \
+            gatekeeper-dashboard
+          for i in $(seq 1 40); do
+            if curl -fsS http://localhost:3002/healthz; then break; fi
+            if [ "$i" = 40 ]; then docker logs dashboard; exit 1; fi
+            sleep 1
+          done
+          docker logs dashboard > dashboard.log 2>&1
+          grep -q "applying 0005_auth_role.sql" dashboard.log
+      - name: Accounts work through the restricted database role
+        run: |
+          body='{"email":"ci@example.com","password":"ci smoke passphrase 4821"}'
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3002/api/auth/signup -H 'content-type: application/json' -d "$body")
+          test "$code" = 202
+          code=$(curl -s -o /dev/null -w '%{http_code}' -c jar -X POST http://localhost:3002/api/auth/login -H 'content-type: application/json' -d "$body")
+          test "$code" = 200
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:3002/api/me)
+          test "$code" = 200
+      - name: Show the dashboard log when a step failed
+        if: failure()
+        run: docker logs dashboard || true

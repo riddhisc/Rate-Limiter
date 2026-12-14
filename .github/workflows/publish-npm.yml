@@ -2,7 +2,10 @@ name: publish-npm
 
 # Publishes @riddhisc/gatekeeper-core and @riddhisc/gatekeeper-sdk to npm, with provenance.
 # Trigger: push a tag named npm-v<version>, where <version> matches both package.json files.
-# Setup and checks: docs/runbooks/publish-npm.md
+# The tagged commit must already be on main, the job waits for approval in the "npm-publish"
+# environment, and the packed packages are checked before anything is published.
+# Credentials: npm trusted publishing (OIDC, no stored secret) once it is set up on npmjs.com;
+# the NPM_TOKEN secret is only a fallback. Setup and checks: docs/runbooks/publish-npm.md
 
 on:
   push:
@@ -16,16 +19,33 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Set this environment up with a required reviewer (repository Settings, Environments), so a
+    # pushed tag alone cannot publish. If you add an environment name to the trusted publisher on
+    # npmjs.com, it must be this one.
+    environment: npm-publish
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the whole history, so the check below can compare with main
+      - name: The tagged commit must be on main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$(git rev-parse --short HEAD) is not on main. Merge it to main, then tag the commit on main."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 9.15.4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
           registry-url: https://registry.npmjs.org
+      # Trusted publishing needs npm 11.5.1 or newer; Node 22 ships an older one.
+      - name: Use an npm that supports trusted publishing
+        run: npm install -g npm@11.5.1 && npm --version
       - name: The tag must match both package versions
         run: |
           v="${GITHUB_REF_NAME#npm-v}"
@@ -37,9 +57,23 @@ jobs:
       - run: pnpm --filter "@riddhisc/gatekeeper-core" build
       - run: pnpm --filter "@riddhisc/gatekeeper-sdk" build
       - run: pnpm --filter "@riddhisc/gatekeeper-sdk" test
+      # A published version can never be changed, so look inside the tarballs first.
+      - name: Pack both packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/packs"
+          pnpm --filter "@riddhisc/gatekeeper-core" pack --pack-destination "$RUNNER_TEMP/packs"
+          pnpm --filter "@riddhisc/gatekeeper-sdk" pack --pack-destination "$RUNNER_TEMP/packs"
+      - name: The package checks catch what they should
+        run: node scripts/check-packs.mjs --self-test
+      - name: Check the packed packages
+        # No "workspace:" left, no source, tests, .env or absolute paths in source maps, and the
+        # SDK needs exactly the core version that is being published with it.
+        run: node scripts/check-packs.mjs "$RUNNER_TEMP/packs"
       # core first: the SDK depends on it
       - run: pnpm --filter "@riddhisc/gatekeeper-core" publish --access public --provenance --no-git-checks
         env:
+          # Fallback only. With a trusted publisher set up, npm signs in through OIDC; delete the
+          # NPM_TOKEN secret once a release has worked that way.
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - run: pnpm --filter "@riddhisc/gatekeeper-sdk" publish --access public --provenance --no-git-checks
         env:
