@@ -385,6 +385,21 @@ describe("password reset", () => {
     ).toBe(200);
   });
 
+  it("a common password, or the address itself, is refused without using up the link", async () => {
+    const { call, outbox, signUp, forgot } = await start();
+    await signUp("averylongmailbox@example.com");
+    await forgot("averylongmailbox@example.com");
+    const token = tokenIn(outbox.sent[1]);
+    for (const weak of ["1234567890", "averylongmailbox", "AVeryLongMailbox@example.com"]) {
+      const r = await call("POST", "/api/auth/reset", { token, password: weak });
+      expect(r.status).toBe(400);
+      expect(r.body.error.issues[0].path).toBe("password");
+    }
+    expect((await call("POST", "/api/auth/reset", { token, password: NEW_PASSWORD })).status).toBe(
+      200,
+    );
+  });
+
   it("a weak new password is refused without using up the link", async () => {
     const { call, outbox, signUp, forgot } = await start();
     await signUp("ada@example.com");

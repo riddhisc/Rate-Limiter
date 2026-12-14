@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access */
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, scryptSync } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -151,6 +151,29 @@ suite("dashboard on a real Postgres", () => {
       await client.query("ROLLBACK");
       client.release();
     }
+  });
+
+  it("upgrades an old password hash on login, only ever replacing the hash it checked", async () => {
+    const sql = toSqlPool(pool);
+    const store = new PostgresAuthStore(sql);
+    const auth = new AuthService({ store, clock: () => clock.now });
+    const password = "a rarely used passphrase";
+    const salt = randomBytes(16);
+    const old = `scrypt$32768$8$1$${salt.toString("base64")}$${scryptSync(password, salt, 64, { N: 32_768, r: 8, p: 1, maxmem: 256 * 32_768 * 8 }).toString("base64")}`;
+    await store.createUser({
+      id: "legacy-user",
+      email: "legacy@example.com",
+      passwordHash: old,
+      createdAt: clock.now,
+      emailVerifiedAt: null,
+    });
+    await auth.login("legacy@example.com", password);
+    const upgraded = psql(url, "SELECT password_hash FROM users WHERE id = 'legacy-user'");
+    expect(upgraded).toMatch(/^scrypt\$65536\$8\$1\$/);
+    await auth.login("legacy@example.com", password); // the new hash verifies
+    // A stale upgrade (the password changed since it was checked) changes nothing.
+    expect(await store.upgradePasswordHash("legacy-user", old, "forged")).toBe(false);
+    expect(psql(url, "SELECT password_hash FROM users WHERE id = 'legacy-user'")).toBe(upgraded);
   });
 
   it("verifies email and resets passwords on Postgres, each link working once", async () => {

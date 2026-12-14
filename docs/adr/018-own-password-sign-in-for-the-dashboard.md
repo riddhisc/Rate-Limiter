@@ -8,7 +8,7 @@ ADR-012 planned to use Better Auth for identity only. The dashboard server needs
 ## Decision
 The dashboard server has its own small email-and-password sign-in (`apps/dashboard/src/auth.ts`), behind an `AuthStore` interface with in-memory and Postgres versions.
 
-- **Passwords** are hashed with scrypt (N=32768, r=8, p=1, random 16-byte salt). The parameters are stored with each hash so they can be raised later. Passwords are Unicode-normalised, 10 to 128 characters.
+- **Passwords** are hashed with scrypt (N=65536, r=8, p=1, random 16-byte salt; it was 32768 until 2026-12-14). The parameters are stored with each hash, and a hash made with weaker parameters is replaced with a current one the next time its owner signs in. N=131072 is OWASP's first choice but needs 128 MiB per hash and Node runs four at once, which does not fit the free Render plan's 512 MiB. Passwords on a list of the 10,000 most common ones (bundled in `apps/dashboard/data`, no network lookup), and a password equal to the email address or its part before the @, are refused. Passwords are Unicode-normalised, 10 to 128 characters.
 - **Sessions** are a random 32-byte token in an `HttpOnly`, `SameSite=Lax` cookie (`Secure` over https). Only the SHA-256 of the token is stored, so a database leak does not hand out live sessions. Sessions last 14 days and are deleted on logout and by an hourly sweep.
 - **Login** gives the same answer for an unknown email and a wrong password, and hashes against a dummy value for unknown emails so both take similar time.
 - **Guessing is slowed down** per address (30 attempts in 10 minutes) and per account (10 failed logins in 10 minutes). The counts are in memory, per process.

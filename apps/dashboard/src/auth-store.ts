@@ -38,6 +38,11 @@ export interface AuthStore {
   deleteExpiredSessions(nowMs: number): Promise<number>;
   deleteSessionsForUser(userId: string): Promise<number>;
   setPassword(userId: string, passwordHash: string): Promise<void>;
+  /**
+   * Replaces a stored hash with a stronger hash of the same password, but only while the stored
+   * hash is still `oldHash`. A password changed in the meantime (a reset) is never overwritten.
+   */
+  upgradePasswordHash(userId: string, oldHash: string, newHash: string): Promise<boolean>;
   markEmailVerified(userId: string, nowMs: number): Promise<void>;
   createEmailToken(token: EmailTokenRecord): Promise<void>;
   /**
@@ -49,6 +54,8 @@ export interface AuthStore {
     purpose: TokenPurpose,
     nowMs: number,
   ): Promise<EmailTokenRecord | null>;
+  /** The user a valid, unused token belongs to, without using it up. Null when it is not valid. */
+  peekEmailToken(tokenHash: string, purpose: TokenPurpose, nowMs: number): Promise<string | null>;
   /** Removes a user's tokens (of one purpose, or all) so that older links stop working. */
   deleteEmailTokens(userId: string, purpose?: TokenPurpose): Promise<void>;
   deleteExpiredEmailTokens(nowMs: number): Promise<number>;
@@ -95,6 +102,18 @@ export class MemoryAuthStore implements AuthStore {
     const user = this.users.get(userId);
     if (user !== undefined) this.users.set(userId, { ...user, passwordHash });
     return Promise.resolve();
+  }
+  upgradePasswordHash(userId: string, oldHash: string, newHash: string): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (user === undefined || user.passwordHash !== oldHash) return Promise.resolve(false);
+    this.users.set(userId, { ...user, passwordHash: newHash });
+    return Promise.resolve(true);
+  }
+  peekEmailToken(tokenHash: string, purpose: TokenPurpose, nowMs: number): Promise<string | null> {
+    const t = this.tokens.get(tokenHash);
+    const valid =
+      t !== undefined && t.purpose === purpose && t.usedAt === null && t.expiresAt > nowMs;
+    return Promise.resolve(valid ? t.userId : null);
   }
   markEmailVerified(userId: string, nowMs: number): Promise<void> {
     const user = this.users.get(userId);
@@ -295,6 +314,33 @@ export class PostgresAuthStore implements AuthStore {
     await this.run((q) =>
       q.query("UPDATE users SET password_hash = $2 WHERE id = $1", [userId, passwordHash]),
     );
+  }
+
+  async upgradePasswordHash(userId: string, oldHash: string, newHash: string): Promise<boolean> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        "UPDATE users SET password_hash = $3 WHERE id = $1 AND password_hash = $2 RETURNING 1 AS done",
+        [userId, oldHash, newHash],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async peekEmailToken(
+    tokenHash: string,
+    purpose: TokenPurpose,
+    nowMs: number,
+  ): Promise<string | null> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `SELECT user_id FROM email_tokens
+         WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL
+           AND expires_at > to_timestamp($3::float8 / 1000.0)`,
+        [tokenHash, purpose, nowMs],
+      ),
+    );
+    const row = rows[0];
+    return row === undefined ? null : text(row, "user_id");
   }
 
   async markEmailVerified(userId: string, nowMs: number): Promise<void> {

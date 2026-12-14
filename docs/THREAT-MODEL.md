@@ -52,7 +52,7 @@ The **Attack lab** on the website lets you try this: pick credential stuffing, s
 
 The dashboard has its own accounts (ADR-018, ADR-019, ADR-020). What protects them:
 
-- **Guessing.** Failed logins are counted per account and address, so a stranger's failures cannot lock the owner out. A high per-account cap across all addresses only adds a delay. IPv6 clients are grouped by /64. Passwords are scrypt hashes, and hash time is spent for unknown accounts too.
+- **Guessing.** Failed logins are counted per account and address, so a stranger's failures cannot lock the owner out. A high per-account cap across all addresses only adds a delay. IPv6 clients are grouped by /64. Passwords are scrypt hashes (N=65536; older hashes are upgraded at the next sign-in), hash time is spent for unknown accounts too, and common passwords are refused.
 - **Account enumeration.** Login, forgot-password and sign-up answer the same for known and unknown addresses. Sign-up opens no session and mails the owner of a taken address instead. Mail timing is hidden by sending after the response.
 - **Mail abuse.** At most 3 emails per mailbox per hour (sign-up, forgot and resend share it) and 10 requests per address per hour. A request from an address over its own limit does not count against the mailbox.
 - **Cookies and CSRF.** `__Host-` session cookie over https, `SameSite=Lax`, an Origin check on writes, and a write with a session cookie but no `Origin` or `Sec-Fetch-Site` is refused.
@@ -60,6 +60,18 @@ The dashboard has its own accounts (ADR-018, ADR-019, ADR-020). What protects th
 - **Database.** Password hashes sit behind their own role, which tenant queries cannot use (ADR-020).
 
 Accepted limits: an attacker can delay a victim's reset email by up to an hour per mailbox (the mailbox cap); the throttles are in memory per instance, so several instances multiply them; the 2 second delay slows guessing but does not stop a very large distributed attack.
+
+## MFA (TOTP)
+
+**Known gap: there is no second factor.** A stolen or guessed password is enough to sign in to the dashboard. It was left out of this round on purpose (it is a feature, not a fix). Proposed design:
+
+- **Authenticator app (TOTP, RFC 6238):** 30 second codes, SHA-1, 6 digits for compatibility, one step of clock drift allowed, and a code can be used only once (store the last accepted step per user).
+- **Secret at rest:** the TOTP secret is encrypted before it is stored (AES-256-GCM with a key from an environment variable, never in the database), so a database leak does not hand out second factors.
+- **Recovery codes:** 10 single-use codes shown once, stored only as hashes (like session tokens), each usable once. Using one tells the user and offers to set up a new device.
+- **Enforcement:** optional for everyone, required first for organization owners, then admins, with a short grace period. Creating an organization or changing members, keys or rules asks for a recent code (within 15 minutes).
+- **Sign-in flow:** the password step returns a short-lived "second factor needed" token instead of a session. The code step is rate limited like login (per account and address).
+- **Reset:** a password reset must not bypass the second factor. It ends all sessions, and signing in afterwards still asks for a code.
+- **Storage and role:** a new table behind the `gatekeeper_auth` role (ADR-020).
 
 ## Known gaps and next hardening steps
 

@@ -2,7 +2,8 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { ConflictError, ValidationFailedError } from "@gatekeeper/control-plane";
 import type { AuthStore, TokenPurpose } from "./auth-store.js";
 import type { Mailer } from "./mailer.js";
-import { hashPassword, verifyPassword } from "./passwords.js";
+import { isCommonPassword } from "./common-passwords.js";
+import { hashPassword, needsRehash, verifyPassword } from "./passwords.js";
 
 export interface UserView {
   readonly id: string;
@@ -42,6 +43,12 @@ function sameHash(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** The address itself, or the part before the @, in any case or unicode spelling. */
+function isEmailLike(email: string, password: string): boolean {
+  const p = password.normalize("NFKC").toLowerCase();
+  return p === email || p === email.slice(0, email.indexOf("@"));
+}
+
 function checkPassword(
   email: string | null,
   password: string,
@@ -52,8 +59,10 @@ function checkPassword(
       path: "password",
       message: `must be ${String(PASSWORD_MIN)}-${String(PASSWORD_MAX)} characters`,
     });
-  else if (email !== null && password.toLowerCase() === email)
+  else if (email !== null && isEmailLike(email, password))
     issues.push({ path: "password", message: "must not be your email address" });
+  else if (isCommonPassword(password))
+    issues.push({ path: "password", message: "is too common, choose one that is harder to guess" });
   return issues;
 }
 
@@ -71,14 +80,22 @@ export interface AuthOptions {
   readonly clock?: () => number;
   /** Absolute session lifetime. Default 14 days. */
   readonly sessionTtlMs?: number;
+  /** Where non-fatal problems go, such as a failed password upgrade. Default: the console. */
+  readonly log?: (message: string, error: unknown) => void;
 }
 
 export class AuthService {
   private readonly clock: () => number;
   private readonly ttl: number;
+  private readonly log: (message: string, error: unknown) => void;
   private dummyHash: Promise<string> | undefined;
 
   constructor(private readonly options: AuthOptions) {
+    this.log =
+      options.log ??
+      ((message, error): void => {
+        console.error(message, error);
+      });
     this.clock = options.clock ?? Date.now;
     this.ttl = options.sessionTtlMs ?? 14 * DAY_MS;
   }
@@ -132,11 +149,27 @@ export class AuthService {
     // Hash against a dummy when the account is unknown so both cases take about as long.
     const ok = await verifyPassword(password, user?.passwordHash ?? (await this.dummy()));
     if (user === null || !ok) throw new InvalidCredentialsError();
-    return this.openSession({
+    const session = await this.openSession({
       id: user.id,
       email: user.email,
       emailVerified: user.emailVerifiedAt !== null,
     });
+    await this.upgradeHash(user.id, user.passwordHash, password);
+    return session;
+  }
+
+  /**
+   * An account hashed with older, weaker settings is hashed again now that the password is in hand.
+   * It runs after the session exists and can never fail the login: a problem is logged and the old
+   * hash stays valid. It only replaces the exact hash that was just checked.
+   */
+  private async upgradeHash(userId: string, oldHash: string, password: string): Promise<void> {
+    if (!needsRehash(oldHash)) return;
+    try {
+      await this.options.store.upgradePasswordHash(userId, oldHash, await hashPassword(password));
+    } catch (error) {
+      this.log("password upgrade failed", error);
+    }
   }
 
   /** The signed-in user for a session token, or null when it is unknown or expired. */
@@ -211,7 +244,15 @@ export class AuthService {
    * Throws ValidationFailedError for a weak password without using up the token.
    */
   async resetPassword(token: string, newPassword: string): Promise<boolean> {
-    const weak = checkPassword(null, newPassword);
+    // Look the account up without using the link up, so a refused password (too common, or the
+    // address itself) leaves the link working.
+    const owner =
+      token === "" || token.length > 256
+        ? null
+        : await this.options.store.peekEmailToken(sessionHash(token), "reset", this.clock());
+    const ownerEmail =
+      owner === null ? null : ((await this.options.store.findUserById(owner))?.email ?? null);
+    const weak = checkPassword(ownerEmail, newPassword);
     if (weak.length > 0) throw new ValidationFailedError(weak);
     const userId = await this.consume(token, "reset");
     if (userId === null) return false;
