@@ -213,7 +213,24 @@ function authPage(mode) {
           }),
         );
         submit.disabled = false;
-        if (ok) {
+        if (ok && signup) {
+          // No session yet: the same answer comes back whether or not the address was already
+          // registered, so the next step is the email, not the app.
+          form.replaceWith(
+            h(
+              "div",
+              {},
+              notice("ok", ok.message ?? "Check your email to finish creating your account."),
+              h(
+                "p",
+                {},
+                "Open the link we sent, then ",
+                link("#/login", "sign in"),
+                ". If you do not see it, look in your spam folder.",
+              ),
+            ),
+          );
+        } else if (ok) {
           await loadMe();
           location.hash = "#/";
         }

@@ -15,7 +15,7 @@ import {
   type Lists,
   type Role,
 } from "@gatekeeper/control-plane";
-import type { TrafficPattern } from "@riddhisc/gatekeeper-core";
+import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { InvalidCredentialsError, type AuthService, type UserView } from "./auth.js";
 
@@ -34,6 +34,12 @@ export interface AppOptions {
   readonly settle?: (work: Promise<void>) => void;
   readonly clock?: () => number;
   readonly log?: (message: string, error: unknown) => void;
+  /** How long a login waits once an account has had many failures from anywhere. Default 2000. */
+  readonly guessDelayMs?: number;
+  /** Failures per hour, from all addresses together, after which logins to an account wait. Default 50. */
+  readonly guessLimitPerAccount?: number;
+  /** Waits for a number of milliseconds. Replaceable so tests need not wait. */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 interface Ctx {
@@ -41,7 +47,10 @@ interface Ctx {
   readonly query: URLSearchParams;
   readonly body: unknown;
   readonly user: UserView;
+  /** The address as the socket or proxy reported it. Used for the audit log. */
   readonly ip: string;
+  /** The same address as a limiter key: an IPv6 client is grouped by its /64, mapped IPv4 is IPv4. */
+  readonly ipKey: string;
   readonly token: string;
   readonly req: IncomingMessage;
 }
@@ -60,7 +69,10 @@ interface Route {
   readonly open: boolean;
 }
 
+/** The session cookie over plain http (local development). */
 export const COOKIE = "gk_session";
+/** With https the cookie gets the __Host- prefix: browsers then insist on Secure, Path=/ and no Domain. */
+export const SECURE_COOKIE = "__Host-gk_session";
 
 const PAGE_HEADERS = {
   "cache-control": "no-cache",
@@ -88,6 +100,8 @@ function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
   return pages;
 }
 const MAX_BODY = 256 * 1024;
+/** Routes that need no session (sign-up, login, reset, confirm) never take more than this. */
+const OPEN_BODY_MAX = 8 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES: readonly string[] = ["owner", "admin", "viewer"];
 const PATTERNS: readonly string[] = ["steady", "burst", "attack"];
@@ -161,13 +175,13 @@ function readCookie(req: IncomingMessage, name: string): string {
   return "";
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, limit: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     const buf = chunk as Buffer;
     size += buf.length;
-    if (size > MAX_BODY) throw new HttpProblem(413, "payload_too_large", "request body too large");
+    if (size > limit) throw new HttpProblem(413, "payload_too_large", "request body too large");
     chunks.push(buf);
   }
   if (size === 0) return undefined;
@@ -197,9 +211,24 @@ export function createApp(options: AppOptions): Server {
     ((message: string, error: unknown): void => {
       console.error(message, error);
     });
-  // Per address: any sign-up or login attempt. Per account: failed logins only.
+  const cookieName = options.secureCookies ? SECURE_COOKIE : COOKIE;
+  const sleep =
+    options.sleep ??
+    ((ms: number): Promise<void> =>
+      new Promise((resolve) => {
+        setTimeout(resolve, ms);
+      }));
+  const guessDelayMs = options.guessDelayMs ?? 2000;
+  // Per address (an IPv6 /64 counts as one): any sign-up or login attempt.
+  // Per account AND address: failed logins. Keyed by both so a stranger's failures never lock the
+  // real owner out. Per account from anywhere: a high cap that only adds a delay (see login).
   const byAddress = new AttemptLimiter(30, 10 * 60_000, clock);
   const byAccount = new AttemptLimiter(10, 10 * 60_000, clock);
+  const byEmailEverywhere = new AttemptLimiter(
+    options.guessLimitPerAccount ?? 50,
+    3_600_000,
+    clock,
+  );
   // Emails: at most 10 requests per address and 3 emails per mailbox in an hour, and 20 token
   // submissions per address in 10 minutes. Counted whether or not the account exists.
   const mailByAddress = new AttemptLimiter(10, 3_600_000, clock);
@@ -227,7 +256,7 @@ export function createApp(options: AppOptions): Server {
   };
 
   const cookie = (token: string, expiresAt: number | null): string => {
-    const attrs = [`${COOKIE}=${token}`, "Path=/", "HttpOnly", "SameSite=Lax"];
+    const attrs = [`${cookieName}=${token}`, "Path=/", "HttpOnly", "SameSite=Lax"];
     attrs.push(
       expiresAt === null
         ? "Max-Age=0"
@@ -256,18 +285,22 @@ export function createApp(options: AppOptions): Server {
     "POST",
     "/api/auth/signup",
     async (ctx) => {
-      throttle(ctx.ip);
-      byAddress.record(ctx.ip);
+      throttle(ctx.ipKey);
+      byAddress.record(ctx.ipKey);
       const b = obj(ctx.body);
-      const session = await auth.signUp(reqStr(b, "email"), reqStr(b, "password"));
-      settle(auth.requestEmailVerification(session.user.id));
-      return json(
-        201,
-        { user: session.user },
-        {
-          "set-cookie": cookie(session.token, session.expiresAt),
-        },
-      );
+      const result = await auth.register(reqStr(b, "email"), reqStr(b, "password"));
+      // The answer is the same whether the address was new or taken, and no session is opened, so
+      // it cannot be used to find out who has an account. The mailbox cap also stops sign-up being
+      // used to flood someone's inbox; over the cap the answer is still the same.
+      if (mailByEmail.retryAfterSeconds(result.email) === 0) {
+        mailByEmail.record(result.email);
+        settle(
+          result.created
+            ? auth.requestEmailVerification(result.userId)
+            : auth.notifyAlreadyRegistered(result.email),
+        );
+      }
+      return json(202, { ok: true, message: "Check your email to finish creating your account." });
     },
     true,
   );
@@ -276,10 +309,11 @@ export function createApp(options: AppOptions): Server {
     "POST",
     "/api/auth/login",
     async (ctx) => {
-      throttle(ctx.ip);
+      throttle(ctx.ipKey);
       const b = obj(ctx.body);
-      const email = reqStr(b, "email").trim().toLowerCase();
-      const wait = byAccount.retryAfterSeconds(email);
+      const email = reqStr(b, "email").trim().toLowerCase().slice(0, 254);
+      const accountKey = `${email}\u0000${ctx.ipKey}`;
+      const wait = byAccount.retryAfterSeconds(accountKey);
       if (wait > 0)
         throw new HttpProblem(
           429,
@@ -290,10 +324,13 @@ export function createApp(options: AppOptions): Server {
             "retry-after": String(wait),
           },
         );
-      byAddress.record(ctx.ip);
+      byAddress.record(ctx.ipKey);
+      // Many failures against one account from many addresses: do not refuse (that would let a
+      // stranger lock the owner out), only make each further guess slow.
+      if (byEmailEverywhere.retryAfterSeconds(email) > 0) await sleep(guessDelayMs);
       try {
         const session = await auth.login(email, reqStr(b, "password"));
-        byAccount.reset(email);
+        byAccount.reset(accountKey);
         return json(
           200,
           { user: session.user },
@@ -302,7 +339,10 @@ export function createApp(options: AppOptions): Server {
           },
         );
       } catch (error) {
-        if (error instanceof InvalidCredentialsError) byAccount.record(email);
+        if (error instanceof InvalidCredentialsError) {
+          byAccount.record(accountKey);
+          byEmailEverywhere.record(email);
+        }
         throw error;
       }
     },
@@ -315,8 +355,8 @@ export function createApp(options: AppOptions): Server {
     "POST",
     "/api/auth/forgot",
     (ctx) => {
-      throttle(ctx.ip, mailByAddress);
-      mailByAddress.record(ctx.ip);
+      throttle(ctx.ipKey, mailByAddress);
+      mailByAddress.record(ctx.ipKey);
       const email = reqStr(obj(ctx.body), "email").trim().toLowerCase();
       if (email.length <= 254 && mailByEmail.retryAfterSeconds(email) === 0) {
         mailByEmail.record(email);
@@ -331,8 +371,8 @@ export function createApp(options: AppOptions): Server {
     "POST",
     "/api/auth/reset",
     async (ctx) => {
-      throttle(ctx.ip, tokenByAddress);
-      tokenByAddress.record(ctx.ip);
+      throttle(ctx.ipKey, tokenByAddress);
+      tokenByAddress.record(ctx.ipKey);
       const b = obj(ctx.body);
       if (!(await auth.resetPassword(reqStr(b, "token"), reqStr(b, "password"))))
         throw new HttpProblem(400, "invalid_token", "this link is invalid or has expired");
@@ -346,8 +386,8 @@ export function createApp(options: AppOptions): Server {
     "POST",
     "/api/auth/verify",
     async (ctx) => {
-      throttle(ctx.ip, tokenByAddress);
-      tokenByAddress.record(ctx.ip);
+      throttle(ctx.ipKey, tokenByAddress);
+      tokenByAddress.record(ctx.ipKey);
       if (!(await auth.verifyEmail(reqStr(obj(ctx.body), "token"))))
         throw new HttpProblem(400, "invalid_token", "this link is invalid or has expired");
       return json(200, { ok: true });
@@ -356,8 +396,8 @@ export function createApp(options: AppOptions): Server {
   );
 
   route("POST", "/api/auth/resend-verification", (ctx) => {
-    throttle(ctx.ip, mailByAddress);
-    mailByAddress.record(ctx.ip);
+    throttle(ctx.ipKey, mailByAddress);
+    mailByAddress.record(ctx.ipKey);
     if (!ctx.user.emailVerified && mailByEmail.retryAfterSeconds(ctx.user.email) === 0) {
       mailByEmail.record(ctx.user.email);
       settle(auth.requestEmailVerification(ctx.user.id));
@@ -589,10 +629,16 @@ export function createApp(options: AppOptions): Server {
     return new HttpProblem(500, "internal_error", "something went wrong");
   };
 
-  const sameOrigin = (req: IncomingMessage): boolean => {
-    if (req.headers["sec-fetch-site"] === "cross-site") return false;
+  const sameOrigin = (req: IncomingMessage, hasSession: boolean): boolean => {
+    const site = req.headers["sec-fetch-site"];
+    if (site === "cross-site") return false;
     const origin = req.headers.origin;
-    if (origin === undefined) return true; // not a browser form or fetch: cookies are Lax anyway
+    if (origin === undefined) {
+      // Browsers send Origin or Sec-Fetch-Site on every write. A request that carries a session
+      // cookie but neither is not from a browser page, so it gets no benefit of the doubt.
+      // Without a cookie there is nothing to abuse, so scripts and tools stay allowed.
+      return !(hasSession && site === undefined);
+    }
     if (options.origin !== undefined) return origin === options.origin;
     try {
       return new URL(origin).host === req.headers.host;
@@ -655,22 +701,27 @@ export function createApp(options: AppOptions): Server {
           ? new HttpProblem(405, "method_not_allowed", "method not allowed")
           : new HttpProblem(404, "not_found", "not found");
       const unsafe = req.method !== "GET" && req.method !== "HEAD";
-      if (unsafe && !sameOrigin(req))
-        throw new HttpProblem(403, "forbidden", "cross-site requests are not allowed");
-      const body = unsafe ? await readBody(req) : undefined;
       const ip = clientIp(req, depth);
-      const token = readCookie(req, COOKIE);
+      const token = readCookie(req, cookieName);
+      if (unsafe && !sameOrigin(req, token !== ""))
+        throw new HttpProblem(403, "forbidden", "cross-site requests are not allowed");
+      // Sign in before reading the body, so a client without a session cannot make the server
+      // read a large one. Routes that need no session take a much smaller body.
       let user: UserView | null = null;
       if (!matched.route.open) {
         user = await auth.authenticate(token);
         if (user === null) throw new HttpProblem(401, "unauthenticated", "sign in first");
       }
+      const body = unsafe
+        ? await readBody(req, matched.route.open ? OPEN_BODY_MAX : MAX_BODY)
+        : undefined;
       const result = await matched.route.handler({
         params: matched.params,
         query: url.searchParams,
         body,
         user: user ?? { id: "", email: "", emailVerified: false },
         ip,
+        ipKey: limiterIp(ip),
         token,
         req,
       });

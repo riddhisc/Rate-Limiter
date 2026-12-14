@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
-import { createApp, COOKIE } from "./app.js";
+import { createApp, COOKIE, SECURE_COOKIE } from "./app.js";
 import { MemoryAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 
@@ -44,8 +44,16 @@ interface Reply {
   headers: Headers;
 }
 
-async function start(options: { secureCookies?: boolean; origin?: string; depth?: number } = {}) {
+async function start(
+  options: {
+    secureCookies?: boolean;
+    origin?: string;
+    depth?: number;
+    guessLimitPerAccount?: number;
+  } = {},
+) {
   const clock = { now: 1_700_000_000_000 };
+  const sleeps: number[] = [];
   const cp = new ControlPlane({
     store: new MemoryControlStore(),
     publisher,
@@ -60,6 +68,13 @@ async function start(options: { secureCookies?: boolean; origin?: string; depth?
     requireVerifiedEmail: false, // email.test.ts covers the verification rules
     clock: () => clock.now,
     log: () => undefined,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
+    ...(options.guessLimitPerAccount === undefined
+      ? {}
+      : { guessLimitPerAccount: options.guessLimitPerAccount }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
     ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
   });
@@ -70,13 +85,23 @@ async function start(options: { secureCookies?: boolean; origin?: string; depth?
   const call = async (
     method: string,
     path: string,
-    init: { body?: unknown; cookie?: string; headers?: Record<string, string> } = {},
+    init: {
+      body?: unknown;
+      cookie?: string;
+      headers?: Record<string, string>;
+      /** Send no Sec-Fetch-Site, as a script or old client would. */
+      bare?: boolean;
+    } = {},
   ): Promise<Reply> => {
     const res = await fetch(base + path, {
       method,
       headers: {
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
         ...(init.cookie === undefined ? {} : { cookie: init.cookie }),
+        // What a browser page sends with a same-site write.
+        ...(init.cookie === undefined || init.bare === true
+          ? {}
+          : { "sec-fetch-site": "same-origin" }),
         ...init.headers,
       },
       ...(init.body === undefined
@@ -91,34 +116,66 @@ async function start(options: { secureCookies?: boolean; origin?: string; depth?
     };
   };
 
+  /** Registers, then signs in, and returns the session cookie (sign-up itself opens no session). */
   const signUp = async (email: string): Promise<string> => {
     const r = await call("POST", "/api/auth/signup", { body: { email, password: PASSWORD } });
-    expect(r.status).toBe(201);
-    return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    expect(r.status).toBe(202);
+    const login = await call("POST", "/api/auth/login", { body: { email, password: PASSWORD } });
+    expect(login.status).toBe(200);
+    return (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   };
-  return { clock, call, signUp, base };
+  return { clock, call, signUp, base, sleeps };
 }
 
 describe("sign-in", () => {
-  it("signup sets an HttpOnly session cookie and /api/me recognises it", async () => {
-    const { call } = await start({ secureCookies: true });
+  it("login sets an HttpOnly session cookie and /api/me recognises it", async () => {
+    const { call } = await start();
     const r = await call("POST", "/api/auth/signup", {
       body: { email: "  Ada@Example.com ", password: PASSWORD },
     });
-    expect(r.status).toBe(201);
-    expect(r.body.user.email).toBe("ada@example.com");
-    const setCookie = r.headers.get("set-cookie") ?? "";
-    for (const flag of ["HttpOnly", "SameSite=Lax", "Secure", "Path=/", `${COOKIE}=`])
+    expect(r.status).toBe(202);
+    expect(r.headers.get("set-cookie")).toBeNull(); // sign-up opens no session
+    const login = await call("POST", "/api/auth/login", {
+      body: { email: "ada@example.com", password: PASSWORD },
+    });
+    expect(login.status).toBe(200);
+    const setCookie = login.headers.get("set-cookie") ?? "";
+    for (const flag of ["HttpOnly", "SameSite=Lax", "Path=/", `${COOKIE}=`])
       expect(setCookie).toContain(flag);
+    expect(setCookie).not.toContain("Secure");
     const cookie = setCookie.split(";")[0] ?? "";
     const me = await call("GET", "/api/me", { cookie });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ user: r.body.user, orgs: [] });
+    expect(me.body).toEqual({ user: login.body.user, orgs: [] });
     expect((await call("GET", "/api/me")).status).toBe(401);
     expect((await call("GET", "/api/me", { cookie: `${COOKIE}=forged` })).status).toBe(401);
   });
 
-  it("rejects weak input and duplicate accounts", async () => {
+  it("over https the session cookie is __Host- prefixed: Secure, Path=/, no Domain", async () => {
+    const { call } = await start({ secureCookies: true });
+    await call("POST", "/api/auth/signup", {
+      body: { email: "ada@example.com", password: PASSWORD },
+    });
+    const login = await call("POST", "/api/auth/login", {
+      body: { email: "ada@example.com", password: PASSWORD },
+    });
+    const setCookie = login.headers.get("set-cookie") ?? "";
+    expect(setCookie.startsWith(`${SECURE_COOKIE}=`)).toBe(true);
+    expect(SECURE_COOKIE).toBe("__Host-gk_session");
+    for (const flag of ["Secure", "Path=/", "HttpOnly", "SameSite=Lax"])
+      expect(setCookie).toContain(flag);
+    expect(setCookie).not.toMatch(/domain=/i);
+    const value = (setCookie.split(";")[0] ?? "").split("=")[1] ?? "";
+    expect((await call("GET", "/api/me", { cookie: `${SECURE_COOKIE}=${value}` })).status).toBe(
+      200,
+    );
+    // The plain name is not a session when the prefixed one is in use.
+    expect((await call("GET", "/api/me", { cookie: `${COOKIE}=${value}` })).status).toBe(401);
+    const out = await call("POST", "/api/auth/logout", { cookie: `${SECURE_COOKIE}=${value}` });
+    expect(out.headers.get("set-cookie")).toContain(`${SECURE_COOKIE}=; `);
+  });
+
+  it("rejects weak input, and answers a taken address exactly like a new one", async () => {
     const { call, signUp } = await start();
     const weak = await call("POST", "/api/auth/signup", {
       body: { email: "not-an-email", password: "short" },
@@ -128,11 +185,18 @@ describe("sign-in", () => {
       "email",
       "password",
     ]);
+    const fresh = await call("POST", "/api/auth/signup", {
+      body: { email: "new@example.com", password: PASSWORD },
+    });
     await signUp("ada@example.com");
     const dup = await call("POST", "/api/auth/signup", {
       body: { email: "ADA@example.com", password: PASSWORD },
     });
-    expect(dup.status).toBe(409);
+    expect(dup.status).toBe(202);
+    expect(dup.status).toBe(fresh.status);
+    expect(dup.body).toEqual(fresh.body);
+    expect(dup.headers.get("set-cookie")).toBeNull();
+    expect(fresh.headers.get("set-cookie")).toBeNull();
   });
 
   it("login is the same failure for a wrong password and an unknown account", async () => {
@@ -185,6 +249,82 @@ describe("sign-in", () => {
   });
 });
 
+describe("abuse controls", () => {
+  const signupAttempt = (call: Awaited<ReturnType<typeof start>>["call"], forwardedFor: string) =>
+    call("POST", "/api/auth/signup", { body: {}, headers: { "x-forwarded-for": forwardedFor } });
+
+  it("groups IPv6 clients by /64, so rotating addresses inside one network does not help", async () => {
+    const { call } = await start({ depth: 1 });
+    for (let i = 0; i < 15; i++) await signupAttempt(call, "2001:db8:1:2::1");
+    for (let i = 0; i < 15; i++) await signupAttempt(call, "2001:db8:1:2:ffff:eeee:dddd:cccc");
+    // A third address in the same /64 shares the counter ...
+    expect((await signupAttempt(call, "2001:db8:1:2:1:1:1:1")).status).toBe(429);
+    // ... and a different network does not.
+    expect((await signupAttempt(call, "2001:db8:1:3::1")).status).toBe(400);
+  });
+
+  it("treats an IPv4-mapped IPv6 address as the IPv4 address", async () => {
+    const { call } = await start({ depth: 1 });
+    for (let i = 0; i < 15; i++) await signupAttempt(call, "::ffff:203.0.113.9");
+    for (let i = 0; i < 15; i++) await signupAttempt(call, "203.0.113.9");
+    expect((await signupAttempt(call, "203.0.113.9")).status).toBe(429);
+  });
+
+  it("a stranger's failed logins do not lock the real owner out", async () => {
+    const { call, signUp } = await start({ depth: 1 });
+    await signUp("ada@example.com");
+    const login = (ip: string, password: string) =>
+      call("POST", "/api/auth/login", {
+        body: { email: "ada@example.com", password },
+        headers: { "x-forwarded-for": ip },
+      });
+    for (let i = 0; i < 9; i++)
+      expect((await login("203.0.113.1", "wrong password!!")).status).toBe(401);
+    // The owner, from another address, gets in. That clears only their own counter ...
+    expect((await login("203.0.113.2", PASSWORD)).status).toBe(200);
+    // ... so the attacker's address still reaches its limit after one more failure.
+    expect((await login("203.0.113.1", "wrong password!!")).status).toBe(401);
+    const blocked = await login("203.0.113.1", PASSWORD);
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await login("203.0.113.2", PASSWORD)).status).toBe(200);
+  });
+
+  it("many failures from many addresses only make logins to that account slow, never refused", async () => {
+    const { call, signUp, sleeps } = await start({ depth: 1, guessLimitPerAccount: 3 });
+    await signUp("ada@example.com");
+    const login = (ip: string, password: string) =>
+      call("POST", "/api/auth/login", {
+        body: { email: "ada@example.com", password },
+        headers: { "x-forwarded-for": ip },
+      });
+    for (const ip of ["198.51.100.1", "198.51.100.2", "198.51.100.3"])
+      expect((await login(ip, "wrong password!!")).status).toBe(401);
+    expect(sleeps).toEqual([]);
+    expect((await login("198.51.100.4", "wrong password!!")).status).toBe(401);
+    expect(sleeps).toEqual([2000]);
+    const owner = await login("198.51.100.5", PASSWORD);
+    expect(owner.status).toBe(200);
+    expect(sleeps).toEqual([2000, 2000]);
+  });
+
+  it("signs the caller in before reading a body, and keeps bodies small where no session is needed", async () => {
+    const { call, signUp } = await start();
+    const huge = JSON.stringify({ name: "x".repeat(300_000), slug: "xx" });
+    expect((await call("POST", "/api/orgs", { body: huge })).status).toBe(401); // was 413
+    const cookie = await signUp("ada@example.com");
+    expect((await call("POST", "/api/orgs", { cookie, body: huge })).status).toBe(413);
+    const nine = (path: string) =>
+      call("POST", path, { body: { email: "a@b.co", password: "x".repeat(9_000) } });
+    expect((await nine("/api/auth/login")).status).toBe(413);
+    expect((await nine("/api/auth/signup")).status).toBe(413);
+    const seven = await call("POST", "/api/auth/login", {
+      body: { email: "nobody@example.com", password: "x".repeat(7_000) },
+    });
+    expect(seven.status).toBe(401);
+  });
+});
+
 describe("request safety", () => {
   it("refuses cross-site writes and accepts same-site ones", async () => {
     const { call, signUp, base } = await start();
@@ -207,6 +347,36 @@ describe("request safety", () => {
       headers: { origin: base },
     });
     expect(same.status).toBe(201);
+  });
+
+  it("refuses a write that has a session cookie but neither Origin nor Sec-Fetch-Site", async () => {
+    const { call, signUp, base } = await start();
+    const cookie = await signUp("ada@example.com");
+    const body = { name: "X", slug: "xx" };
+    const bare = await call("POST", "/api/orgs", { cookie, body, bare: true });
+    expect(bare.status).toBe(403);
+    expect(bare.body.error.code).toBe("forbidden");
+    // Either header is enough to show it came from a browser page.
+    expect(
+      (await call("POST", "/api/orgs", { cookie, body, bare: true, headers: { origin: base } }))
+        .status,
+    ).toBe(201);
+    const other = { name: "Y", slug: "yy" };
+    expect(
+      (
+        await call("POST", "/api/orgs", {
+          cookie,
+          body: other,
+          bare: true,
+          headers: { "sec-fetch-site": "same-site" },
+        })
+      ).status,
+    ).toBe(201);
+    // Without a cookie nothing can be abused, so scripts and tools may still call open routes.
+    const login = await call("POST", "/api/auth/login", {
+      body: { email: "nobody@example.com", password: PASSWORD },
+    });
+    expect(login.status).toBe(401);
   });
 
   it("with a configured origin, only that origin may write", async () => {

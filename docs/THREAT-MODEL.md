@@ -48,6 +48,19 @@ The **Attack lab** on the website lets you try this: pick credential stuffing, s
 - Strict input validation and a request size limit.
 - Metrics for authentication failures by reason, which makes key-guessing visible.
 
+## Dashboard sign-in
+
+The dashboard has its own accounts (ADR-018, ADR-019, ADR-020). What protects them:
+
+- **Guessing.** Failed logins are counted per account and address, so a stranger's failures cannot lock the owner out. A high per-account cap across all addresses only adds a delay. IPv6 clients are grouped by /64. Passwords are scrypt hashes, and hash time is spent for unknown accounts too.
+- **Account enumeration.** Login, forgot-password and sign-up answer the same for known and unknown addresses. Sign-up opens no session and mails the owner of a taken address instead. Mail timing is hidden by sending after the response.
+- **Mail abuse.** At most 3 emails per mailbox per hour (sign-up, forgot and resend share it) and 10 requests per address per hour. A request from an address over its own limit does not count against the mailbox.
+- **Cookies and CSRF.** `__Host-` session cookie over https, `SameSite=Lax`, an Origin check on writes, and a write with a session cookie but no `Origin` or `Sec-Fetch-Site` is refused.
+- **Cheap rejection.** The session is checked before a body is read, and routes without a session take at most 8 KB.
+- **Database.** Password hashes sit behind their own role, which tenant queries cannot use (ADR-020).
+
+Accepted limits: an attacker can delay a victim's reset email by up to an hour per mailbox (the mailbox cap); the throttles are in memory per instance, so several instances multiply them; the 2 second delay slows guessing but does not stop a very large distributed attack.
+
 ## Known gaps and next hardening steps
 
 - **Failed authentication is throttled in memory, per API instance.** After 20 wrong keys from one address (IPv6 counted by /64) in a minute, that address gets `429` with `Retry-After` before any hashing or Redis lookup. It is not shared between instances, and a shared egress address with a bad key can lock itself out until the minute ends. It depends on the proxy depth being right: if the real client address cannot be found, the throttle stays off rather than blocking everyone.

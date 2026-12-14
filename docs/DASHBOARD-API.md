@@ -26,7 +26,10 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 ## Conventions
 
 - Every route except `/healthz`, sign-up, login, forgot, reset and verify needs the session cookie.
-- Writes need `Content-Type: application/json` and, from a browser, a same-origin request.
+- Writes need `Content-Type: application/json` and, from a browser, a same-origin request. A write that carries the session cookie must also carry an `Origin` or `Sec-Fetch-Site` header (every browser sends one); without both it is refused with 403. Calls without a cookie, such as sign-in, are not affected.
+- The session cookie is `gk_session` over plain http (local development) and `__Host-gk_session` when `COOKIE_SECURE` is on (the default): `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`. Changing the name signs everyone out once.
+- Bodies: 8 KB on routes that need no session (sign-up, login, forgot, reset, verify), 256 KB elsewhere. Sessions are checked before a body is read, so a client without one gets 401 whatever it sends.
+- Limits (per process, in memory). Addresses are counted by IPv6 /64, and an IPv4-mapped address counts as its IPv4 address. Sign-up and login: 30 attempts per address per 10 minutes. Failed logins: 10 per account *and* address per 10 minutes, so a stranger's failures cannot lock the owner out; a success clears only that pair. After 50 failures per hour against one account from anywhere, logins to it wait 2 seconds each (they are never refused for this). Emails: 10 requests per address per hour, 3 emails per mailbox per hour, shared by sign-up, forgot and resend; over the mailbox limit the answer stays the same and nothing is sent. An attacker can therefore delay a victim's reset email by up to an hour; this is accepted.
 - Errors look like `{ "error": { "code": "...", "message": "..." } }`. Validation errors add `issues: [{ path, message }]`.
 - Status codes: 400 invalid, 401 not signed in, 403 not allowed, 404 not found (also for another organization's ids), 409 conflict, 412 someone changed it, 422 reused Idempotency-Key, 428 If-Match missing, 429 slow down (with `Retry-After`).
 - Rules carry an `ETag` with their version. Updating needs `If-Match: "<version>"`. `Idempotency-Key` makes a rule write safe to retry.
@@ -36,7 +39,8 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 
 | Method and path | What it does | Role |
 | --- | --- | --- |
-| `POST /api/auth/signup`, `/login`, `/logout` | Create an account, sign in, sign out | none |
+| `POST /api/auth/signup` | Create an account with `{ email, password }`. Always answers 202 "check your email" and opens no session, whether or not the address is already registered (an existing owner gets an "already registered" email instead). Bad input is still 400 | none |
+| `POST /api/auth/login`, `/logout` | Sign in, sign out | none |
 | `POST /api/auth/forgot` | Email a reset link (always answers 202, for any address) | none |
 | `POST /api/auth/reset` | Set a new password with `{ token, password }`; ends all sessions | none |
 | `POST /api/auth/verify` | Confirm an address with `{ token }` | none |

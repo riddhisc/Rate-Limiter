@@ -42,7 +42,7 @@ afterEach(async () => {
 });
 
 async function start(
-  options: { mailer?: Mailer; store?: AuthStore; requireVerified?: boolean } = {},
+  options: { mailer?: Mailer; store?: AuthStore; requireVerified?: boolean; depth?: number } = {},
 ) {
   const clock = { now: 1_700_000_000_000 };
   const store = options.store ?? new MemoryAuthStore();
@@ -65,6 +65,7 @@ async function start(
     auth,
     secureCookies: false,
     requireVerifiedEmail: options.requireVerified ?? true,
+    ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
     clock: () => clock.now,
     log: (...args) => logged.push(args),
     settle: (work) => {
@@ -79,12 +80,19 @@ async function start(
   servers.push(server);
   const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
 
-  const call = async (method: string, path: string, body?: unknown, cookie?: string) => {
+  const call = async (
+    method: string,
+    path: string,
+    body?: unknown,
+    cookie?: string,
+    headers: Record<string, string> = {},
+  ) => {
     const res = await fetch(base + path, {
       method,
       headers: {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(cookie === undefined ? {} : { cookie }),
+        ...(cookie === undefined ? {} : { cookie, "sec-fetch-site": "same-origin" }),
+        ...headers,
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
@@ -98,11 +106,14 @@ async function start(
   const settled = async (): Promise<void> => {
     await Promise.all(pending.splice(0));
   };
+  /** Registers (which sends the confirmation email), then signs in and returns the cookie. */
   const signUp = async (email: string): Promise<string> => {
     const r = await call("POST", "/api/auth/signup", { email, password: PASSWORD });
-    expect(r.status).toBe(201);
+    expect(r.status).toBe(202);
     await settled();
-    return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const login = await call("POST", "/api/auth/login", { email, password: PASSWORD });
+    expect(login.status).toBe(200);
+    return (login.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   };
   const forgot = async (email: string) => {
     const r = await call("POST", "/api/auth/forgot", { email });
@@ -193,18 +204,18 @@ describe("email confirmation", () => {
     expect((await call("POST", "/api/auth/resend-verification", {})).status).toBe(401);
   });
 
-  it("limits resends to three emails an hour for one mailbox", async () => {
+  it("limits emails to three an hour for one mailbox, sign-up included", async () => {
     const { call, outbox, signUp, settled, clock } = await start();
     const cookie = await signUp("ada@example.com");
     for (let i = 0; i < 5; i++) {
       expect((await call("POST", "/api/auth/resend-verification", {}, cookie)).status).toBe(202);
       await settled();
     }
-    expect(outbox.sent).toHaveLength(1 + 3);
+    expect(outbox.sent).toHaveLength(3); // the sign-up email counts as the first of the three
     clock.now += 61 * MINUTE;
     await call("POST", "/api/auth/resend-verification", {}, cookie);
     await settled();
-    expect(outbox.sent).toHaveLength(1 + 3 + 1);
+    expect(outbox.sent).toHaveLength(4);
   });
 
   it("an unconfirmed account cannot create an organization until it confirms", async () => {
@@ -217,6 +228,54 @@ describe("email confirmation", () => {
     expect((await call("POST", "/api/orgs", { name: "Acme", slug: "acme" }, cookie)).status).toBe(
       201,
     );
+  });
+});
+
+describe("sign-up never reveals whether an address has an account", () => {
+  it("answers a taken address like a new one, and mails the owner instead of creating anything", async () => {
+    const { call, store, outbox, signUp, settled } = await start();
+    await signUp("ada@example.com");
+    outbox.sent.length = 0;
+    const fresh = await call("POST", "/api/auth/signup", {
+      email: "new@example.com",
+      password: PASSWORD,
+    });
+    const taken = await call("POST", "/api/auth/signup", {
+      email: "ADA@example.com",
+      password: NEW_PASSWORD,
+    });
+    await settled();
+    expect(taken.status).toBe(202);
+    expect(taken.body).toEqual(fresh.body);
+    expect(taken.headers.get("set-cookie")).toBeNull();
+    expect(fresh.headers.get("set-cookie")).toBeNull();
+    // The owner of the taken address is told, and the new password changed nothing.
+    const notice = outbox.sent.find((m) => m.to === "ada@example.com");
+    expect(notice?.subject).toBe("You already have a Gatekeeper account");
+    expect(notice?.text).toContain("https://dash.test/#/login");
+    expect(notice?.text).not.toContain("token=");
+    expect(outbox.sent.find((m) => m.to === "new@example.com")?.text).toContain("#/verify?token=");
+    expect(
+      (await call("POST", "/api/auth/login", { email: "ada@example.com", password: NEW_PASSWORD }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await call("POST", "/api/auth/login", { email: "ada@example.com", password: PASSWORD }))
+        .status,
+    ).toBe(200);
+    expect(await store.findUserByEmail("ada@example.com")).not.toBeNull();
+  });
+
+  it("does not flood one mailbox through sign-up, and the answer stays the same", async () => {
+    const { call, outbox, settled } = await start();
+    const answers = [];
+    for (let i = 0; i < 5; i++)
+      answers.push(
+        await call("POST", "/api/auth/signup", { email: "ada@example.com", password: PASSWORD }),
+      );
+    await settled();
+    expect(new Set(answers.map((a) => a.status))).toEqual(new Set([202]));
+    expect(outbox.sent).toHaveLength(3);
   });
 });
 
@@ -392,10 +451,40 @@ describe("limits and failures", () => {
     const answers = [];
     for (let i = 0; i < 5; i++) answers.push(await forgot("ada@example.com"));
     expect(answers.map((a) => a.status)).toEqual([202, 202, 202, 202, 202]);
-    expect(outbox.sent).toHaveLength(3);
+    expect(outbox.sent).toHaveLength(2); // sign-up already used one of the three
     clock.now += 61 * MINUTE;
     await forgot("ada@example.com");
-    expect(outbox.sent).toHaveLength(4);
+    expect(outbox.sent).toHaveLength(3);
+  });
+
+  it("a request from an address that is over its own limit does not use up the mailbox's", async () => {
+    const { call, outbox, settled } = await start({ depth: 1 });
+    const from = (ip: string, email: string) =>
+      call("POST", "/api/auth/forgot", { email }, undefined, { "x-forwarded-for": ip });
+    // An attacker's address spends its 10 requests on other mailboxes, then keeps hammering.
+    for (let i = 0; i < 10; i++) await from("203.0.113.7", `x${String(i)}@example.com`);
+    for (let i = 0; i < 5; i++)
+      expect((await from("203.0.113.7", "victim@example.com")).status).toBe(429);
+    await settled();
+    // None of that counted against the victim's mailbox, so a request from elsewhere still sends.
+    outbox.sent.length = 0;
+    // (the victim needs an account for a mail to exist)
+    await call("POST", "/api/auth/signup", { email: "victim@example.com", password: PASSWORD });
+    await settled();
+    outbox.sent.length = 0;
+    await from("198.51.100.8", "victim@example.com");
+    await settled();
+    expect(outbox.sent).toHaveLength(1);
+    expect(outbox.sent[0]?.to).toBe("victim@example.com");
+  });
+
+  it("limits are counted per IPv6 /64, not per address", async () => {
+    const { call } = await start({ depth: 1 });
+    const from = (ip: string, email: string) =>
+      call("POST", "/api/auth/forgot", { email }, undefined, { "x-forwarded-for": ip });
+    for (let i = 0; i < 5; i++) await from("2001:db8:5:6::1", `a${String(i)}@example.com`);
+    for (let i = 0; i < 5; i++) await from("2001:db8:5:6:9::2", `b${String(i)}@example.com`);
+    expect((await from("2001:db8:5:6:7:7:7:7", "c@example.com")).status).toBe(429);
   });
 
   it("limits one address to 10 requests an hour", async () => {
@@ -429,7 +518,7 @@ describe("limits and failures", () => {
       email: "ada@example.com",
       password: PASSWORD,
     });
-    expect(signup.status).toBe(201);
+    expect(signup.status).toBe(202);
     const forgot = await call("POST", "/api/auth/forgot", { email: "ada@example.com" });
     expect(forgot.status).toBe(202);
     await settled();

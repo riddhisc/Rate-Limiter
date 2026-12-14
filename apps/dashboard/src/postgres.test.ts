@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ConflictError, ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
+import { ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { createApp } from "./app.js";
 import { PostgresAuthStore } from "./auth-store.js";
@@ -38,6 +38,13 @@ function failure(url: string, sql: string): string {
     return String((error as { stderr?: unknown }).stderr ?? error);
   }
   throw new Error(`expected SQL to fail: ${sql}`);
+}
+
+/** Registers an account and signs in (sign-up itself opens no session). */
+async function signUp(auth: AuthService, email: string, password: string) {
+  const result = await auth.register(email, password);
+  if (!result.created) throw new Error("expected a new account");
+  return auth.login(email, password);
 }
 
 suite("dashboard on a real Postgres", () => {
@@ -81,13 +88,11 @@ suite("dashboard on a real Postgres", () => {
       store: new PostgresAuthStore(toSqlPool(pool)),
       clock: () => clock.now,
     });
-    const session = await auth.signUp("Ada@Example.com", "a long enough password");
+    const session = await signUp(auth, "Ada@Example.com", "a long enough password");
     expect((await auth.authenticate(session.token))?.email).toBe("ada@example.com");
     expect(psql(url, "SELECT token_hash FROM sessions")).not.toContain(session.token);
     expect(psql(url, "SELECT password_hash FROM users")).toMatch(/^scrypt\$/);
-    await expect(auth.signUp("ada@example.com", "another long password")).rejects.toThrow(
-      ConflictError,
-    );
+    expect((await auth.register("ada@example.com", "another long password")).created).toBe(false);
     const again = await auth.login("ADA@example.com", "a long enough password");
     expect(again.token).not.toBe(session.token);
     await auth.logout(session.token);
@@ -158,7 +163,7 @@ suite("dashboard on a real Postgres", () => {
       clock: () => clock.now,
     });
     const tokenOf = (text: string): string => /token=([A-Za-z0-9_-]+)/.exec(text)?.[1] ?? "";
-    const session = await auth.signUp("grace@example.com", "a long enough password");
+    const session = await signUp(auth, "grace@example.com", "a long enough password");
     expect(session.user.emailVerified).toBe(false);
     await auth.requestEmailVerification(session.user.id);
     const verify = tokenOf(sent[0] ?? "");
@@ -208,7 +213,7 @@ suite("dashboard on a real Postgres", () => {
           method,
           headers: {
             ...(body === undefined ? {} : { "content-type": "application/json" }),
-            ...(cookie === undefined ? {} : { cookie }),
+            ...(cookie === undefined ? {} : { cookie, "sec-fetch-site": "same-origin" }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         });
@@ -218,8 +223,12 @@ suite("dashboard on a real Postgres", () => {
         email: "owner@example.com",
         password: "a long enough password",
       });
-      expect(signup.res.status).toBe(201);
-      const cookie = (signup.res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+      expect(signup.res.status).toBe(202);
+      const signin = await send("POST", "/api/auth/login", {
+        email: "owner@example.com",
+        password: "a long enough password",
+      });
+      const cookie = (signin.res.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
       const org = await send("POST", "/api/orgs", { name: "Acme", slug: "acme" }, cookie);
       expect(org.res.status).toBe(201);
       const prefix = `/api/orgs/${String(org.json.org.id)}`;
@@ -240,7 +249,11 @@ suite("dashboard on a real Postgres", () => {
       expect(rule.res.status).toBe(201);
       const me = await send("GET", "/api/me", undefined, cookie);
       expect(me.json.orgs).toHaveLength(1);
-      const other = await send("POST", "/api/auth/signup", {
+      await send("POST", "/api/auth/signup", {
+        email: "other@example.com",
+        password: "a long enough password",
+      });
+      const other = await send("POST", "/api/auth/login", {
         email: "other@example.com",
         password: "a long enough password",
       });

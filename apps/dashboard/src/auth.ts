@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { ValidationFailedError } from "@gatekeeper/control-plane";
+import { ConflictError, ValidationFailedError } from "@gatekeeper/control-plane";
 import type { AuthStore, TokenPurpose } from "./auth-store.js";
 import type { Mailer } from "./mailer.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
@@ -57,6 +57,11 @@ function checkPassword(
   return issues;
 }
 
+/** What sign-up did. The HTTP answer is the same for both, so nobody can learn which it was. */
+export type RegisterResult =
+  | { readonly created: true; readonly userId: string; readonly email: string }
+  | { readonly created: false; readonly email: string };
+
 export interface AuthOptions {
   readonly store: AuthStore;
   /** Sends verification and reset emails. Without it those emails are simply not sent. */
@@ -78,7 +83,13 @@ export class AuthService {
     this.ttl = options.sessionTtlMs ?? 14 * DAY_MS;
   }
 
-  async signUp(emailInput: string, password: string): Promise<NewSession> {
+  /**
+   * Creates an account. It does not sign anyone in: a session here would tell the caller that the
+   * address was new. The password is hashed before the store is asked, so a taken address costs
+   * the same time as a free one. Throws ValidationFailedError for a bad address or weak password
+   * (that says nothing about which addresses exist).
+   */
+  async register(emailInput: string, password: string): Promise<RegisterResult> {
     const email = normaliseEmail(emailInput);
     const issues: { path: string; message: string }[] = [];
     if (email.length > 254 || !EMAIL.test(email))
@@ -92,8 +103,27 @@ export class AuthService {
       createdAt: this.clock(),
       emailVerifiedAt: null,
     };
-    await this.options.store.createUser(user); // ConflictError when the email is registered
-    return this.openSession({ id: user.id, email, emailVerified: false });
+    try {
+      await this.options.store.createUser(user);
+    } catch (error) {
+      if (error instanceof ConflictError) return { created: false, email };
+      throw error;
+    }
+    return { created: true, userId: user.id, email };
+  }
+
+  /** Tells the owner of an address that someone tried to register it again. Creates nothing. */
+  async notifyAlreadyRegistered(emailInput: string): Promise<void> {
+    const email = normaliseEmail(emailInput);
+    const base = (this.options.baseUrl ?? "http://localhost:3002").replace(/\/+$/, "");
+    await this.sendMail(email, "You already have a Gatekeeper account", [
+      "Someone tried to create a Gatekeeper account with this email address, but it already has one.",
+      "",
+      `If it was you, sign in here: ${base}/#/login`,
+      `If you forgot your password, choose "Forgot your password?" on that page.`,
+      "",
+      "If it was not you, you can ignore this email: nothing has changed.",
+    ]);
   }
 
   async login(emailInput: string, password: string): Promise<NewSession> {
