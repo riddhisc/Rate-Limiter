@@ -59,7 +59,7 @@ The dashboard has its own accounts (ADR-018, ADR-019, ADR-020). What protects th
 - **Cheap rejection.** The session is checked before a body is read, and routes without a session take at most 8 KB.
 - **Database.** Password hashes sit behind their own role, which tenant queries cannot use (ADR-020).
 
-Accepted limits: an attacker can delay a victim's reset email by up to an hour per mailbox (the mailbox cap); the throttles are in memory per instance, so several instances multiply them; the 2 second delay slows guessing but does not stop a very large distributed attack.
+Accepted limits: an attacker can delay a victim's reset email by up to an hour per mailbox (the mailbox cap); the throttles are in memory per instance, so several instances multiply them; once an account has had 50 failures in an hour from all addresses together, password checks for it run one at a time, each after a 2 second delay, with at most 5 waiting. However many addresses an attacker uses, that is at most about 1800 guesses per account per hour, so a very large distributed attack is still limited, not stopped. The same queue means that during such an attack the real owner can wait a few seconds, and if the queue is full gets `429` with `Retry-After` and must try again; the account is never locked.
 
 ## MFA (TOTP)
 

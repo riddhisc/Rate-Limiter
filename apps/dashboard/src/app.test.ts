@@ -50,6 +50,9 @@ async function start(
     origin?: string;
     depth?: number;
     guessLimitPerAccount?: number;
+    guessDelayMs?: number;
+    guessQueueMax?: number;
+    sleep?: (ms: number) => Promise<void>;
   } = {},
 ) {
   const clock = { now: 1_700_000_000_000 };
@@ -70,8 +73,10 @@ async function start(
     log: () => undefined,
     sleep: (ms) => {
       sleeps.push(ms);
-      return Promise.resolve();
+      return options.sleep === undefined ? Promise.resolve() : options.sleep(ms);
     },
+    ...(options.guessDelayMs === undefined ? {} : { guessDelayMs: options.guessDelayMs }),
+    ...(options.guessQueueMax === undefined ? {} : { guessQueueMax: options.guessQueueMax }),
     ...(options.guessLimitPerAccount === undefined
       ? {}
       : { guessLimitPerAccount: options.guessLimitPerAccount }),
@@ -306,6 +311,114 @@ describe("abuse controls", () => {
     const owner = await login("198.51.100.5", PASSWORD);
     expect(owner.status).toBe(200);
     expect(sleeps).toEqual([2000, 2000]);
+  });
+
+  describe("guessing one account from many addresses", () => {
+    /** A sleep that takes no real time but moves a virtual clock, so total waiting can be read off. */
+    function virtualTime() {
+      const timers: { at: number; wake: () => void }[] = [];
+      const time = { now: 0 };
+      return {
+        time,
+        sleep: (ms: number) =>
+          new Promise<void>((resolve) => {
+            timers.push({ at: time.now + ms, wake: resolve });
+          }),
+        /** Waits for the requests, waking the earliest sleeper whenever nothing else is moving. */
+        async drive(pending: Promise<unknown>) {
+          let finished = false;
+          void pending.then(() => {
+            finished = true;
+          });
+          let lastCount = -1;
+          while (!finished) {
+            await new Promise((r) => setTimeout(r, 10));
+            if (timers.length > 0 && timers.length === lastCount) {
+              timers.sort((a, b) => a.at - b.at);
+              const next = timers.shift();
+              if (next !== undefined) {
+                time.now = Math.max(time.now, next.at);
+                next.wake();
+              }
+              lastCount = -1;
+            } else lastCount = timers.length;
+          }
+        },
+      };
+    }
+
+    const overCap = async (options: Parameters<typeof start>[0]) => {
+      const vt = virtualTime();
+      const ctx = await start({
+        depth: 1,
+        guessLimitPerAccount: 3,
+        guessDelayMs: 2000,
+        ...options,
+        sleep: vt.sleep,
+      });
+      await ctx.signUp("ada@example.com");
+      const login = (ip: string, password: string) =>
+        ctx.call("POST", "/api/auth/login", {
+          body: { email: "ada@example.com", password },
+          headers: { "x-forwarded-for": ip },
+        });
+      // Three failures from three addresses put the account over its cap.
+      for (const n of [1, 2, 3]) await login(`198.51.100.${String(n)}`, "wrong password!!");
+      vt.time.now = 0;
+      return { ...ctx, vt, login };
+    };
+
+    it("takes about N x the delay for N parallel guesses, not 1 x", async () => {
+      const { vt, login } = await overCap({});
+      const guesses = [10, 11, 12, 13].map((n) =>
+        login(`203.0.113.${String(n)}`, "wrong password!!"),
+      );
+      await vt.drive(Promise.all(guesses));
+      const replies = await Promise.all(guesses);
+      expect(replies.map((r) => r.status)).toEqual([401, 401, 401, 401]);
+      expect(vt.time.now).toBe(4 * 2000);
+    });
+
+    it("lets the owner in, only later, even from an address with no failures", async () => {
+      const { vt, login } = await overCap({});
+      const guesses = [10, 11].map((n) => login(`203.0.113.${String(n)}`, "wrong password!!"));
+      const owner = login("192.0.2.77", PASSWORD);
+      await vt.drive(Promise.all([...guesses, owner]));
+      expect((await owner).status).toBe(200);
+      expect(vt.time.now).toBe(3 * 2000);
+    });
+
+    it("answers 429 with Retry-After once the queue is full, and never locks the account", async () => {
+      const { vt, login } = await overCap({ guessQueueMax: 2 });
+      // One running, two waiting, the rest refused.
+      const guesses = [10, 11, 12, 13, 14].map((n) =>
+        login(`203.0.113.${String(n)}`, "wrong password!!"),
+      );
+      await vt.drive(Promise.all(guesses));
+      const replies = await Promise.all(guesses);
+      const statuses = replies.map((r) => r.status).sort();
+      expect(statuses).toEqual([401, 401, 401, 429, 429]);
+      const refused = replies.find((r) => r.status === 429);
+      expect(Number(refused?.headers.get("retry-after"))).toBeGreaterThan(0);
+      // Nothing is locked: the owner signs in as soon as the queue has drained.
+      const owner = login("192.0.2.77", PASSWORD);
+      await vt.drive(owner);
+      expect((await owner).status).toBe(200);
+    });
+
+    it("does not slow or queue an account that is under its cap", async () => {
+      const vt = virtualTime();
+      const { call, signUp } = await start({ depth: 1, guessLimitPerAccount: 50, sleep: vt.sleep });
+      await signUp("ada@example.com");
+      const logins = [1, 2, 3, 4].map((n) =>
+        call("POST", "/api/auth/login", {
+          body: { email: "ada@example.com", password: "wrong password!!" },
+          headers: { "x-forwarded-for": `203.0.113.${String(n)}` },
+        }),
+      );
+      expect((await Promise.all(logins)).map((r) => r.status)).toEqual([401, 401, 401, 401]);
+      expect(vt.time.now).toBe(0);
+    });
   });
 
   it("signs the caller in before reading a body, and keeps bodies small where no session is needed", async () => {
