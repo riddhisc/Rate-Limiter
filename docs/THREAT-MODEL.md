@@ -90,5 +90,6 @@ Accepted limits: an attacker can delay a victim's reset email by up to an hour p
 
 ## Related reading
 
+- [Security summary](SECURITY-SUMMARY.md): protected, accepted and not built, on one page
 - [Architecture decision records](adr)
 - [Performance results](PERFORMANCE.md)

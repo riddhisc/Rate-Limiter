@@ -226,20 +226,25 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 - **CORS** is an allow list. Only the public site's origin gets CORS headers, so the API stays server-to-server for everyone else.
 - **Webhook safety:** alert webhooks only go to public HTTPS addresses. Private, loopback and cloud-metadata addresses are refused, and redirects are not followed.
 - **IPv6 clients** are counted by their /64 prefix, so rotating addresses inside one range does not dodge a limit.
+- **Summary:** [docs/SECURITY-SUMMARY.md](docs/SECURITY-SUMMARY.md) lists what is protected, what is accepted and what is not built (no MFA yet).
 - **Reporting:** see [SECURITY.md](SECURITY.md). CodeQL scanning and weekly Dependabot updates are enabled.
 - **The demo key** on the public site is intentionally public. It can only call the rate-limited `demo` project.
 
 ## Testing and measured results
 
-| Area | Tests | What they prove |
+| Area | Test files | What they prove |
 |---|---|---|
-| `packages/core` | 144 | Lua and TypeScript algorithms agree (property tests), keys, live config |
-| `packages/control-plane` | 68 | Rule versioning, key lifecycle, cross-tenant access matrix |
-| `packages/sdk-js` | 31 | Timeouts, circuit breaker, fallback limiter, adapters |
-| `apps/api` | 27 | Auth, rule matching, lists, check service, challenge flow |
-| `apps/worker` | 11 | Rollups and alert evaluation against a real Redis |
-| `packages/db` | 8 | Migrations and row-level security on a real Postgres |
-| `tests/integration` | 6 | Real HTTP and real Redis, including killing the API mid-run |
+| `packages/core` | 6 | Lua and TypeScript algorithms agree (property tests), keys, live config |
+| `packages/control-plane` | 3 | Rule versioning, key lifecycle, cross-tenant access matrix |
+| `packages/sdk-js` | 4 | Timeouts, circuit breaker, fallback limiter, adapters |
+| `packages/cli` | 1 | The command line tool |
+| `apps/api` | 9 | Auth, rule matching, lists, check service, challenge flow, ops endpoints |
+| `apps/worker` | 3 | Rollups and alert evaluation against a real Redis |
+| `apps/dashboard` | 6 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
+| `packages/db` | 1 | Migrations and row-level security on a real Postgres |
+| `tests/integration` | 2 | Real HTTP and real Redis, including killing the API mid-run |
+
+These are counts of test files, checked by `scripts/check-docs-facts.mjs` as part of `pnpm lint`. For the number of individual tests, run `pnpm test`: it prints one total per package, and the Redis and Postgres tests are skipped when no database is reachable.
 
 | Measurement | Result |
 |---|---|
@@ -301,6 +306,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 | `packages/core` | Limiting algorithms (Lua and TypeScript), penalty ladder, quotas, key handling, live config, rule simulator |
 | `apps/api` | Fastify service: `/v1/check`, auth, rule matching, metrics, API docs, CORS |
 | `apps/worker` | BullMQ worker: rollups, retention, alerts |
+| `apps/dashboard` | Dashboard server with its own sign-in, email confirmation and password reset, the screens, and the control-plane API |
 | `packages/sdk-js` | Client SDK with timeouts, circuit breaker, fallback limiter, Express and Next.js adapters |
 | `packages/control-plane` | Rule versioning, API keys, audit log, propagation to the data plane, in-memory and Postgres stores |
 | `packages/db` | Postgres migrations and row-level security |
@@ -314,7 +320,7 @@ Integration tests use Docker (Testcontainers), so Docker must be running.
 
 **Built and tested:** core limiting engine, API, SDK, command line tool ([docs/CLI.md](docs/CLI.md)), control-plane backend, live configuration, and the analytics worker. **Deployed:** public API and website with a live demo and simulator.
 
-**Still in progress:** a first real deploy of the dashboard (the files are ready, see docs/runbooks/deploy-dashboard.md), and the remaining guides and runbooks. The dashboard server and screens exist, see [docs/DASHBOARD-API.md](docs/DASHBOARD-API.md); try them with `pnpm --filter @gatekeeper/dashboard dev:memory`.
+**Hardened (December 2026):** two security rounds on the dashboard sign-in, the database roles, passwords, CI and releases; see [docs/SECURITY-SUMMARY.md](docs/SECURITY-SUMMARY.md). **Still in progress:** a first real deploy of the dashboard (the files are ready, see docs/runbooks/deploy-dashboard.md), and the remaining guides and runbooks. The dashboard server and screens exist, see [docs/DASHBOARD-API.md](docs/DASHBOARD-API.md); try them with `pnpm --filter @gatekeeper/dashboard dev:memory`.
 
 See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) for local setup, [docs/DESIGN-NOTES.md](docs/DESIGN-NOTES.md) for the main design ideas, [docs/PROPOSAL.md](docs/PROPOSAL.md) for the roadmap and [docs/adr](docs/adr) for the decisions. Full write-ups: [docs/APPLICATION-GUIDE.md](docs/APPLICATION-GUIDE.md) and [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md). To protect your own site, see [docs/INTEGRATION-GUIDE.md](docs/INTEGRATION-GUIDE.md).
 
