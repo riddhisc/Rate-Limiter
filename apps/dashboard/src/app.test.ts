@@ -326,12 +326,12 @@ describe("abuse controls", () => {
           }),
         /** Waits for the requests, waking the earliest sleeper whenever nothing else is moving. */
         async drive(pending: Promise<unknown>) {
-          let finished = false;
+          const state = { finished: false };
           void pending.then(() => {
-            finished = true;
+            state.finished = true;
           });
           let lastCount = -1;
-          while (!finished) {
+          while (!state.finished) {
             await new Promise((r) => setTimeout(r, 10));
             if (timers.length > 0 && timers.length === lastCount) {
               timers.sort((a, b) => a.at - b.at);
