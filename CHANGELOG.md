@@ -10,6 +10,11 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 - Passwords: scrypt cost raised to N=2^16, hashes upgrade on the next login, the 10,000 most common passwords and the account's own email are rejected, and a rejected reset password no longer burns the reset link.
 - CI and release: all workflow actions are pinned to commit IDs, npm publishing runs in the `npm-publish` environment from `main` only, packed packages are checked before publishing, and the dashboard Docker image is built and smoke-tested in CI.
 - API: in production, `/metrics` is refused and the `/readyz` detail is hidden when `METRICS_TOKEN` is not set (it used to be open). Set `METRICS_TOKEN` or Prometheus gets `401`.
+- Dashboard sign-in: once an account has had 50 failures in an hour from all addresses together, password checks for it run one at a time, each after the 2 second delay, with at most 5 waiting (then `429` with `Retry-After`). However many addresses an attacker uses, that is about 1800 guesses per account per hour. The account is never locked.
+- Release: the npm tarballs that pass the pack checks are the ones that get published (`npm publish <tarball>`), and the check fails on a missing, duplicated or unexpected tarball. The runbook now describes the three stages: first release with a token, then trusted publishing, then deleting the token.
+- CI: CodeQL moved to v4.39.6; every pinned action SHA was checked against its tag.
+- Deployment: `render.yaml` generates `METRICS_TOKEN` for the API; `.env.example` and the monitoring docs say where to find it and how to send it.
+- Docs: the threat model's statements about sign-up and reset timing now agree with the code.
 
 ### Changed
 - The SDK and core packages are renamed `@riddhisc/gatekeeper-sdk` and `@riddhisc/gatekeeper-core` and are set up for publishing to npm from GitHub Actions with provenance (tag `npm-v<version>`, see docs/runbooks/publish-npm.md).

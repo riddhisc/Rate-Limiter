@@ -17,6 +17,7 @@ import {
 } from "@gatekeeper/control-plane";
 import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
+import { GateFullError, SerialGate } from "./serial-gate.js";
 import { InvalidCredentialsError, type AuthService, type UserView } from "./auth.js";
 
 export interface AppOptions {
@@ -38,6 +39,10 @@ export interface AppOptions {
   readonly guessDelayMs?: number;
   /** Failures per hour, from all addresses together, after which logins to an account wait. Default 50. */
   readonly guessLimitPerAccount?: number;
+  /** Logins that may wait behind the running one for an over-cap account. Default 5. */
+  readonly guessQueueMax?: number;
+  /** Accounts tracked at once by the guess queue. Default 10000. */
+  readonly guessQueueMaxAccounts?: number;
   /** Waits for a number of milliseconds. Replaceable so tests need not wait. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
@@ -229,6 +234,9 @@ export function createApp(options: AppOptions): Server {
     3_600_000,
     clock,
   );
+  // An account over that cap lets one password check run at a time, each after the delay, so the
+  // most anyone can guess is 3600 / (delay in seconds) times an hour, from any number of addresses.
+  const guessGate = new SerialGate(options.guessQueueMax ?? 5, options.guessQueueMaxAccounts);
   // Emails: at most 10 requests per address and 3 emails per mailbox in an hour, and 20 token
   // submissions per address in 10 minutes. Counted whether or not the account exists.
   const mailByAddress = new AttemptLimiter(10, 3_600_000, clock);
@@ -325,25 +333,44 @@ export function createApp(options: AppOptions): Server {
           },
         );
       byAddress.record(ctx.ipKey);
-      // Many failures against one account from many addresses: do not refuse (that would let a
-      // stranger lock the owner out), only make each further guess slow.
-      if (byEmailEverywhere.retryAfterSeconds(email) > 0) await sleep(guessDelayMs);
-      try {
-        const session = await auth.login(email, reqStr(b, "password"));
-        byAccount.reset(accountKey);
-        return json(
-          200,
-          { user: session.user },
-          {
-            "set-cookie": cookie(session.token, session.expiresAt),
-          },
-        );
-      } catch (error) {
-        if (error instanceof InvalidCredentialsError) {
-          byAccount.record(accountKey);
-          byEmailEverywhere.record(email);
+      const attempt = async (): Promise<Result> => {
+        try {
+          const session = await auth.login(email, reqStr(b, "password"));
+          byAccount.reset(accountKey);
+          return json(
+            200,
+            { user: session.user },
+            {
+              "set-cookie": cookie(session.token, session.expiresAt),
+            },
+          );
+        } catch (error) {
+          if (error instanceof InvalidCredentialsError) {
+            byAccount.record(accountKey);
+            byEmailEverywhere.record(email);
+          }
+          throw error;
         }
-        throw error;
+      };
+      // Many failures against one account from many addresses: do not lock it (that would let a
+      // stranger lock the owner out). Make guessing slow instead: one check at a time, each after
+      // the delay, with a short queue. The owner still gets in, only later.
+      if (byEmailEverywhere.retryAfterSeconds(email) === 0) return attempt();
+      try {
+        return await guessGate.run(email, async () => {
+          await sleep(guessDelayMs);
+          return attempt();
+        });
+      } catch (error) {
+        if (!(error instanceof GateFullError)) throw error;
+        const retryAfter = Math.max(1, Math.ceil(((error.waiting + 1) * guessDelayMs) / 1000));
+        throw new HttpProblem(
+          429,
+          "rate_limited",
+          "too many sign-in attempts for this account, try again shortly",
+          {},
+          { "retry-after": String(retryAfter) },
+        );
       }
     },
     true,

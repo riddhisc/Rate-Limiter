@@ -5,7 +5,8 @@ name: publish-npm
 # The tagged commit must already be on main, the job waits for approval in the "npm-publish"
 # environment, and the packed packages are checked before anything is published.
 # Credentials: npm trusted publishing (OIDC, no stored secret) once it is set up on npmjs.com;
-# the NPM_TOKEN secret is only a fallback. Setup and checks: docs/runbooks/publish-npm.md
+# the NPM_TOKEN secret is only for a package's first release and as a fallback. The tarballs that
+# passed the checks are the ones that get published. Setup and checks: docs/runbooks/publish-npm.md
 
 on:
   push:
@@ -69,12 +70,39 @@ jobs:
         # No "workspace:" left, no source, tests, .env or absolute paths in source maps, and the
         # SDK needs exactly the core version that is being published with it.
         run: node scripts/check-packs.mjs "$RUNNER_TEMP/packs"
+      # Publish the very files that were checked, not a second pack made by pnpm publish.
+      - name: Find the checked tarballs
+        id: tarballs
+        run: |
+          packs="$RUNNER_TEMP/packs"
+          one() {
+            local matches=("$packs"/$1-*.tgz)
+            if [ "${#matches[@]}" -ne 1 ] || [ ! -f "${matches[0]}" ]; then
+              echo "::error::expected exactly one $1 tarball in $packs, found: ${matches[*]}"
+              exit 1
+            fi
+            echo "${matches[0]}"
+          }
+          # Assigned first, so a failure inside one() stops the step (it would not inside echo "$(...)").
+          core="$(one riddhisc-gatekeeper-core)"
+          sdk="$(one riddhisc-gatekeeper-sdk)"
+          echo "core=$core" >> "$GITHUB_OUTPUT"
+          echo "sdk=$sdk" >> "$GITHUB_OUTPUT"
       # core first: the SDK depends on it
-      - run: pnpm --filter "@riddhisc/gatekeeper-core" publish --access public --provenance --no-git-checks
+      - name: Publish core
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then export NODE_AUTH_TOKEN="$NPM_TOKEN"; fi
+          npm publish "$CORE_TARBALL" --access public --provenance
         env:
-          # Fallback only. With a trusted publisher set up, npm signs in through OIDC; delete the
-          # NPM_TOKEN secret once a release has worked that way.
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-      - run: pnpm --filter "@riddhisc/gatekeeper-sdk" publish --access public --provenance --no-git-checks
+          CORE_TARBALL: ${{ steps.tarballs.outputs.core }}
+          # Needed only for a package's first release, because a trusted publisher can only be set
+          # up on a package that already exists. Once both packages use trusted publishing, delete
+          # the NPM_TOKEN secret; see docs/runbooks/publish-npm.md.
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish SDK
+        run: |
+          if [ -n "$NPM_TOKEN" ]; then export NODE_AUTH_TOKEN="$NPM_TOKEN"; fi
+          npm publish "$SDK_TARBALL" --access public --provenance
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          SDK_TARBALL: ${{ steps.tarballs.outputs.sdk }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

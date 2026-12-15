@@ -14,6 +14,15 @@ Gatekeeper exposes Prometheus metrics at `GET /metrics`. A ready-made Grafana da
 
 ## Scraping
 
+**Where to find the token on Render.** The blueprint (`render.yaml`) generates `METRICS_TOKEN` for the `gatekeeper-api` service. Open the service in the Render dashboard, choose **Environment**, and use the eye icon next to `METRICS_TOKEN` to reveal it. If the service was created before the blueprint had this line and you set the value by hand, that value is the one in use. Keep it out of chat, tickets and the repository.
+
+Try it from a terminal (the token goes in a variable, not on the command line you share):
+
+```bash
+curl -H "Authorization: Bearer $METRICS_TOKEN" https://YOUR-API/metrics | head
+curl -i https://YOUR-API/metrics   # no token: 401 with www-authenticate: Bearer
+```
+
 In production `METRICS_TOKEN` is required (without it `/metrics` answers 401), so Prometheus must send it as a bearer token:
 
 ```yaml
