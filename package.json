@@ -12,7 +12,7 @@
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
-    "lint": "eslint . && prettier --check .",
+    "lint": "eslint . && prettier --check . && node scripts/check-docs-facts.mjs",
     "format": "prettier --write .",
     "verify": "pnpm build && pnpm lint && pnpm typecheck && pnpm test",
     "prepare": "husky"

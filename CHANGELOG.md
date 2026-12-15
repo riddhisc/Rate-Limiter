@@ -4,6 +4,10 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Documentation
+- Added `docs/SECURITY-SUMMARY.md` (what is protected, accepted and not built, each with the test or check behind it) and `docs/INTERVIEW-NOTES.md` (talking points with the trade-offs stated plainly).
+- The test tables in the README and the application guide now count test files instead of quoting test totals that had drifted apart, and `scripts/check-docs-facts.mjs` (part of `pnpm lint`) fails when the ADR count on the site or those tables no longer match the repository.
+
 ### Security
 - Sign-in data (users, sessions, email tokens) moved behind a separate database role, `gatekeeper_auth`; the tenant role `gatekeeper_app` can no longer read it (migration `0005_auth_role.sql`, ADR-020).
 - Dashboard sign-in: login failures are throttled per email and address, with a delay (never a lockout) per account; sign-up always answers `202` and never reveals whether an address is registered; the session cookie is `__Host-gk_session` over HTTPS; unauthenticated routes accept bodies up to 8 KB; cookie-carrying writes with no Origin and no Sec-Fetch-Site are refused.

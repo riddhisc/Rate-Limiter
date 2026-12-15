@@ -523,15 +523,19 @@ Tests run against a real Redis 7 and a real Postgres 16, not mocks. In CI they a
 
 ### Test suites
 
-| Area | Tests | What they prove |
+| Area | Test files | What they prove |
 | --- | --- | --- |
-| `packages/core` | about 160 | Lua and TypeScript algorithms agree (property tests), concurrency admits exactly the limit, key handling, live config |
-| `packages/control-plane` | 68 | Rule versioning, key lifecycle, audit, and a mutation-tested cross-tenant access matrix |
-| `packages/sdk-js` | 31 | Timeout, circuit breaker, fallback limiter, IP extraction, adapters |
-| `apps/api` | 46 | Auth, rule matching, lists, check service, challenge tokens, handlers, and 19 tests of the decisions endpoint |
-| `apps/worker` | 11 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
-| `packages/db` | 8 | Migrations and row-level security on a real Postgres |
-| `tests/integration` | 6 | Real HTTP and Redis, including killing the API mid-run and rule changes reaching enforcement |
+| `packages/core` | 6 | Lua and TypeScript algorithms agree (property tests), concurrency admits exactly the limit, key handling, live config |
+| `packages/control-plane` | 3 | Rule versioning, key lifecycle, audit, and a mutation-tested cross-tenant access matrix |
+| `packages/sdk-js` | 4 | Timeout, circuit breaker, fallback limiter, IP extraction, adapters |
+| `packages/cli` | 1 | The command line tool |
+| `apps/api` | 9 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint |
+| `apps/worker` | 3 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
+| `apps/dashboard` | 6 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
+| `packages/db` | 1 | Migrations and row-level security on a real Postgres |
+| `tests/integration` | 2 | Real HTTP and Redis, including killing the API mid-run and rule changes reaching enforcement |
+
+These are counts of test files, checked by `scripts/check-docs-facts.mjs` (part of `pnpm lint`). `pnpm test` prints the number of tests for each package.
 
 The tests of the decisions endpoint cover cross-tenant isolation, wrong-scope keys in both directions (the check key cannot read, the read key cannot check), masking with no raw identifier in the body, the 500-event cap, the busy-tenant case, the shared cache, the timeout, read-only behaviour, per-client and global rate limits, and client IP handling behind a proxy including a spoofed `X-Forwarded-For`.
 
