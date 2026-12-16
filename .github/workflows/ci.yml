@@ -93,7 +93,7 @@ jobs:
             test ! -e tsconfig.json
             test ! -d node_modules/typescript
             test ! -d node_modules/vitest
-            test -z "$(find dist -name "*.test.js" -o -name "*.test.d.ts")"
+            test -z "$(find dist -name "*.test.js" -o -name "*.test.d.ts" -o -name "*-suite.js" -o -name "*-contract.js")"
           '
       - name: Starts, runs its migrations and answers its health check
         # The console mailer is allowed because NODE_ENV is not production; the host network lets
@@ -119,6 +119,13 @@ jobs:
           code=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://localhost:3002/api/auth/signup -H 'content-type: application/json' -d "$body")
           test "$code" = 202
           code=$(curl -s -o /dev/null -w '%{http_code}' -c jar -X POST http://localhost:3002/api/auth/login -H 'content-type: application/json' -d "$body")
+          test "$code" = 200
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:3002/api/me)
+          test "$code" = 200
+      - name: Two-step sign-in boots without MFA_ENCRYPTION_KEY (development key) and stores through the auth role
+        run: |
+          grep -q "MFA_ENCRYPTION_KEY is not set" dashboard.log
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b jar -X POST http://localhost:3002/api/mfa/setup -H 'content-type: application/json' -H 'sec-fetch-site: same-origin')
           test "$code" = 200
           code=$(curl -s -o /dev/null -w '%{http_code}' -b jar http://localhost:3002/api/me)
           test "$code" = 200

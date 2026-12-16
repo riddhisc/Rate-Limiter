@@ -7,7 +7,8 @@ The Blueprint in `render.yaml` defines `gatekeeper-dashboard` (Docker, `apps/das
 2. **Values you set in the Render dashboard** (they are marked `sync: false`, so Render asks):
    - `DASHBOARD_ORIGIN`: the exact public address, for example `https://gatekeeper-dashboard.onrender.com`. It is checked on every write and used in emailed links.
    - `RESEND_API_KEY` and `EMAIL_FROM` (for example `Gatekeeper <no-reply@your-domain.com>`). The server will not start in production without the key.
-3. `KEY_PEPPER` is copied from `gatekeeper-api`, so both services hash keys the same way. Do not change it on one side only.
+3. **`MFA_ENCRYPTION_KEY`** (second-factor secrets). The Blueprint has Render generate it (`generateValue`, a random 256-bit base64 value, which is the format needed). To make one by hand: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`. The server will not start in production without a valid key. **Back it up now**: open the service's Environment tab in Render and copy the value into a password manager. If it is lost, authenticator codes can no longer be read and everyone who turned on two-step sign-in is locked out, except people who still have a recovery code (those work without the key, and let them turn it off and set up again). Do not change the value on a running service: that has the same effect. To rotate on purpose, set the new key as `MFA_ENCRYPTION_KEY` with `MFA_KEY_VERSION=2` and keep the old one as `MFA_ENCRYPTION_KEY_PREVIOUS` with `MFA_KEY_VERSION_PREVIOUS=1`; each secret is re-encrypted with the new key the next time its owner signs in with a code, and the old key can be dropped once no account is left on it (this rotation path is unit-tested, not exercised on Render).
+4. `KEY_PEPPER` is copied from `gatekeeper-api`, so both services hash keys the same way. Do not change it on one side only.
 
 ## What happens on start
 With `RUN_MIGRATIONS=true` the server applies `packages/db/migrations` itself (each file once, under a lock, so two instances starting together take turns) and lets the database login switch to the restricted `gatekeeper_app` role (tenant data) and `gatekeeper_auth` role (accounts and sessions only; ADR-020). Tenant work runs as `gatekeeper_app`, so Row Level Security applies and password hashes cannot be read, even though one login serves everything on this plan (ADR-017 prefers two logins; see below).
@@ -15,6 +16,7 @@ With `RUN_MIGRATIONS=true` the server applies `packages/db/migrations` itself (e
 ## Check it worked
 - `https://<dashboard>/healthz` answers, and `/` shows the sign-in page.
 - Sign up, then open the confirmation email, create an organization and a project, and create a key.
+- Open Account security, set up two-step sign-in with a real authenticator app, sign out and in again with a code, and try a recovery code. This has not been done yet.
 - Send a request to the API with that key. The API picks up the rules through Redis within a few seconds.
 - Logs: look for `[migrate] applying ...` on the first start only.
 

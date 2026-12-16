@@ -4,6 +4,13 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Added
+- Optional two-step sign-in (TOTP) for the dashboard (ADR-021): set up, turn off and new recovery codes from an Account security screen; sign-in asks for a code (or a recovery code) after the password; `GET /api/me` reports `mfaEnabled`. New routes `POST /api/mfa/setup`, `/enable`, `/disable`, `/recovery-codes` and `POST /api/auth/login/mfa`. New tables `user_mfa` and `mfa_recovery_codes` behind `gatekeeper_auth` (migration `0006_mfa.sql`). TOTP is implemented with `node:crypto`; no new dependency.
+- New setting `MFA_ENCRYPTION_KEY` (32 bytes, base64; optional `MFA_KEY_VERSION`, `MFA_ENCRYPTION_KEY_PREVIOUS`, `MFA_KEY_VERSION_PREVIOUS`). The dashboard refuses to start in production without a valid key. **Back it up.** See docs/runbooks/deploy-dashboard.md.
+
+### Changed
+- `GET /api/me` now also returns `mfaEnabled`. A login for an account that has two-step sign-in on answers `200 { mfaRequired, challenge }` with no cookie instead of opening a session; accounts without it are unchanged.
+
 ### Documentation
 - Added `docs/SECURITY-SUMMARY.md` (what is protected, accepted and not built, each with the test or check behind it) and `docs/INTERVIEW-NOTES.md` (talking points with the trade-offs stated plainly).
 - The test tables in the README and the application guide now count test files instead of quoting test totals that had drifted apart, and `scripts/check-docs-facts.mjs` (part of `pnpm lint`) fails when the ADR count on the site or those tables no longer match the repository.

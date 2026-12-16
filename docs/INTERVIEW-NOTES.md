@@ -34,6 +34,8 @@ Two numbers I would not quote: how many tests there are (it changes; `pnpm test`
 
 **scrypt with N=65536, not the larger cost I could have picked (ADR-018).** OWASP's password guidance lists Argon2id first and scrypt as an alternative; I chose scrypt because it ships with Node, so no native dependency. A cost of 131072 needs 128 MiB per hash, Node runs four hashes at once, and the free Render plan has 512 MiB, so I chose 65536 (64 MiB per hash). On the one development machine I timed it, 65536 took roughly 240 ms and 131072 roughly 370 ms; those are rough and machine-specific. The cost is stored with each hash, and hashes made with an older cost are replaced at the next sign-in, so raising it later needs no migration. The honest answer: this is a limit set by the hosting plan, not by security.
 
+**Optional TOTP, written with `node:crypto` (ADR-021).** I wanted a second factor without a new dependency, so the code is HMAC-SHA1 per RFC 6238 and is tested against the RFC's own vectors. Choices and costs: the secret is encrypted with AES-256-GCM using a key from the environment, so a database leak alone does not give out second factors, but the key is one more secret to back up (lose it and authenticator codes cannot be read; recovery codes, stored as hashes, still work). Used codes are remembered per user with a compare-and-swap so a code works once, even under parallel requests. The password step returns a one-time challenge instead of a session, and the failed-code counter is separate from the password counter, because a correct password resets the latter and an attacker who has the password could otherwise wipe their own failures. It is optional, so accounts that do not turn it on are no safer than before; forcing it, a QR code and WebAuthn are not built.
+
 **Slow the guesser, never lock the account.** A lockout lets a stranger lock the owner out of their own account. So failures are counted per account and address, and an account under attack from many addresses gets a delay and a one-at-a-time queue instead. The cost: during an attack the owner can wait a few seconds, or get `429` and try again. I accepted that over giving attackers a denial-of-service switch.
 
 **In-memory throttles.** Sign-in, mailbox and failed-key limits are counted in each process. They are simple, fast and need no extra service, but they multiply across instances and reset on restart. That is fine for one instance and wrong for several. Moving them to Redis is the known next step, and the threat model says so.
@@ -44,7 +46,7 @@ Two numbers I would not quote: how many tests there are (it changes; `pnpm test`
 
 ## Weak spots to name before I am asked
 
-- **There is no second factor on dashboard accounts.** The threat model has a design, not code. A guessed or stolen password is enough today.
+- **Two-step sign-in is optional.** It is built and tested, but not forced, so an account that never turns it on is protected by its password alone. It has not been tried with a real authenticator app, and the key is not yet set on Render.
 - **The free-plan setup uses one database login.** The server switches to restricted roles per job, but under a full SQL injection that login could switch back. The runbook says how to use a separate login for real data.
 - **No real traffic.** The benchmarks are honest but synthetic. I do not know how it behaves with real, hostile traffic.
 - **One audit exception is ignored on purpose** (a zod advisory that needs a zod 4 migration), with the reason written in the threat model.
@@ -55,7 +57,7 @@ Two numbers I would not quote: how many tests there are (it changes; `pnpm test`
 - *Why not use a library for rate limiting?* Many libraries count inside one process or one framework. This is a shared service with rules changed live, per-tenant isolation, quotas and an audit trail. For one app on one server, a library is the better choice.
 - *What happens when Redis is down?* The SDK times out, trips its circuit breaker, and either fails open or uses an in-process fallback limiter, per route. Bans live in Redis, so a Redis that loses its data forgets them (REDIS-OPERATIONS.md).
 - *How do you stop credential stuffing?* Limit by account, not only by address, and use the ladder on that account. A per-address limit alone does not. The Attack lab on the site shows the difference, and the threat model says which part depends on the app sending an honest subject.
-- *What would you do next?* Move the throttles to Redis, add TOTP, then deploy the dashboard for real and watch it.
+- *What would you do next?* Move the throttles to Redis (the second-step challenges are in memory too), consider forcing MFA for organization owners, then deploy the dashboard for real and watch it.
 - *What went wrong?* [INCIDENTS.md](INCIDENTS.md) has the real ones: a start-up crash caused by a setting that was right for the hot path, a 401 found through a metric label, and a cache branch that returned nothing. The lesson in each is written down.
 
 ## Ten-minute demo order

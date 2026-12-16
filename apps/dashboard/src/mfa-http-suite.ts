@@ -18,7 +18,7 @@ const publisher: DataPlanePublisher = {
   setKeyProjection: () => Promise.resolve(),
   revokeKey: () => Promise.resolve(),
 };
-const box = (): SecretBox => new SecretBox(new Map([[1, Buffer.alloc(32, 7)]]), 1);
+const box = (byte = 7): SecretBox => new SecretBox(new Map([[1, Buffer.alloc(32, byte)]]), 1);
 
 const servers: Server[] = [];
 afterEach(async () => {
@@ -65,7 +65,12 @@ export interface Harness {
 
 export async function startMfa(
   makeStore: () => AuthStore | Promise<AuthStore>,
-  options: { withKey?: boolean; depth?: number; guessLimitPerAccount?: number } = {},
+  options: {
+    withKey?: boolean;
+    keyByte?: number;
+    depth?: number;
+    guessLimitPerAccount?: number;
+  } = {},
 ): Promise<Harness> {
   const clock = { now: 1_700_000_000_000 };
   const sleeps: number[] = [];
@@ -88,7 +93,7 @@ export async function startMfa(
     store,
     mailer,
     clock: () => clock.now,
-    ...(options.withKey === false ? {} : { mfa: box() }),
+    ...(options.withKey === false ? {} : { mfa: box(options.keyByte) }),
   });
   const server = createApp({
     cp,
@@ -672,6 +677,25 @@ export function describeMfaHttp(name: string, make: () => AuthStore | Promise<Au
       const rightMfa = await answer("ada@example.com", PASSWORD);
       expect(rightPlain).toEqual({ status: 200, keys: ["user"], cookie: true });
       expect(rightMfa).toEqual({ status: 200, keys: ["challenge", "mfaRequired"], cookie: false });
+    });
+    it("with the wrong key authenticator codes stop working, but recovery codes still do, and can turn it off", async () => {
+      const keyed = await startMfa(make);
+      const { secret, recoveryCodes } = await keyed.enrol("ada@example.com");
+      const lost = await startMfa(() => keyed.store, { keyByte: 9 });
+      const challenge = await startLogin(lost);
+      const bad = await lost.call("POST", "/api/auth/login/mfa", {
+        body: { challenge, code: lost.codeFor(secret, 1) },
+      });
+      expect(bad.status).toBe(401);
+      const viaRecovery = await lost.call("POST", "/api/auth/login/mfa", {
+        body: { challenge: await startLogin(lost), recoveryCode: recoveryCodes[0] },
+      });
+      expect(viaRecovery.status).toBe(200);
+      const off = await lost.call("POST", "/api/mfa/disable", {
+        cookie: cookieValue(viaRecovery),
+        body: { password: PASSWORD, recoveryCode: recoveryCodes[1] },
+      });
+      expect(off.status).toBe(200);
     });
   });
 }
