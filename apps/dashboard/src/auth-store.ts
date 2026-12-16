@@ -51,6 +51,8 @@ export interface AuthStore {
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(nowMs: number): Promise<number>;
   deleteSessionsForUser(userId: string): Promise<number>;
+  /** Ends every session of the account except the one with this token hash. Returns how many. */
+  deleteOtherSessions(userId: string, keepTokenHash: string): Promise<number>;
   setPassword(userId: string, passwordHash: string): Promise<void>;
   /**
    * Replaces a stored hash with a stronger hash of the same password, but only while the stored
@@ -140,6 +142,15 @@ export class MemoryAuthStore implements AuthStore {
     let removed = 0;
     for (const [hash, s] of this.sessions)
       if (s.userId === userId) {
+        this.sessions.delete(hash);
+        removed += 1;
+      }
+    return Promise.resolve(removed);
+  }
+  deleteOtherSessions(userId: string, keepTokenHash: string): Promise<number> {
+    let removed = 0;
+    for (const [hash, s] of this.sessions)
+      if (s.userId === userId && hash !== keepTokenHash) {
         this.sessions.delete(hash);
         removed += 1;
       }
@@ -410,6 +421,16 @@ export class PostgresAuthStore implements AuthStore {
   async deleteSessionsForUser(userId: string): Promise<number> {
     const { rows } = await this.run((q) =>
       q.query("DELETE FROM sessions WHERE user_id = $1 RETURNING 1 AS gone", [userId]),
+    );
+    return rows.length;
+  }
+
+  async deleteOtherSessions(userId: string, keepTokenHash: string): Promise<number> {
+    const { rows } = await this.run((q) =>
+      q.query("DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2 RETURNING 1 AS gone", [
+        userId,
+        keepTokenHash,
+      ]),
     );
     return rows.length;
   }

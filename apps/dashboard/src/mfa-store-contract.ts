@@ -29,6 +29,27 @@ export function describeMfaStore(name: string, make: () => AuthStore | Promise<A
       createdAt: 1_700_000_000_000,
     });
 
+    it("ends the other sessions of an account and keeps the named one", async () => {
+      const { store, id } = await newUser();
+      const other = await newUser();
+      const session = (hash: string, userId: string) => ({
+        tokenHash: hash,
+        userId,
+        createdAt: 1_700_000_000_000,
+        expiresAt: 4_000_000_000_000,
+      });
+      const tag = unique();
+      await store.createSession(session(`keep-${tag}`, id));
+      await store.createSession(session(`drop1-${tag}`, id));
+      await store.createSession(session(`drop2-${tag}`, id));
+      await other.store.createSession(session(`theirs-${tag}`, other.id));
+      expect(await store.deleteOtherSessions(id, `keep-${tag}`)).toBe(2);
+      expect((await store.findSession(`keep-${tag}`))?.userId).toBe(id);
+      expect(await store.findSession(`drop1-${tag}`)).toBeNull();
+      expect(await store.findSession(`drop2-${tag}`)).toBeNull();
+      expect((await other.store.findSession(`theirs-${tag}`))?.userId).toBe(other.id);
+    });
+
     it("keeps a pending secret until it is enabled, and a new set-up replaces a pending one", async () => {
       const { store, id } = await newUser();
       expect(await store.getMfa(id)).toBeNull();

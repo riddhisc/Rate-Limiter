@@ -8,6 +8,7 @@ import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { IoRedisClient } from "./ioredis-client.js";
 import { createMailer, isProduction } from "./mailer.js";
+import { loadSecretBox } from "./mfa-crypto.js";
 import { migrate, migrationsDir } from "./migrate.js";
 import { toSqlPool } from "./pg-adapter.js";
 
@@ -39,9 +40,14 @@ const origin = process.env.DASHBOARD_ORIGIN;
 if (isProduction(process.env) && (origin === undefined || origin === ""))
   throw new Error("missing required env var DASHBOARD_ORIGIN (used in emailed links)");
 const mailer = createMailer(process.env); // throws in production without RESEND_API_KEY
+// Throws in production without a valid MFA_ENCRYPTION_KEY, so a server that cannot protect second
+// factors never starts. Outside production a missing key gives a fixed development key.
+const mfaKeys = loadSecretBox(process.env, isProduction(process.env));
+if (mfaKeys.warning !== undefined) console.warn(mfaKeys.warning);
 const auth = new AuthService({
   store: new PostgresAuthStore(toSqlPool(appPool), "gatekeeper_auth"),
   mailer,
+  mfa: mfaKeys.box,
   ...(origin === undefined || origin === "" ? {} : { baseUrl: origin }),
 });
 

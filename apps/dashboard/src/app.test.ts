@@ -151,7 +151,7 @@ describe("sign-in", () => {
     const cookie = setCookie.split(";")[0] ?? "";
     const me = await call("GET", "/api/me", { cookie });
     expect(me.status).toBe(200);
-    expect(me.body).toEqual({ user: login.body.user, orgs: [] });
+    expect(me.body).toEqual({ user: login.body.user, orgs: [], mfaEnabled: false });
     expect((await call("GET", "/api/me")).status).toBe(401);
     expect((await call("GET", "/api/me", { cookie: `${COOKIE}=forged` })).status).toBe(401);
   });

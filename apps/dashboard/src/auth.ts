@@ -1,9 +1,19 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { ConflictError, ValidationFailedError } from "@gatekeeper/control-plane";
-import type { AuthStore, TokenPurpose } from "./auth-store.js";
+import type { AuthStore, MfaRecord, TokenPurpose } from "./auth-store.js";
 import type { Mailer } from "./mailer.js";
 import { isCommonPassword } from "./common-passwords.js";
 import { hashPassword, needsRehash, verifyPassword } from "./passwords.js";
+import { ChallengeBook } from "./mfa-challenges.js";
+import type { SealedSecret, SecretBox } from "./mfa-crypto.js";
+import {
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  normaliseRecoveryCode,
+  otpauthUri,
+  verifyTotp,
+} from "./totp.js";
 
 export interface UserView {
   readonly id: string;
@@ -24,6 +34,49 @@ export class InvalidCredentialsError extends Error {
     super("invalid email or password");
   }
 }
+
+/** 401. The second sign-in step failed. One error for a wrong code, a used-up challenge and an expired one. */
+export class MfaFailedError extends Error {
+  constructor() {
+    super("that code is not valid, or the sign-in expired: start again");
+  }
+}
+
+/** 403. A password or code asked for to change two-step settings was wrong. Says nothing about which. */
+export class StepUpFailedError extends Error {
+  constructor() {
+    super("the password or code is not correct");
+  }
+}
+
+/** 503. Two-step sign-in needs MFA_ENCRYPTION_KEY and this service has none. */
+export class MfaUnavailableError extends Error {
+  constructor() {
+    super("two-step sign-in is not available on this server");
+  }
+}
+
+/** Thrown by login() for an account that has a second factor: use beginLogin and the second step. */
+export class MfaRequiredError extends Error {
+  constructor() {
+    super("this account needs a second step to sign in");
+  }
+}
+
+const isOn = (record: MfaRecord | null): record is MfaRecord & { enabledAt: number } =>
+  record !== null && record.enabledAt !== null;
+const sealedOf = (record: MfaRecord): SealedSecret => ({
+  ciphertext: record.secretCiphertext,
+  keyVersion: record.keyVersion,
+});
+
+/** What the first sign-in step gave: a session, or a challenge for the second step. */
+export type LoginOutcome =
+  | { readonly mfaRequired: false; readonly session: NewSession }
+  | { readonly mfaRequired: true; readonly challenge: string };
+
+/** A code from the authenticator app, or one of the saved recovery codes. */
+export type SecondFactor = { readonly code: string } | { readonly recoveryCode: string };
 
 export const PASSWORD_MIN = 10;
 export const PASSWORD_MAX = 128;
@@ -82,9 +135,12 @@ export interface AuthOptions {
   readonly sessionTtlMs?: number;
   /** Where non-fatal problems go, such as a failed password upgrade. Default: the console. */
   readonly log?: (message: string, error: unknown) => void;
+  /** Encrypts second-factor secrets. Without it two-step sign-in cannot be set up or used. */
+  readonly mfa?: SecretBox;
 }
 
 export class AuthService {
+  private readonly challenges: ChallengeBook;
   private readonly clock: () => number;
   private readonly ttl: number;
   private readonly log: (message: string, error: unknown) => void;
@@ -98,6 +154,7 @@ export class AuthService {
       });
     this.clock = options.clock ?? Date.now;
     this.ttl = options.sessionTtlMs ?? 14 * DAY_MS;
+    this.challenges = new ChallengeBook(this.clock);
   }
 
   /**
@@ -143,19 +200,203 @@ export class AuthService {
     ]);
   }
 
+  /** Signs in an account without a second factor. An account with one needs beginLogin. */
   async login(emailInput: string, password: string): Promise<NewSession> {
+    const outcome = await this.beginLogin(emailInput, password, "");
+    if (outcome.mfaRequired) throw new MfaRequiredError();
+    return outcome.session;
+  }
+
+  /**
+   * The first sign-in step. A wrong password and an unknown account fail the same way as before.
+   * With the right password an account that has two-step sign-in on gets a challenge and no
+   * session; every other account gets its session as ever. `ipKey` binds the challenge to the
+   * client address.
+   */
+  async beginLogin(emailInput: string, password: string, ipKey: string): Promise<LoginOutcome> {
     const email = normaliseEmail(emailInput);
     const user = await this.options.store.findUserByEmail(email);
     // Hash against a dummy when the account is unknown so both cases take about as long.
     const ok = await verifyPassword(password, user?.passwordHash ?? (await this.dummy()));
     if (user === null || !ok) throw new InvalidCredentialsError();
-    const session = await this.openSession({
+    const view = { id: user.id, email: user.email, emailVerified: user.emailVerifiedAt !== null };
+    const mfa = await this.options.store.getMfa(user.id);
+    if (isOn(mfa)) {
+      // Fail closed: with no key the second factor cannot be checked, so nobody gets in on the
+      // password alone.
+      if (this.options.mfa === undefined) throw new MfaUnavailableError();
+      await this.upgradeHash(user.id, user.passwordHash, password);
+      return { mfaRequired: true, challenge: this.challenges.issue(user.id, user.email, ipKey) };
+    }
+    const session = await this.openSession(view);
+    await this.upgradeHash(user.id, user.passwordHash, password);
+    return { mfaRequired: false, session };
+  }
+
+  /** The email a live challenge belongs to, for the caller's rate limits. Null for any bad one. */
+  challengeAccount(challenge: string, ipKey: string): string | null {
+    return this.challenges.find(challenge, ipKey)?.email ?? null;
+  }
+
+  /**
+   * The second sign-in step. Throws MfaFailedError for every failure: a wrong code, a challenge
+   * that is unknown, expired, used or from another address, and one with too many wrong codes.
+   */
+  async completeLogin(challenge: string, ipKey: string, factor: SecondFactor): Promise<NewSession> {
+    this.requireBox();
+    const found = this.challenges.find(challenge, ipKey);
+    if (found === null || !this.challenges.reserveAttempt(challenge, ipKey))
+      throw new MfaFailedError();
+    const user = await this.options.store.findUserById(found.userId);
+    const record = await this.options.store.getMfa(found.userId);
+    if (user === null || !isOn(record)) throw new MfaFailedError();
+    if (!(await this.checkFactor(found.userId, record, factor))) throw new MfaFailedError();
+    this.challenges.consume(challenge);
+    await this.reseal(found.userId, record);
+    return this.openSession({
       id: user.id,
       email: user.email,
       emailVerified: user.emailVerifiedAt !== null,
     });
-    await this.upgradeHash(user.id, user.passwordHash, password);
-    return session;
+  }
+
+  /** True when the code (or recovery code) is right. A TOTP code works once; so does a recovery code. */
+  private async checkFactor(
+    userId: string,
+    record: MfaRecord,
+    factor: SecondFactor,
+  ): Promise<boolean> {
+    const store = this.options.store;
+    if ("recoveryCode" in factor) {
+      const normalised = normaliseRecoveryCode(factor.recoveryCode);
+      return (
+        normalised !== null &&
+        store.consumeRecoveryCode(userId, hashRecoveryCode(normalised), this.clock())
+      );
+    }
+    const box = this.options.mfa;
+    if (box === undefined) return false;
+    let secret: string;
+    try {
+      secret = box.open(sealedOf(record), userId);
+    } catch (error) {
+      this.log("could not open a second-factor secret", error);
+      return false;
+    }
+    const result = verifyTotp(secret, factor.code, this.clock(), record.lastUsedStep);
+    return result.ok && (await store.advanceMfaStep(userId, result.step));
+  }
+
+  /** Re-encrypts a secret that was sealed under an older key. Never fails a sign-in. */
+  private async reseal(userId: string, record: MfaRecord): Promise<void> {
+    const box = this.options.mfa;
+    if (box === undefined || !box.isStale(sealedOf(record))) return;
+    try {
+      const sealed = box.seal(box.open(sealedOf(record), userId), userId);
+      await this.options.store.resealMfa(
+        userId,
+        record.secretCiphertext,
+        sealed.ciphertext,
+        sealed.keyVersion,
+      );
+    } catch (error) {
+      this.log("could not re-encrypt a second-factor secret", error);
+    }
+  }
+
+  // ---- two-step settings: each asks for the password again, and a code where it matters -------
+
+  /** Whether two-step sign-in is on for the account. */
+  async mfaEnabled(userId: string): Promise<boolean> {
+    return isOn(await this.options.store.getMfa(userId));
+  }
+
+  private requireBox(): SecretBox {
+    if (this.options.mfa === undefined) throw new MfaUnavailableError();
+    return this.options.mfa;
+  }
+
+  private async requirePassword(userId: string, password: string): Promise<void> {
+    const user = await this.options.store.findUserById(userId);
+    // Always spend the hashing time, so a wrong password and a right one look alike.
+    const ok = await verifyPassword(password, user?.passwordHash ?? (await this.dummy()));
+    if (user === null || !ok) throw new StepUpFailedError();
+  }
+
+  /** Starts set-up: a new secret that does nothing until a code from it is confirmed. */
+  async mfaSetup(user: UserView): Promise<{ secret: string; otpauthUri: string }> {
+    const box = this.requireBox();
+    const secret = generateTotpSecret();
+    const sealed = box.seal(secret, user.id);
+    const saved = await this.options.store.savePendingMfa({
+      userId: user.id,
+      secretCiphertext: sealed.ciphertext,
+      keyVersion: sealed.keyVersion,
+      createdAt: this.clock(),
+    });
+    if (!saved) throw new ConflictError("two-step sign-in is already on");
+    return { secret, otpauthUri: otpauthUri(secret, user.email) };
+  }
+
+  /** Confirms set-up. Returns the recovery codes, shown once. Ends every other session. */
+  async mfaEnable(
+    user: UserView,
+    password: string,
+    code: string,
+    currentToken: string,
+  ): Promise<readonly string[]> {
+    const box = this.requireBox();
+    await this.requirePassword(user.id, password);
+    const record = await this.options.store.getMfa(user.id);
+    if (record === null || record.enabledAt !== null)
+      throw new ConflictError("set up two-step sign-in first");
+    let secret: string;
+    try {
+      secret = box.open(sealedOf(record), user.id);
+    } catch (error) {
+      this.log("could not open a second-factor secret", error);
+      throw new StepUpFailedError();
+    }
+    const result = verifyTotp(secret, code, this.clock(), null);
+    if (!result.ok) throw new StepUpFailedError();
+    if (!(await this.options.store.enableMfa(user.id, this.clock(), result.step)))
+      throw new ConflictError("set up two-step sign-in first");
+    const codes = generateRecoveryCodes();
+    await this.options.store.replaceRecoveryCodes(user.id, codes.hashes);
+    await this.options.store.deleteOtherSessions(user.id, sessionHash(currentToken));
+    return codes.display;
+  }
+
+  /** Turns two-step sign-in off. Needs the password and a code or a recovery code. */
+  async mfaDisable(
+    user: UserView,
+    password: string,
+    factor: SecondFactor,
+    currentToken: string,
+  ): Promise<void> {
+    this.requireBox();
+    await this.requirePassword(user.id, password);
+    const record = await this.options.store.getMfa(user.id);
+    if (!isOn(record)) throw new ConflictError("two-step sign-in is not on");
+    if (!(await this.checkFactor(user.id, record, factor))) throw new StepUpFailedError();
+    await this.options.store.deleteMfa(user.id);
+    await this.options.store.deleteOtherSessions(user.id, sessionHash(currentToken));
+  }
+
+  /** Replaces the recovery codes. Needs the password and a current code. */
+  async mfaRegenerateCodes(
+    user: UserView,
+    password: string,
+    code: string,
+  ): Promise<readonly string[]> {
+    this.requireBox();
+    await this.requirePassword(user.id, password);
+    const record = await this.options.store.getMfa(user.id);
+    if (!isOn(record)) throw new ConflictError("two-step sign-in is not on");
+    if (!(await this.checkFactor(user.id, record, { code }))) throw new StepUpFailedError();
+    const codes = generateRecoveryCodes();
+    await this.options.store.replaceRecoveryCodes(user.id, codes.hashes);
+    return codes.display;
   }
 
   /**

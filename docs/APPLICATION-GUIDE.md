@@ -531,7 +531,7 @@ Tests run against a real Redis 7 and a real Postgres 16, not mocks. In CI they a
 | `packages/cli` | 1 | The command line tool |
 | `apps/api` | 9 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint |
 | `apps/worker` | 3 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
-| `apps/dashboard` | 9 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
+| `apps/dashboard` | 10 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and Redis, including killing the API mid-run and rule changes reaching enforcement |
 
