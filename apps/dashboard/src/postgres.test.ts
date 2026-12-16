@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { createApp } from "./app.js";
+import { describeMfaStore } from "./mfa-store-contract.js";
 import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { toSqlPool } from "./pg-adapter.js";
@@ -120,6 +121,26 @@ suite("dashboard on a real Postgres", () => {
     ).toMatch(/check constraint/);
   });
 
+  it("the auth role can store second-factor data but not rewrite whose it is or touch accounts", () => {
+    const as = (sql: string): string => failure(url, `SET ROLE gatekeeper_auth; ${sql}`);
+    expect(as("UPDATE user_mfa SET user_id = 'x'")).toMatch(/permission denied/);
+    expect(as("UPDATE mfa_recovery_codes SET user_id = 'x'")).toMatch(/permission denied/);
+    expect(as("UPDATE mfa_recovery_codes SET code_hash = 'x'")).toMatch(/permission denied/);
+    expect(as("DELETE FROM users")).toMatch(/permission denied/);
+    expect(
+      as(
+        "INSERT INTO user_mfa (user_id, secret_ciphertext, key_version) VALUES ('nobody', 'x', 0)",
+      ),
+    ).toMatch(/check constraint|violates/);
+    expect(
+      as(
+        "INSERT INTO user_mfa (user_id, secret_ciphertext, key_version) VALUES ('nobody', 'x', 1)",
+      ),
+    ).toMatch(/foreign key/);
+  });
+
+  describeMfaStore("postgres store", () => new PostgresAuthStore(toSqlPool(pool)));
+
   it("tenant transactions cannot read or change accounts, sessions or emailed links", async () => {
     const forbidden = [
       "SELECT password_hash FROM users",
@@ -130,6 +151,13 @@ suite("dashboard on a real Postgres", () => {
       "UPDATE users SET password_hash = 'x'",
       "INSERT INTO users (id, email, password_hash) VALUES ('t', 't@example.com', 'x')",
       "DELETE FROM sessions",
+      "SELECT secret_ciphertext FROM user_mfa",
+      "SELECT count(*) FROM user_mfa",
+      "SELECT code_hash FROM mfa_recovery_codes",
+      "INSERT INTO user_mfa (user_id, secret_ciphertext, key_version) VALUES ('t', 'x', 1)",
+      "UPDATE user_mfa SET enabled_at = now()",
+      "DELETE FROM user_mfa",
+      "DELETE FROM mfa_recovery_codes",
     ];
     for (const statement of forbidden)
       expect(failure(url, `SET ROLE gatekeeper_app; ${statement}`)).toMatch(/permission denied/);
@@ -141,14 +169,22 @@ suite("dashboard on a real Postgres", () => {
     ).split("\n")[0];
     const client = await pool.connect();
     try {
-      await client.query("BEGIN");
-      await client.query('SET LOCAL ROLE "gatekeeper_app"');
-      await client.query("SELECT set_config('app.org_id', $1, true)", [org]);
-      await expect(client.query("SELECT password_hash FROM users")).rejects.toThrow(
-        /permission denied/,
-      );
+      // A failed statement aborts its transaction, so each table gets a fresh one.
+      for (const query of [
+        "SELECT password_hash FROM users",
+        "SELECT secret_ciphertext FROM user_mfa",
+        "SELECT code_hash FROM mfa_recovery_codes",
+      ]) {
+        await client.query("BEGIN");
+        try {
+          await client.query('SET LOCAL ROLE "gatekeeper_app"');
+          await client.query("SELECT set_config('app.org_id', $1, true)", [org]);
+          await expect(client.query(query)).rejects.toThrow(/permission denied/);
+        } finally {
+          await client.query("ROLLBACK");
+        }
+      }
     } finally {
-      await client.query("ROLLBACK");
       client.release();
     }
   });

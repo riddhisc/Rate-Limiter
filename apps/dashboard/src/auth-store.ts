@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { ConflictError, type SqlClient, type SqlPool } from "@gatekeeper/control-plane";
 
 export interface UserRecord {
@@ -24,6 +25,19 @@ export interface SessionRecord {
   readonly userId: string;
   readonly createdAt: number;
   readonly expiresAt: number;
+}
+
+/** A user's second factor. The secret is only ever held encrypted (see mfa-crypto.ts). */
+export interface MfaRecord {
+  readonly userId: string;
+  readonly secretCiphertext: string;
+  /** Which encryption key sealed the secret, so keys can be rotated. */
+  readonly keyVersion: number;
+  /** When the user proved they can use the secret, or null while set-up is still pending. */
+  readonly enabledAt: number | null;
+  /** The last 30 second time step accepted, so a code cannot be used twice. */
+  readonly lastUsedStep: number | null;
+  readonly createdAt: number;
 }
 
 /** Accounts and sessions. Sessions are keyed by a hash of the token, never the token itself. */
@@ -59,12 +73,45 @@ export interface AuthStore {
   /** Removes a user's tokens (of one purpose, or all) so that older links stop working. */
   deleteEmailTokens(userId: string, purpose?: TokenPurpose): Promise<void>;
   deleteExpiredEmailTokens(nowMs: number): Promise<number>;
+
+  /**
+   * Stores a pending secret, replacing an earlier pending one. Returns false and changes nothing
+   * when MFA is already enabled for the user: an enabled secret is never replaced this way.
+   */
+  savePendingMfa(
+    record: Pick<MfaRecord, "userId" | "secretCiphertext" | "keyVersion" | "createdAt">,
+  ): Promise<boolean>;
+  getMfa(userId: string): Promise<MfaRecord | null>;
+  /** Turns a pending secret on and records the step of the code that proved it. False if not pending. */
+  enableMfa(userId: string, nowMs: number, step: number): Promise<boolean>;
+  /**
+   * Compare-and-swap: records `step` as used only when it is newer than the last accepted step,
+   * and only for an enabled secret. Two requests with the same code cannot both succeed.
+   */
+  advanceMfaStep(userId: string, step: number): Promise<boolean>;
+  /** Re-seals a secret under a newer key, only while it is still the ciphertext that was read. */
+  resealMfa(
+    userId: string,
+    oldCiphertext: string,
+    newCiphertext: string,
+    newKeyVersion: number,
+  ): Promise<boolean>;
+  /** Replaces all recovery codes of a user with these hashes (all unused). */
+  replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<void>;
+  /** Marks one unused recovery code used in a single atomic step. False if unknown or used. */
+  consumeRecoveryCode(userId: string, codeHash: string, nowMs: number): Promise<boolean>;
+  /** How many recovery codes are still unused. */
+  countRecoveryCodes(userId: string): Promise<number>;
+  /** Removes the second factor and all recovery codes of a user. */
+  deleteMfa(userId: string): Promise<void>;
 }
 
 export class MemoryAuthStore implements AuthStore {
   private readonly users = new Map<string, UserRecord>();
   private readonly sessions = new Map<string, SessionRecord>();
   private readonly tokens = new Map<string, EmailTokenRecord & { usedAt: number | null }>();
+  private readonly mfa = new Map<string, MfaRecord>();
+  private readonly recovery = new Map<string, Map<string, number | null>>();
 
   createUser(user: UserRecord): Promise<void> {
     if ([...this.users.values()].some((u) => u.email === user.email))
@@ -156,6 +203,63 @@ export class MemoryAuthStore implements AuthStore {
         removed += 1;
       }
     return Promise.resolve(removed);
+  }
+  savePendingMfa(
+    record: Pick<MfaRecord, "userId" | "secretCiphertext" | "keyVersion" | "createdAt">,
+  ): Promise<boolean> {
+    const existing = this.mfa.get(record.userId);
+    if (existing?.enabledAt !== undefined && existing.enabledAt !== null)
+      return Promise.resolve(false);
+    this.mfa.set(record.userId, { ...record, enabledAt: null, lastUsedStep: null });
+    return Promise.resolve(true);
+  }
+  getMfa(userId: string): Promise<MfaRecord | null> {
+    return Promise.resolve(this.mfa.get(userId) ?? null);
+  }
+  enableMfa(userId: string, nowMs: number, step: number): Promise<boolean> {
+    const m = this.mfa.get(userId);
+    if (m === undefined || m.enabledAt !== null) return Promise.resolve(false);
+    this.mfa.set(userId, { ...m, enabledAt: nowMs, lastUsedStep: step });
+    return Promise.resolve(true);
+  }
+  advanceMfaStep(userId: string, step: number): Promise<boolean> {
+    const m = this.mfa.get(userId);
+    if (m === undefined || m.enabledAt === null) return Promise.resolve(false);
+    if (m.lastUsedStep !== null && m.lastUsedStep >= step) return Promise.resolve(false);
+    this.mfa.set(userId, { ...m, lastUsedStep: step }); // no await in between: atomic here
+    return Promise.resolve(true);
+  }
+  resealMfa(
+    userId: string,
+    oldCiphertext: string,
+    newCiphertext: string,
+    newKeyVersion: number,
+  ): Promise<boolean> {
+    const m = this.mfa.get(userId);
+    if (m?.secretCiphertext !== oldCiphertext) return Promise.resolve(false);
+    this.mfa.set(userId, { ...m, secretCiphertext: newCiphertext, keyVersion: newKeyVersion });
+    return Promise.resolve(true);
+  }
+  replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<void> {
+    this.recovery.set(userId, new Map(codeHashes.map((h) => [h, null])));
+    return Promise.resolve();
+  }
+  consumeRecoveryCode(userId: string, codeHash: string, nowMs: number): Promise<boolean> {
+    const codes = this.recovery.get(userId);
+    if (codes === undefined || codes.get(codeHash) !== null) return Promise.resolve(false);
+    codes.set(codeHash, nowMs);
+    return Promise.resolve(true);
+  }
+  countRecoveryCodes(userId: string): Promise<number> {
+    const codes = this.recovery.get(userId);
+    return Promise.resolve(
+      codes === undefined ? 0 : [...codes.values()].filter((used) => used === null).length,
+    );
+  }
+  deleteMfa(userId: string): Promise<void> {
+    this.mfa.delete(userId);
+    this.recovery.delete(userId);
+    return Promise.resolve();
   }
   deleteExpiredSessions(nowMs: number): Promise<number> {
     let removed = 0;
@@ -410,5 +514,128 @@ export class PostgresAuthStore implements AuthStore {
       ),
     );
     return rows.length;
+  }
+
+  async savePendingMfa(
+    r: Pick<MfaRecord, "userId" | "secretCiphertext" | "keyVersion" | "createdAt">,
+  ): Promise<boolean> {
+    // Inserts, or replaces a pending row; an enabled row matches no WHERE and is left alone.
+    const { rows } = await this.run((q) =>
+      q.query(
+        `INSERT INTO user_mfa (user_id, secret_ciphertext, key_version, created_at)
+         VALUES ($1, $2, $3, to_timestamp($4::float8 / 1000.0))
+         ON CONFLICT (user_id) DO UPDATE
+           SET secret_ciphertext = EXCLUDED.secret_ciphertext, key_version = EXCLUDED.key_version,
+               created_at = EXCLUDED.created_at, last_used_step = NULL
+           WHERE user_mfa.enabled_at IS NULL
+         RETURNING 1 AS done`,
+        [r.userId, r.secretCiphertext, r.keyVersion, r.createdAt],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async getMfa(userId: string): Promise<MfaRecord | null> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `SELECT user_id, secret_ciphertext, key_version, ${ms("created_at")} AS created_at,
+                CASE WHEN enabled_at IS NULL THEN NULL ELSE ${ms("enabled_at")} END AS enabled_at,
+                last_used_step::float8 AS last_used_step
+         FROM user_mfa WHERE user_id = $1`,
+        [userId],
+      ),
+    );
+    const row = rows[0];
+    return row === undefined
+      ? null
+      : {
+          userId: text(row, "user_id"),
+          secretCiphertext: text(row, "secret_ciphertext"),
+          keyVersion: num(row, "key_version"),
+          enabledAt: row.enabled_at === null ? null : num(row, "enabled_at"),
+          lastUsedStep: row.last_used_step === null ? null : num(row, "last_used_step"),
+          createdAt: num(row, "created_at"),
+        };
+  }
+
+  async enableMfa(userId: string, nowMs: number, step: number): Promise<boolean> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `UPDATE user_mfa SET enabled_at = to_timestamp($2::float8 / 1000.0), last_used_step = $3
+         WHERE user_id = $1 AND enabled_at IS NULL RETURNING 1 AS done`,
+        [userId, nowMs, step],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async advanceMfaStep(userId: string, step: number): Promise<boolean> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `UPDATE user_mfa SET last_used_step = $2
+         WHERE user_id = $1 AND enabled_at IS NOT NULL
+           AND (last_used_step IS NULL OR last_used_step < $2)
+         RETURNING 1 AS done`,
+        [userId, step],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async resealMfa(
+    userId: string,
+    oldCiphertext: string,
+    newCiphertext: string,
+    newKeyVersion: number,
+  ): Promise<boolean> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `UPDATE user_mfa SET secret_ciphertext = $3, key_version = $4
+         WHERE user_id = $1 AND secret_ciphertext = $2 RETURNING 1 AS done`,
+        [userId, oldCiphertext, newCiphertext, newKeyVersion],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async replaceRecoveryCodes(userId: string, codeHashes: readonly string[]): Promise<void> {
+    // One transaction (see run), so the old codes are never gone without the new ones in place.
+    await this.run(async (q) => {
+      await q.query("DELETE FROM mfa_recovery_codes WHERE user_id = $1", [userId]);
+      for (const hash of codeHashes)
+        await q.query(
+          "INSERT INTO mfa_recovery_codes (id, user_id, code_hash) VALUES ($1, $2, $3)",
+          [randomUUID(), userId, hash],
+        );
+    });
+  }
+
+  async consumeRecoveryCode(userId: string, codeHash: string, nowMs: number): Promise<boolean> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `UPDATE mfa_recovery_codes SET used_at = to_timestamp($3::float8 / 1000.0)
+         WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL RETURNING 1 AS done`,
+        [userId, codeHash, nowMs],
+      ),
+    );
+    return rows.length > 0;
+  }
+
+  async countRecoveryCodes(userId: string): Promise<number> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        "SELECT count(*)::float8 AS n FROM mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL",
+        [userId],
+      ),
+    );
+    const row = rows[0];
+    return row === undefined ? 0 : num(row, "n");
+  }
+
+  async deleteMfa(userId: string): Promise<void> {
+    await this.run(async (q) => {
+      await q.query("DELETE FROM mfa_recovery_codes WHERE user_id = $1", [userId]);
+      await q.query("DELETE FROM user_mfa WHERE user_id = $1", [userId]);
+    });
   }
 }
