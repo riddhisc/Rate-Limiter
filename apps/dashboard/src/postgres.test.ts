@@ -9,6 +9,7 @@ import { ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { createApp } from "./app.js";
 import { describeMfaStore } from "./mfa-store-contract.js";
+import { describeMfaHttp } from "./mfa-http-suite.js";
 import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { toSqlPool } from "./pg-adapter.js";
@@ -140,6 +141,12 @@ suite("dashboard on a real Postgres", () => {
   });
 
   describeMfaStore("postgres store", () => new PostgresAuthStore(toSqlPool(pool)));
+  // The same two-step sign-in suite over HTTP, on the real database. Accounts are cleared first so
+  // each test can reuse its email addresses.
+  describeMfaHttp("postgres store", () => {
+    psql(url, "DELETE FROM users");
+    return new PostgresAuthStore(toSqlPool(pool));
+  });
 
   it("tenant transactions cannot read or change accounts, sessions or emailed links", async () => {
     const forbidden = [
