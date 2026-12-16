@@ -715,6 +715,33 @@ describe("the screens", () => {
     expect((await fetch(`${base}/style.css`)).status).toBe(200);
   });
 
+  it("has the two-step screens, built without any markup-parsing sink", async () => {
+    const { base } = await start();
+    const script = await (await fetch(`${base}/app.js`)).text();
+    for (const path of [
+      "/api/auth/login/mfa",
+      "/api/mfa/setup",
+      "/api/mfa/enable",
+      "/api/mfa/disable",
+      "/api/mfa/recovery-codes",
+      "#/security",
+    ])
+      expect(script).toContain(path);
+    // The strict CSP forbids inline script; these are the ways script or markup sneaks in anyway.
+    for (const sink of [
+      "innerHTML",
+      "outerHTML",
+      "insertAdjacentHTML",
+      "document.write",
+      "eval(",
+      "new Function",
+      "javascript:",
+      "srcdoc",
+    ])
+      expect(script).not.toContain(sink);
+    expect(script).not.toMatch(/setAttribute\(\s*["']on/);
+  });
+
   it("serves nothing else from disk", async () => {
     const { base } = await start();
     for (const path of [

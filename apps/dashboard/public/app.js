@@ -1,7 +1,7 @@
 // The dashboard screens. Plain browser JavaScript with no build step: every piece of text is set
 // through text nodes and never parsed as markup, so values from the server cannot inject HTML.
 const root = document.getElementById("app");
-const state = { user: null, orgs: [], roles: new Map() };
+const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false };
 
 class ApiError extends Error {
   constructor(status, body) {
@@ -108,6 +108,7 @@ function mount(...nodes) {
           "div",
           { class: "who" },
           h("span", {}, state.user.email),
+          link("#/security", "Account security"),
           button("Sign out", async () => {
             await api("POST", "/api/auth/logout").catch(() => undefined);
             state.user = null;
@@ -213,7 +214,9 @@ function authPage(mode) {
           }),
         );
         submit.disabled = false;
-        if (ok && signup) {
+        if (ok && !signup && ok.mfaRequired === true) {
+          form.replaceWith(secondStep(ok.challenge));
+        } else if (ok && signup) {
           // No session yet: the same answer comes back whether or not the address was already
           // registered, so the next step is the email, not the app.
           form.replaceWith(
@@ -254,6 +257,63 @@ function authPage(mode) {
         link(signup ? "#/login" : "#/signup", signup ? "Sign in" : "Create an account"),
       ),
       signup ? null : h("p", { class: "muted" }, link("#/forgot", "Forgot your password?")),
+    ),
+  );
+}
+
+/** The second sign-in step: a code from the authenticator app, or one of the saved recovery codes. */
+function secondStep(challenge) {
+  const slot = h("div");
+  let useRecovery = false;
+  const input = h("input", {
+    type: "text",
+    inputMode: "numeric",
+    autocomplete: "one-time-code",
+    required: true,
+    maxLength: 64,
+  });
+  const label = h("label", {}, "Code from your authenticator app");
+  const submit = h("button", { type: "submit", class: "primary" }, "Verify");
+  const toggle = button("Use a recovery code instead", () => {
+    useRecovery = !useRecovery;
+    label.textContent = useRecovery ? "Recovery code" : "Code from your authenticator app";
+    toggle.textContent = useRecovery
+      ? "Use a code from the app instead"
+      : "Use a recovery code instead";
+    input.inputMode = useRecovery ? "text" : "numeric";
+    input.value = "";
+  });
+  return h(
+    "form",
+    {
+      onsubmit: async (event) => {
+        event.preventDefault();
+        submit.disabled = true;
+        const ok = await attempt(slot, () =>
+          api(
+            "POST",
+            "/api/auth/login/mfa",
+            useRecovery
+              ? { challenge, recoveryCode: input.value }
+              : { challenge, code: input.value },
+          ),
+        );
+        submit.disabled = false;
+        if (ok) {
+          await loadMe();
+          location.hash = "#/";
+        }
+      },
+    },
+    h("p", {}, "Your password was right. Enter the second step to finish signing in."),
+    h("div", {}, label, input),
+    slot,
+    h("div", { class: "actions" }, submit, toggle),
+    h(
+      "p",
+      { class: "muted" },
+      "Codes stop working after a few wrong tries or five minutes. ",
+      link("#/login", "Start again"),
     ),
   );
 }
@@ -351,6 +411,252 @@ async function loadMe() {
   const me = await api("GET", "/api/me");
   state.user = me.user;
   state.orgs = me.orgs;
+  state.mfaEnabled = me.mfaEnabled === true;
+}
+
+// ---- account security (two-step sign-in) ----------------------------------------------------
+async function securityPage() {
+  await loadMe();
+  const body = h("div");
+  const show = (...nodes) => {
+    body.replaceChildren(...nodes.flat());
+  };
+  const render = () => (state.mfaEnabled ? showOn() : showOff());
+
+  const recoveryView = (codes, intro) => {
+    const copied = h("span", { class: "muted" });
+    show(
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Your recovery codes"),
+        notice("warn", [
+          h("strong", {}, intro),
+          h(
+            "p",
+            {},
+            "Each code works once if you lose your authenticator app. They are shown only now: save them somewhere safe.",
+          ),
+        ]),
+        h(
+          "ul",
+          { class: "secret mono" },
+          codes.map((c) => h("li", {}, c)),
+        ),
+        h(
+          "div",
+          { class: "actions" },
+          button("Copy", async () => {
+            try {
+              await navigator.clipboard.writeText(codes.join("\n"));
+              copied.textContent = " Copied.";
+            } catch {
+              copied.textContent = " Could not copy: select the codes and copy them by hand.";
+            }
+          }),
+          copied,
+          button(
+            "I saved them",
+            async () => {
+              await loadMe();
+              render();
+            },
+            "primary",
+          ),
+        ),
+      ),
+    );
+  };
+
+  const showOff = () => {
+    const slot = h("div");
+    show(
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Two-step sign-in is off"),
+        h(
+          "p",
+          {},
+          "Add a second step to sign-in: a 6-digit code from an authenticator app such as Google Authenticator or Authy.",
+        ),
+        slot,
+        h(
+          "div",
+          { class: "actions" },
+          button(
+            "Set up two-step sign-in",
+            async () => {
+              const setup = await attempt(slot, () => api("POST", "/api/mfa/setup", {}));
+              if (setup) showSetup(setup);
+            },
+            "primary",
+          ),
+        ),
+      ),
+    );
+  };
+
+  const showSetup = (setup) => {
+    const slot = h("div");
+    const password = h("input", {
+      type: "password",
+      autocomplete: "current-password",
+      required: true,
+    });
+    const code = h("input", {
+      type: "text",
+      inputMode: "numeric",
+      autocomplete: "one-time-code",
+      required: true,
+      maxLength: 64,
+    });
+    const submit = h("button", { type: "submit", class: "primary" }, "Turn on");
+    show(
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Set up two-step sign-in"),
+        h(
+          "p",
+          {},
+          "Add this key to your authenticator app (enter it by hand, or open the link on a phone that has one):",
+        ),
+        h("div", { class: "secret mono" }, setup.secret),
+        h("p", {}, link(setup.otpauthUri, "Open in an authenticator app")),
+        h(
+          "form",
+          {
+            onsubmit: async (event) => {
+              event.preventDefault();
+              submit.disabled = true;
+              const done = await attempt(slot, () =>
+                api("POST", "/api/mfa/enable", { password: password.value, code: code.value }),
+              );
+              submit.disabled = false;
+              if (done) {
+                state.mfaEnabled = true;
+                recoveryView(done.recoveryCodes, "Two-step sign-in is on.");
+              }
+            },
+          },
+          field("Your password", password),
+          field("The 6-digit code the app shows now", code),
+          slot,
+          h("div", { class: "actions" }, submit, button("Cancel", render)),
+        ),
+      ),
+    );
+  };
+
+  const showOn = () => {
+    const offSlot = h("div");
+    const offPassword = h("input", {
+      type: "password",
+      autocomplete: "current-password",
+      required: true,
+    });
+    const offCode = h("input", {
+      type: "text",
+      autocomplete: "one-time-code",
+      required: true,
+      maxLength: 64,
+    });
+    let offRecovery = false;
+    const offLabel = h("label", {}, "A code from the app");
+    const offToggle = button("Use a recovery code instead", () => {
+      offRecovery = !offRecovery;
+      offLabel.textContent = offRecovery ? "A recovery code" : "A code from the app";
+      offToggle.textContent = offRecovery
+        ? "Use a code from the app instead"
+        : "Use a recovery code instead";
+      offCode.value = "";
+    });
+    const newSlot = h("div");
+    const newPassword = h("input", {
+      type: "password",
+      autocomplete: "current-password",
+      required: true,
+    });
+    const newCode = h("input", {
+      type: "text",
+      inputMode: "numeric",
+      autocomplete: "one-time-code",
+      required: true,
+      maxLength: 64,
+    });
+    show(
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Two-step sign-in is on"),
+        h("p", {}, "Signing in asks for a code from your authenticator app after the password."),
+      ),
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Get new recovery codes"),
+        h("p", {}, "This replaces your saved codes: the old ones stop working."),
+        h(
+          "form",
+          {
+            onsubmit: async (event) => {
+              event.preventDefault();
+              const done = await attempt(newSlot, () =>
+                api("POST", "/api/mfa/recovery-codes", {
+                  password: newPassword.value,
+                  code: newCode.value,
+                }),
+              );
+              if (done) recoveryView(done.recoveryCodes, "These are your new recovery codes.");
+            },
+          },
+          field("Your password", newPassword),
+          field("The 6-digit code the app shows now", newCode),
+          newSlot,
+          h("div", { class: "actions" }, h("button", { type: "submit" }, "Replace recovery codes")),
+        ),
+      ),
+      h(
+        "section",
+        { class: "card" },
+        h("h2", {}, "Turn two-step sign-in off"),
+        h(
+          "form",
+          {
+            onsubmit: async (event) => {
+              event.preventDefault();
+              const done = await attempt(offSlot, () =>
+                api(
+                  "POST",
+                  "/api/mfa/disable",
+                  offRecovery
+                    ? { password: offPassword.value, recoveryCode: offCode.value }
+                    : { password: offPassword.value, code: offCode.value },
+                ),
+              );
+              if (done) {
+                state.mfaEnabled = false;
+                render();
+              }
+            },
+          },
+          field("Your password", offPassword),
+          h("div", {}, offLabel, offCode),
+          offSlot,
+          h(
+            "div",
+            { class: "actions" },
+            h("button", { type: "submit", class: "danger" }, "Turn off"),
+            offToggle,
+          ),
+        ),
+      ),
+    );
+  };
+
+  mount(h("h1", {}, "Account security"), link("#/", "Back to start"), body);
+  render();
 }
 
 // ---- organizations --------------------------------------------------------------------------
@@ -1055,6 +1361,7 @@ async function router() {
         return;
       }
     }
+    if (parts[0] === "security") return await securityPage();
     if (parts[0] === "org" && parts[1] && parts[2] === "p" && parts[3])
       return await projectPage(parts[1], parts[3]);
     if (parts[0] === "org" && parts[1]) return await orgPage(parts[1]);
