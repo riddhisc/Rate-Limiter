@@ -181,6 +181,6 @@ describe("recovery codes", () => {
     for (let i = 0; i < 60; i++)
       for (const shown of generateRecoveryCodes().display)
         for (const ch of shown.replace("-", "")) seen.add(ch);
-    expect([...seen].sort().join("")).toBe([...RECOVERY_ALPHABET].sort().join(""));
+    expect([...seen].sort().join("")).toBe(Array.from(RECOVERY_ALPHABET).sort().join(""));
   });
 });

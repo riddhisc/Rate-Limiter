@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access */
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument */
 // The two-step sign-in suite, shared by the in-memory run (mfa-http.test.ts) and the Postgres run.
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -92,6 +92,7 @@ export async function startMfa(
   const auth = new AuthService({
     store,
     mailer,
+    log: () => undefined,
     clock: () => clock.now,
     ...(options.withKey === false ? {} : { mfa: box(options.keyByte) }),
   });
