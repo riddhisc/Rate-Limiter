@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Dashboard | Gatekeeper</title>
+    <meta
+      name="description"
+      content="The Gatekeeper control panel: sign-up with two-step sign-in, projects, rules you can try on fake traffic, API keys and an audit log."
+    />
+    <meta name="theme-color" content="#0b1020" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5eff'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"
+    />
+    <script src="assets/theme-init.js"></script>
+    <link rel="stylesheet" href="assets/style.css?v=5" />
+    <script type="speculationrules">
+      { "prefetch": [{ "where": { "href_matches": "/*" }, "eagerness": "moderate" }] }
+    </script>
+  </head>
+  <body>
+    <header class="nav" id="nav">
+      <div class="wrap">
+        <a class="brand" href="./" aria-label="Gatekeeper home"
+          ><span class="logo"
+            ><svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2.2"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3l7 2.6v5.4c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V5.6z" /></svg
+          ></span>
+          Gatekeeper</a
+        >
+        <nav class="links" id="navLinks" aria-label="Main">
+          <a href="live.html">Live demo</a>
+          ><a href="attack-lab.html">Attack lab</a><a href="simulator.html">Simulator</a
+          ><a href="replay.html">Replay</a><a href="architecture.html">Architecture</a
+          ><a href="integrate.html">Use it</a
+          ><a href="dashboard.html" aria-current="page">Dashboard</a
+          ><a href="https://gatekeeper-api-f0xw.onrender.com/docs" target="_blank" rel="noopener"
+            >API docs</a
+          >
+        </nav>
+        <div class="nav-actions">
+          <button
+            class="theme-btn"
+            id="themeBtn"
+            type="button"
+            aria-label="Switch between light and dark mode"
+            title="Switch light or dark"
+          >
+            <svg
+              class="i-moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+            </svg>
+            <svg
+              class="i-sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"
+              />
+            </svg></button
+          ><button
+            class="menu-btn"
+            id="menuBtn"
+            type="button"
+            aria-label="Open menu"
+            aria-expanded="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            >
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main id="top">
+      <section class="page" id="dash">
+        <div class="wrap">
+          <p class="eyebrow">Dashboard</p>
+          <h1 class="page-title">The control panel for Gatekeeper</h1>
+          <p class="sub">
+            The demo page shows the engine making allow and deny decisions. The dashboard is where a
+            person sets it up: who is on the team, which projects are protected, which keys and
+            rules apply, and what changed. Below is a tour with screenshots from the running app.
+          </p>
+
+          <div class="grid3">
+            <div class="feat">
+              <h3>This site</h3>
+              <p>
+                Static pages on GitHub Pages: the live demo, the attack lab, the simulator and the
+                write-ups. It holds no accounts and talks to nothing but the demo API.
+              </p>
+            </div>
+            <div class="feat">
+              <h3>The API</h3>
+              <p>
+                The engine. Your server asks it &ldquo;may this visitor in?&rdquo; and gets
+                <code>allow</code>, <code>deny</code> or <code>challenge</code>. It runs on Render
+                with Redis.
+              </p>
+            </div>
+            <div class="feat">
+              <h3>The dashboard</h3>
+              <p>
+                The control panel, a separate app on Render with its own database. It is the only
+                place with sign-in, and it has its own strict content security policy.
+              </p>
+            </div>
+          </div>
+
+          <p class="eyebrow" style="margin-top: 36px">Tour</p>
+          <h2>Six screens, in the order you would use them</h2>
+          <div class="shots">
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/01-signup.png"
+                  alt="Sign up"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/01-signup.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>1. Sign up.</b> You give an email and a password of at least 10 characters. A
+                confirmation link is emailed to you, and the page says the same whether or not the
+                address is already taken.
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/02-two-step-signin.png"
+                  alt="Two-step sign-in"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/02-two-step-signin.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>2. Two-step sign-in.</b> Optional. You add a setup key to an authenticator app,
+                confirm with a 6-digit code and save 10 recovery codes. Later sign-ins ask for a
+                code after the password.
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/03-project.png"
+                  alt="A project"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/03-project.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>3. A project.</b> One project per app you protect. It holds the keys, rules and
+                lists below. Members have the role owner, admin or viewer.
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/04-rule-try-it.png"
+                  alt="A rule, tried on fake traffic"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/04-rule-try-it.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>4. A rule, tried on fake traffic.</b> Before saving a rule, press Test. It
+                replays three simulated clients for a minute and shows how many requests would be
+                allowed. Nothing is saved.
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/05-api-key-shown-once.png"
+                  alt="An API key, shown once"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/05-api-key-shown-once.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>5. An API key, shown once.</b> A new key is displayed one time when you create or
+                rotate it. Only a hash is stored, so it cannot be shown again.
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="shot-frame">
+                <img
+                  class="shot-img"
+                  src="assets/dashboard/06-audit-log.png"
+                  alt="The audit log"
+                  loading="lazy"
+                  width="1280"
+                  height="720"
+                />
+                <p class="shot-empty" hidden>
+                  Screenshot to add: <code>assets/dashboard/06-audit-log.png</code>
+                </p>
+              </div>
+              <figcaption>
+                <b>6. The audit log.</b> Changes made in the organization are recorded with who made
+                them, what they did and when.
+              </figcaption>
+            </figure>
+          </div>
+
+          <p class="eyebrow" style="margin-top: 36px">By the numbers</p>
+          <div class="stats">
+            <div class="stat">
+              <b data-fact="routes">26</b>
+              <p>route entries in the documented dashboard API</p>
+            </div>
+            <div class="stat">
+              <b data-fact="migrations">7</b>
+              <p>database migrations, applied in order and once each</p>
+            </div>
+            <div class="stat">
+              <b data-fact="adrs">21</b>
+              <p>architecture decision records, one for two-step sign-in</p>
+            </div>
+          </div>
+          <p class="hint">
+            These three numbers are read from the repository by <code>pnpm lint</code>, so they
+            cannot drift. See the
+            <a
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/DASHBOARD-API.md"
+              target="_blank"
+              rel="noopener"
+              >dashboard API reference</a
+            >
+            and
+            <a
+              href="https://github.com/riddhisc/Rate-Limiter/blob/main/docs/adr/021-optional-totp-second-factor.md"
+              target="_blank"
+              rel="noopener"
+              >the two-step sign-in decision record</a
+            >.
+          </p>
+
+          <div class="card open-live">
+            <h2>Open the live dashboard</h2>
+            <p>
+              <a
+                class="btn primary"
+                href="https://gatekeeper-dashboard.onrender.com"
+                target="_blank"
+                rel="noopener"
+                >Open the live dashboard &rarr;</a
+              >
+            </p>
+            <ul class="open-notes">
+              <li>
+                <b>It may be asleep.</b> The free Render service sleeps when idle, so the first load
+                can take about a minute. Wait and it will appear.
+              </li>
+              <li>
+                <b>Sign-up emails only reach the owner.</b> Until a domain is verified in Resend,
+                the confirmation email is delivered only to the owner's address, so a new account
+                made by someone else will not receive it. The screenshots above show the full flow.
+              </li>
+              <li>
+                <b>Use a throwaway password.</b> Do not reuse one from another site. This is a
+                portfolio project, not a hosted product.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <div class="wrap nextwrap">
+        <a class="nextlink" href="integrate.html"
+          ><div><small>Next</small><b>Use it in your project</b></div>
+          <span class="arrow">&rarr;</span></a
+        >
+      </div>
+    </main>
+    <footer>
+      <div class="wrap">
+        <span>Gatekeeper &middot; a portfolio project by Riddhi</span>
+        <nav class="foot-links" aria-label="Footer">
+          <a href="live.html">Live demo</a><a href="attack-lab.html">Attack lab</a
+          ><a href="simulator.html">Simulator</a><a href="replay.html">Replay</a
+          ><a href="architecture.html">Architecture</a><a href="integrate.html">Use it</a
+          ><a href="dashboard.html">Dashboard</a
+          ><a href="https://github.com/riddhisc/Rate-Limiter" target="_blank" rel="noopener"
+            >GitHub</a
+          ><a href="https://riddhichavan.com" target="_blank" rel="noopener">Portfolio</a
+          ><a href="https://www.linkedin.com/in/riddhichavan7/" target="_blank" rel="noopener"
+            >LinkedIn</a
+          ><a href="#top" id="toTopLink">Back to top &uarr;</a>
+        </nav>
+      </div>
+    </footer>
+    <button class="totop" id="totop" type="button" aria-label="Back to top" title="Back to top">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.4"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      >
+        <path d="M12 19V5M5 12l7-7 7 7" />
+      </svg>
+    </button>
+    <script src="assets/site.js?v=4"></script>
+    <script src="assets/dashboard.js?v=1"></script>
+  </body>
+</html>

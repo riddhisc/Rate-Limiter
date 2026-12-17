@@ -68,6 +68,41 @@ for (const file of adrFiles) {
   if (!adrIndex.includes(id)) problems.push(`docs/adr/README.md does not list ${id} (${file})`);
 }
 
+// Numbers on the website's Dashboard page and in the interview notes
+{
+  const routeSection = /\n## Routes\n([\s\S]*?)\n## /.exec(
+    "\n" + read("docs/DASHBOARD-API.md") + "\n## ",
+  );
+  const routes =
+    routeSection === null
+      ? 0
+      : routeSection[1].split("\n").filter((l) => l.startsWith("| `")).length;
+  const migrations = readdirSync(join(root, "packages/db/migrations")).filter((f) =>
+    /^\d{4}_.+\.sql$/.test(f),
+  ).length;
+  const facts = { routes, migrations, adrs: adrCount };
+  const dash = read("site/dashboard.html");
+  for (const [name, actual] of Object.entries(facts)) {
+    const m = new RegExp(`data-fact="${name}">(\\d+)<`).exec(dash);
+    if (m === null) problems.push(`site/dashboard.html has no data-fact="${name}" number`);
+    else if (Number(m[1]) !== actual)
+      problems.push(
+        `site/dashboard.html says ${m[1]} for ${name} but the repository has ${String(actual)}`,
+      );
+  }
+  const notes = read("docs/INTERVIEW-NOTES.md");
+  const adrClaim = /\|\s*(\d+) architecture decision records/.exec(notes);
+  if (adrClaim !== null && Number(adrClaim[1]) !== adrCount)
+    problems.push(
+      `docs/INTERVIEW-NOTES.md says ${adrClaim[1]} decision records but docs/adr has ${String(adrCount)}`,
+    );
+  const migClaim = /\|\s*(\d+) database migrations/.exec(notes);
+  if (migClaim !== null && Number(migClaim[1]) !== migrations)
+    problems.push(
+      `docs/INTERVIEW-NOTES.md says ${migClaim[1]} migrations but packages/db has ${String(migrations)}`,
+    );
+}
+
 // Test tables: | `path` | number | ... |
 for (const file of ["README.md", "docs/APPLICATION-GUIDE.md"]) {
   let rows = 0;

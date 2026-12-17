@@ -78,7 +78,7 @@ The settings routes (`/api/mfa/*`) need the session cookie and the current passw
 
 ## Not built yet
 
-Running the dashboard on Render.
+Nothing is listed here at the moment. The dashboard runs on Render as `gatekeeper-dashboard`; see `docs/runbooks/deploy-dashboard.md`.
 
 ## The screens
 
