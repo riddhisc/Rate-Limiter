@@ -5,7 +5,7 @@
 -- The control plane never reads these tables (members are listed by user id only), so the app role
 -- loses all access to them rather than keeping a column-level subset.
 
-DO $$ BEGIN CREATE ROLE gatekeeper_auth NOLOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+DO $$ BEGIN CREATE ROLE gatekeeper_auth NOLOGIN; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
 
 GRANT USAGE ON SCHEMA public TO gatekeeper_auth;
 GRANT SELECT, INSERT ON users TO gatekeeper_auth;
