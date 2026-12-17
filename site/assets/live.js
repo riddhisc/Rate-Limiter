@@ -150,4 +150,40 @@
       playBtn.hidden = false;
     });
   }
+  /* "try it" section: OS tabs and the address box (textContent only, nothing is sent anywhere) */
+  var osTabs = document.querySelectorAll("[data-os]");
+  var osPanels = document.querySelectorAll("[data-os-panel]");
+  osTabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      var os = tab.getAttribute("data-os");
+      osTabs.forEach(function (t) {
+        var on = t === tab;
+        t.classList.toggle("on", on);
+        t.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      osPanels.forEach(function (p) {
+        p.hidden = p.getAttribute("data-os-panel") !== os;
+      });
+    });
+  });
+  var siteUrl = document.getElementById("siteUrl");
+  var siteCmd = document.getElementById("siteCmd");
+  var siteCmdPs = document.getElementById("siteCmdPs");
+  if (siteUrl && siteCmd && siteCmdPs) {
+    var fill = function () {
+      var v = siteUrl.value.trim();
+      var ok = /^https?:\/\/[^\s"'`$\\]+$/.test(v);
+      var url = ok ? v : "http://localhost:3000/api/login";
+      siteUrl.setAttribute("aria-invalid", ok || v === "" ? "false" : "true");
+      siteCmd.textContent =
+        'for i in 1 2 3 4 5 6 7 8; do\n  curl -s -o /dev/null -w "%{http_code}\\n" -X POST ' +
+        url +
+        "\ndone";
+      siteCmdPs.textContent =
+        '1..8 | ForEach-Object {\n  try { (Invoke-WebRequest -Method Post -UseBasicParsing -Uri "' +
+        url +
+        '").StatusCode }\n  catch { [int]$_.Exception.Response.StatusCode }\n}';
+    };
+    siteUrl.addEventListener("input", fill);
+  }
 })();

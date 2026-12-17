@@ -325,10 +325,21 @@ export const config = { matcher: ["/api/:path*"] };</code></pre>
               ><button class="copy" type="button">Copy</button>
             </div>
             <pre><code class="plain">for i in 1 2 3 4 5 6 7 8; do
-  curl -s -o /dev/null -w "%{{http_code}}\n" -X POST http://localhost:3000/api/login
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:3000/api/login
 done</code></pre>
           </div>
 
+          <p class="expect-label">You should see</p>
+          <div class="expect">
+            <pre><code class="plain">200
+200
+200
+200
+200
+429
+429
+429</code></pre>
+          </div>
           <p class="hint">
             Still all allowed? The usual causes are a route that no rule matches, the wrong project
             key, or the check running after the work instead of before it.

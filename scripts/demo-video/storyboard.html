@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Gatekeeper demo video storyboard</title>
+    <style>
+      :root {
+        --bg: #f6f7fb;
+        --surface: #ffffff;
+        --text: #0f1626;
+        --muted: #566074;
+        --line: #dfe3ee;
+        --accent: #2563ff;
+        --accent2: #7c3aed;
+        --ok: #148a54;
+        --block: #d23a30;
+        --ok-bg: #d9f3e6;
+        --block-bg: #fbe0dd;
+        --term: #0d1424;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1280px;
+        height: 720px;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+      }
+      .scene {
+        position: absolute;
+        inset: 0;
+        padding: 56px 72px;
+        opacity: 0;
+        transition: opacity 0.45s ease;
+        display: flex;
+        flex-direction: column;
+      }
+      .scene.on {
+        opacity: 1;
+      }
+      .kicker {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--accent);
+        margin: 0 0 14px;
+      }
+      h1 {
+        font-size: 60px;
+        line-height: 1.08;
+        margin: 0 0 18px;
+      }
+      h2 {
+        font-size: 44px;
+        line-height: 1.12;
+        margin: 0 0 14px;
+      }
+      p.big {
+        font-size: 31px;
+        line-height: 1.35;
+        color: var(--muted);
+        margin: 0;
+        max-width: 980px;
+      }
+      .logo {
+        width: 84px;
+        height: 84px;
+        border-radius: 22px;
+        background: linear-gradient(135deg, var(--accent), var(--accent2));
+        display: grid;
+        place-items: center;
+        margin-bottom: 28px;
+      }
+      .logo svg {
+        width: 46px;
+        height: 46px;
+      }
+      /* diagram */
+      .flow {
+        position: relative;
+        margin-top: 34px;
+        height: 330px;
+      }
+      .node {
+        position: absolute;
+        top: 90px;
+        width: 250px;
+        height: 150px;
+        border-radius: 22px;
+        background: var(--surface);
+        border: 2px solid var(--line);
+        box-shadow: 0 10px 30px rgba(15, 22, 38, 0.08);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        font-size: 29px;
+        font-weight: 700;
+        transition:
+          border-color 0.3s,
+          box-shadow 0.3s;
+      }
+      .node small {
+        font-size: 19px;
+        font-weight: 500;
+        color: var(--muted);
+      }
+      .node.lit {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 6px rgba(37, 99, 255, 0.15);
+      }
+      #n1 {
+        left: 0;
+      }
+      #n2 {
+        left: 440px;
+      }
+      #n3 {
+        left: 880px;
+      }
+      .dot {
+        position: absolute;
+        top: 154px;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--accent);
+        left: 250px;
+        opacity: 0;
+        transition:
+          left 1.1s ease-in-out,
+          opacity 0.25s,
+          background 0.25s;
+      }
+      .dot.ok {
+        background: var(--ok);
+      }
+      .dot.no {
+        background: var(--block);
+      }
+      .step {
+        font-size: 30px;
+        font-weight: 600;
+        min-height: 84px;
+        margin-top: 4px;
+      }
+      .step b {
+        color: var(--accent);
+      }
+      /* app + response scene */
+      .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 36px;
+        margin-top: 24px;
+      }
+      .term {
+        background: var(--term);
+        color: #dbe4ff;
+        border-radius: 18px;
+        padding: 26px 30px;
+        font:
+          500 24px/1.55 ui-monospace,
+          "Cascadia Code",
+          Consolas,
+          monospace;
+        white-space: pre;
+        min-height: 290px;
+      }
+      .term .c {
+        color: #7f8cab;
+      }
+      .term .g {
+        color: #6ee7a3;
+      }
+      .term .r {
+        color: #ff9a92;
+      }
+      .term .y {
+        color: #ffd479;
+      }
+      .tag {
+        display: inline-block;
+        font-size: 20px;
+        font-weight: 700;
+        padding: 4px 14px;
+        border-radius: 999px;
+        margin-bottom: 14px;
+      }
+      .tag.ok {
+        background: var(--ok-bg);
+        color: var(--ok);
+      }
+      .tag.no {
+        background: var(--block-bg);
+        color: var(--block);
+      }
+      .note {
+        font-size: 28px;
+        margin-top: 26px;
+        color: var(--muted);
+      }
+      .note b {
+        color: var(--text);
+      }
+      ol.todo {
+        font-size: 33px;
+        line-height: 1.5;
+        margin: 12px 0 0;
+        padding-left: 44px;
+      }
+      ol.todo li {
+        margin-bottom: 8px;
+        opacity: 0;
+        transform: translateY(10px);
+        transition:
+          opacity 0.5s,
+          transform 0.5s;
+      }
+      ol.todo li.on {
+        opacity: 1;
+        transform: none;
+      }
+      ol.todo code {
+        font-size: 28px;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        padding: 2px 10px;
+        border-radius: 8px;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- scene 1: what it is -->
+    <section class="scene" id="s1">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2">
+          <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z" />
+        </svg>
+      </div>
+      <h1>What does a rate limiter do?</h1>
+      <p class="big">
+        It stops one visitor from hammering your login or your API, while everyone else carries on
+        as normal.
+      </p>
+    </section>
+
+    <!-- scene 2: the flow -->
+    <section class="scene" id="s2">
+      <p class="kicker">How it works</p>
+      <h2>Your server asks first, then does the work</h2>
+      <div class="flow">
+        <div class="node" id="n1">Visitor<small>browser or app</small></div>
+        <div class="node" id="n2">Your server<small>login, API, ...</small></div>
+        <div class="node" id="n3">Gatekeeper<small>keeps the count</small></div>
+        <div class="dot" id="dot"></div>
+      </div>
+      <div class="step" id="stepText"></div>
+    </section>
+
+    <!-- scene 3: what the app does with the answer -->
+    <section class="scene" id="s3">
+      <p class="kicker">What your visitor gets</p>
+      <h2>Your server turns the answer into a normal web response</h2>
+      <div class="cols">
+        <div>
+          <span class="tag ok">Request 1 to 5: allowed</span>
+          <div class="term">
+            <span class="c">POST /api/login</span>
+
+            <span class="g">HTTP 200</span>
+            ratelimit-limit: 5 ratelimit-remaining: <span class="y">4</span>
+            <span class="c">... your normal answer</span>
+          </div>
+        </div>
+        <div>
+          <span class="tag no">Request 6: blocked</span>
+          <div class="term">
+            <span class="c">POST /api/login</span>
+
+            <span class="r">HTTP 429 Too Many Requests</span>
+            retry-after: <span class="y">41</span> {"error":"rate_limited", "retryAfterSeconds":41}
+          </div>
+        </div>
+      </div>
+      <p class="note"><b>retry-after</b> tells the visitor how many seconds to wait.</p>
+    </section>
+
+    <!-- scene 4: do it yourself -->
+    <section class="scene" id="s4">
+      <p class="kicker">Your turn</p>
+      <h2>Try it in three steps, further down this page</h2>
+      <ol class="todo" id="todo">
+        <li>Send real requests from your terminal. <code>No install</code></li>
+        <li>Put the check in your own server. <code>Express, Next.js or plain HTTP</code></li>
+        <li>Send 8 requests and watch the 6th get <code>429</code>.</li>
+      </ol>
+    </section>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const show = (id) =>
+        document.querySelectorAll(".scene").forEach((s) => s.classList.toggle("on", s.id === id));
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const dot = $("dot");
+      const text = (html) => {
+        $("stepText").innerHTML = html;
+      };
+      const lit = (...ids) =>
+        ["n1", "n2", "n3"].forEach((n) => $(n).classList.toggle("lit", ids.includes(n)));
+      async function move(from, to, cls) {
+        dot.className = "dot" + (cls ? " " + cls : "");
+        dot.style.transition = "none";
+        dot.style.left = from + "px";
+        dot.style.opacity = "1";
+        await wait(30);
+        dot.style.transition = "";
+        dot.style.left = to + "px";
+        await wait(1200);
+      }
+      async function intro() {
+        show("s1");
+        await wait(4200);
+        show("s2");
+        await wait(700);
+        lit("n1", "n2");
+        text("<b>1.</b> A visitor sends a request to your server.");
+        await move(250, 440);
+        lit("n2", "n3");
+        text(
+          "<b>2.</b> Before doing any work, your server asks Gatekeeper: may this visitor do this?",
+        );
+        await move(690, 880);
+        await wait(600);
+        lit("n3", "n2");
+        text("<b>3.</b> Gatekeeper counts and answers <b>allow</b> or <b>deny</b>.");
+        await move(880, 690, "ok");
+        await wait(500);
+        lit("n2", "n1");
+        text(
+          "<b>4.</b> Allowed: your server does the work. Denied: it replies <b>429</b> instead.",
+        );
+        await move(440, 250, "ok");
+        await wait(1600);
+        window.__done = true;
+      }
+      async function app() {
+        show("s3");
+        await wait(7500);
+        window.__done = true;
+      }
+      async function outro() {
+        show("s4");
+        const items = document.querySelectorAll("#todo li");
+        for (const li of items) {
+          await wait(900);
+          li.classList.add("on");
+        }
+        await wait(3000);
+        window.__done = true;
+      }
+      ({ "#intro": intro, "#app": app, "#outro": outro })[location.hash]?.();
+    </script>
+  </body>
+</html>
