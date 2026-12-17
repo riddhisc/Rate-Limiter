@@ -246,3 +246,21 @@ ul.secret {
   list-style: none;
   margin: 12px 0;
 }
+
+.pw {
+  position: relative;
+}
+.pw input {
+  padding-right: 4.5rem;
+}
+button.reveal {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  border: 0;
+  background: none;
+  color: var(--accent);
+  padding: 4px 8px;
+  cursor: pointer;
+}
