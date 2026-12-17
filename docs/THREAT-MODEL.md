@@ -63,15 +63,19 @@ Accepted limits: an attacker can delay a victim's reset email by up to an hour p
 
 ## MFA (TOTP)
 
-**Known gap: there is no second factor.** A stolen or guessed password is enough to sign in to the dashboard. It was left out of this round on purpose (it is a feature, not a fix). Proposed design:
+Optional second factor for dashboard sign-in, built as described in ADR-021. What is built:
 
-- **Authenticator app (TOTP, RFC 6238):** 30 second codes, SHA-1, 6 digits for compatibility, one step of clock drift allowed, and a code can be used only once (store the last accepted step per user).
-- **Secret at rest:** the TOTP secret is encrypted before it is stored (AES-256-GCM with a key from an environment variable, never in the database), so a database leak does not hand out second factors.
-- **Recovery codes:** 10 single-use codes shown once, stored only as hashes (like session tokens), each usable once. Using one tells the user and offers to set up a new device.
-- **Enforcement:** optional for everyone, required first for organization owners, then admins, with a short grace period. Creating an organization or changing members, keys or rules asks for a recent code (within 15 minutes).
-- **Sign-in flow:** the password step returns a short-lived "second factor needed" token instead of a session. The code step is rate limited like login (per account and address).
-- **Reset:** a password reset must not bypass the second factor. It ends all sessions, and signing in afterwards still asks for a code.
-- **Storage and role:** a new table behind the `gatekeeper_auth` role (ADR-020).
+- **Authenticator app (TOTP, RFC 6238):** 30 second codes, SHA-1, 6 digits, one step of clock drift either side. The matching step is stored with a compare-and-swap, so a code works once, even with two requests in parallel. The code is checked with `node:crypto` against the RFC test vectors (`totp.test.ts`).
+- **Secret at rest:** AES-256-GCM, key from `MFA_ENCRYPTION_KEY`, bound to the user and key version. Production refuses to start without a valid key. Rotation is supported through `MFA_KEY_VERSION` and `MFA_ENCRYPTION_KEY_PREVIOUS`.
+- **Recovery codes:** 10 single-use codes, shown once, stored only as SHA-256 hashes.
+- **Sign-in:** a correct password on an MFA account returns a one-time challenge (5 minutes, bound to the account and client address key, used up after 5 attempts) and no session. Every failure of the second step looks the same. Failed codes have their own per account and address limit, count toward the all-addresses cap and use the same one-at-a-time gate as password guesses.
+- **Changing it:** enabling, disabling and new recovery codes need the session, the password and a code. Enabling and disabling end all other sessions.
+- **Reset:** a password reset ends all sessions and does not touch MFA, so the next sign-in still asks for a code. There is no email bypass.
+- **Storage and role:** `user_mfa` and `mfa_recovery_codes` sit behind `gatekeeper_auth` (ADR-020).
+
+Accepted: challenges and throttles are in memory per process; the key is one environment variable (anyone who can read the database *and* the key can compute codes); losing the key makes authenticator codes unreadable, though recovery codes still work.
+
+Remaining gaps: **no forced enrolment** (MFA is optional for everyone), **no QR code** (the set-up screen shows the secret and an `otpauth://` link), **no WebAuthn or passkeys**, and no fresh-code check before sensitive changes such as keys and members. Not yet tried with a real authenticator app.
 
 ## Known gaps and next hardening steps
 
@@ -79,7 +83,7 @@ Accepted limits: an attacker can delay a victim's reset email by up to an hour p
 - **`/metrics` and the `/readyz` detail need `METRICS_TOKEN`.** In production (`NODE_ENV=production`) a missing token refuses `/metrics` with `401` and hides the `/readyz` detail, so forgetting it fails closed. Outside production they stay open for local work. `/docs` stays public on purpose, because it is the demo's API explorer.
 - **Dashboard throttles are in memory, per process.** Sign-in, mailbox and per-account limits are not shared between instances and reset on restart. Run one dashboard instance, or move them to Redis before scaling out. See "Dashboard sign-in" above.
 - **Password reset and "already registered" email cost the attacker nothing to trigger.** Each mailbox is capped at 3 messages an hour, so the worst case is a few unwanted emails, not a flood. Forgot-password and resend hide timing by answering before the lookup and the send; sign-up equalises the expensive part (one hash and one insert attempt for new and taken addresses) but its database insert and duplicate-key paths can still differ by a small, unmeasured amount (see "Account enumeration" above).
-- **No multi-factor sign-in yet.** See "MFA (TOTP)" above.
+- **Second factor is optional and TOTP only.** No forced enrolment, no QR code, no WebAuthn. See "MFA (TOTP)" above.
 - **The free-plan database uses one login for both roles.** Under full SQL injection that login could switch roles. Use a separate login for real data (ADR-020).
 - **One dependency advisory is knowingly ignored.** The dependency audit blocks CI on high severity findings, except `GHSA-mrhx-c7xc-m3w5` (zod memory use on oversized constrained collections). It is only fixed in zod 4, which needs a code migration. Request bodies are capped at 16 KiB and the rules file is written by the operator, so oversized input cannot reach the schemas. Migrating to zod 4 removes the exception.
 - **Bans live in Redis.** If Redis loses its data, bans reset. The free demo Redis can do this. Production needs Redis persistence and `noeviction` (see [REDIS-OPERATIONS.md](REDIS-OPERATIONS.md)).

@@ -5,6 +5,7 @@ import { createApp } from "./app.js";
 import { MemoryAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { createMailer } from "./mailer.js";
+import { loadSecretBox } from "./mfa-crypto.js";
 
 const cp = new ControlPlane({
   store: new MemoryControlStore(),
@@ -17,9 +18,12 @@ const cp = new ControlPlane({
 });
 const port = Number(process.env.PORT ?? 3002);
 // Emails are printed in this terminal. This entry point is for local use only.
+const mfaKeys = loadSecretBox(process.env, false);
+if (mfaKeys.warning !== undefined) console.warn(mfaKeys.warning);
 const auth = new AuthService({
   store: new MemoryAuthStore(),
   mailer: createMailer(process.env),
+  mfa: mfaKeys.box,
   baseUrl: `http://localhost:${String(port)}`,
 });
 const server = createApp({ cp, auth, secureCookies: false, requireVerifiedEmail: false });

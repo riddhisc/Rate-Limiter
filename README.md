@@ -226,7 +226,7 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 - **CORS** is an allow list. Only the public site's origin gets CORS headers, so the API stays server-to-server for everyone else.
 - **Webhook safety:** alert webhooks only go to public HTTPS addresses. Private, loopback and cloud-metadata addresses are refused, and redirects are not followed.
 - **IPv6 clients** are counted by their /64 prefix, so rotating addresses inside one range does not dodge a limit.
-- **Summary:** [docs/SECURITY-SUMMARY.md](docs/SECURITY-SUMMARY.md) lists what is protected, what is accepted and what is not built (no MFA yet).
+- **Summary:** [docs/SECURITY-SUMMARY.md](docs/SECURITY-SUMMARY.md) lists what is protected, what is accepted and what is not built (two-step sign-in is optional and TOTP only).
 - **Reporting:** see [SECURITY.md](SECURITY.md). CodeQL scanning and weekly Dependabot updates are enabled.
 - **The demo key** on the public site is intentionally public. It can only call the rate-limited `demo` project.
 
@@ -240,7 +240,7 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 | `packages/cli` | 1 | The command line tool |
 | `apps/api` | 9 | Auth, rule matching, lists, check service, challenge flow, ops endpoints |
 | `apps/worker` | 3 | Rollups and alert evaluation against a real Redis |
-| `apps/dashboard` | 6 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
+| `apps/dashboard` | 10 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and real Redis, including killing the API mid-run |
 

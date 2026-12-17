@@ -29,6 +29,10 @@ Nothing here is a claim of "secure". Each line names the test or check that back
 | Many addresses guessing one account: checks run one at a time after a delay, with a short queue, and the account is never locked | "guessing one account from many addresses" in `app.test.ts`; `serial-gate.test.ts` |
 | Sign-up, login and forgot-password answer the same for known and unknown addresses | "answers a taken address like a new one" and "answers the same for an account and for an unknown address" in `email.test.ts` |
 | Emails are capped per mailbox and per address; links work once, expire (24 hours to confirm, 30 minutes to reset) and are stored only as hashes | `apps/dashboard/src/email.test.ts` |
+| Optional second factor (TOTP, RFC 6238): checked against the RFC test vectors, a code works once, drift of one step, recovery codes work once | `apps/dashboard/src/totp.test.ts`; "two-step sign-in over HTTP" in `mfa-http.test.ts` and, with `DATABASE_URL`, `postgres.test.ts` |
+| With two-step sign-in on, a correct password opens no session; every second-step failure looks the same; a challenge is one-time, expires in 5 minutes, is tied to the client address and dies after 5 wrong codes; failed codes are rate limited and slowed with password guesses | the same suite |
+| A password reset does not skip the code | "a password reset does not skip the code" in the same suite |
+| Second-factor secrets are encrypted (AES-256-GCM) and sit behind the auth role; the server refuses to start in production without a valid key | `mfa-crypto.test.ts`; "tenant role denied" and "auth role can store second-factor data" in `postgres.test.ts` |
 | The session cookie is `__Host-` prefixed over https, cross-site writes are refused, and a write with a session cookie but no `Origin` or `Sec-Fetch-Site` is refused | "request safety" in `app.test.ts` |
 | The session is checked before a body is read; routes without a session take at most 8 KB | "signs the caller in before reading a body" in `app.test.ts` |
 
@@ -50,6 +54,7 @@ These are choices made on purpose, with their cost. Each has a longer entry in t
 - **scrypt cost N=65536, not OWASP's first choice of 131072.** The larger cost needs twice the memory per hash, and Node runs several hashes at once on a 512 MiB free plan. The cost is stored with each hash and raised later without a migration.
 - **The free plan uses one database login for everything.** The server switches to restricted roles for each job, but under a full SQL injection that login could switch back. The deploy runbook says how to use a separate login for real data.
 - **A guessing attack can make the owner wait.** Once an account is over its cap, the owner's sign-in queues behind the attacker's guesses, and gets `429` with `Retry-After` if the queue is full. The account is never locked.
+- **The second-factor key is one environment variable.** Whoever can read the database and `MFA_ENCRYPTION_KEY` can compute codes; losing the key makes authenticator codes unreadable (recovery codes still work). Challenges and their throttles are in memory per process.
 - **Mail can be triggered by a stranger.** Each mailbox is capped at 3 emails an hour, so the worst case is a few unwanted emails and a delayed reset mail.
 - **Sign-up timing is equalised, not proven equal.** One hash and one insert attempt happen for new and taken addresses alike; the difference between the two database paths is small and has not been measured.
 - **One audit exception is ignored on purpose:** the zod advisory `GHSA-mrhx-c7xc-m3w5`, because request bodies are capped well below the size that triggers it. Migrating to zod 4 removes it.
@@ -58,13 +63,14 @@ These are choices made on purpose, with their cost. Each has a longer entry in t
 
 ## What is not built
 
-- **No multi-factor sign-in.** A guessed or stolen dashboard password is enough to sign in. A design (TOTP, encrypted secrets, recovery codes, step-up for sensitive changes) is written in the threat model, but there is no code.
+- **Two-step sign-in is optional, and only TOTP.** Nothing forces an account to turn it on, so a password alone still signs in to most accounts. There is no QR code (the secret and an `otpauth://` link are shown), no WebAuthn or passkeys, and no fresh-code check before sensitive changes such as keys and members.
 - **No bot, device or IP-reputation signals.** Gatekeeper counts requests; it does not judge behaviour.
 - **No ready-made "credential stuffing detected" alert rule.** The alert machinery exists; that rule does not.
 - **No protection against volumetric network floods.** Put a CDN or WAF in front.
 
 ## Not yet verified in practice
 
+- **Two-step sign-in has not been tried with a real authenticator app** (such as Google Authenticator or Authy), and `MFA_ENCRYPTION_KEY` has not been set on Render. The codes are checked against the RFC vectors and the screens were driven in a headless browser, not a phone.
 - **The dashboard has not been deployed for real.** The image builds and boots in CI; the Render deploy, with real email through Resend, has not been run.
 - **npm trusted publishing (no stored token) has not been used for a release.** The first release, 0.1.0, used a token. The workflow supports both; the switch is described in [runbooks/publish-npm.md](runbooks/publish-npm.md).
 - **Redis integration tests need Docker or a Redis.** They run in CI; on a machine without them they are skipped or fail at setup.

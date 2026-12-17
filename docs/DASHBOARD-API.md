@@ -40,12 +40,18 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 | Method and path | What it does | Role |
 | --- | --- | --- |
 | `POST /api/auth/signup` | Create an account with `{ email, password }`. Always answers 202 "check your email" and opens no session, whether or not the address is already registered (an existing owner gets an "already registered" email instead). Bad input is still 400 | none |
-| `POST /api/auth/login`, `/logout` | Sign in, sign out | none |
+| `POST /api/auth/login` | Sign in with `{ email, password }`. An account without two-step sign-in gets `{ user }` and the session cookie. With it on, a correct password gets `200 { mfaRequired: true, challenge }` and **no cookie** (see "Two-step sign-in") | none |
+| `POST /api/auth/login/mfa` | Second step: `{ challenge, code }` or `{ challenge, recoveryCode }`. On success `{ user }` and the session cookie. Every failure is `401 invalid_code` | none |
+| `POST /api/auth/logout` | Sign out | none |
 | `POST /api/auth/forgot` | Email a reset link (always answers 202, for any address) | none |
 | `POST /api/auth/reset` | Set a new password with `{ token, password }`; ends all sessions | none |
 | `POST /api/auth/verify` | Confirm an address with `{ token }` | none |
 | `POST /api/auth/resend-verification` | Email a new confirmation link | any |
-| `GET /api/me` | The signed-in user and their organizations | any |
+| `GET /api/me` | The signed-in user, their organizations and `mfaEnabled` | any |
+| `POST /api/mfa/setup` | Start set-up: creates a pending secret and returns `{ secret, otpauthUri }`. Calling it again replaces a pending secret; once two-step sign-in is on it answers 409 | any |
+| `POST /api/mfa/enable` | `{ password, code }`: confirms set-up, returns `{ recoveryCodes }` (shown once) and ends all other sessions | any |
+| `POST /api/mfa/disable` | `{ password, code }` or `{ password, recoveryCode }`: turns it off and ends all other sessions | any |
+| `POST /api/mfa/recovery-codes` | `{ password, code }`: replaces the recovery codes, returns the new ones once | any |
 | `POST /api/orgs` | Create an organization (the creator becomes owner) | any |
 | `GET /api/orgs/:org/members` | List members | admin |
 | `PUT` / `DELETE /api/orgs/:org/members/:user` | Set a role (`owner`, `admin`, `viewer`) or remove a member | owner |
@@ -60,13 +66,23 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 | `GET` / `PUT .../lists` | Allow and deny lists | viewer / admin |
 | `GET /api/orgs/:org/audit?limit=` | Recent changes | admin |
 
+## Two-step sign-in
+
+Optional per account (turn it on from the Account security screen, or the routes above).
+
+1. `POST /api/auth/login` with the right password returns `{ "mfaRequired": true, "challenge": "..." }` and sets no cookie. The challenge is random, one-time, valid 5 minutes, tied to the account and the client address, and used up after 5 attempts. A wrong password or unknown email answers exactly as it does for any account.
+2. `POST /api/auth/login/mfa` with `{ challenge, code }` (6 digits from the authenticator app; spaces allowed) or `{ challenge, recoveryCode }` opens the session. A code works once. A wrong code, an unknown, expired or used challenge, or a challenge from another address all give the same `401 invalid_code`.
+3. Failed codes are limited per account and address (10 per 10 minutes, then `429` with `Retry-After`), count toward the 50-per-hour all-addresses cap, and wait in the same one-at-a-time queue as password checks.
+
+The settings routes (`/api/mfa/*`) need the session cookie and the current password. Wrong passwords or codes there are `403 verification_failed` (it does not say which was wrong) and are limited to 10 per 10 minutes per account. Without `MFA_ENCRYPTION_KEY` configured they answer `503 mfa_unavailable`, and an MFA account cannot sign in on its password alone. A password reset ends all sessions and does not turn MFA off.
+
 ## Not built yet
 
 Running the dashboard on Render.
 
 ## The screens
 
-The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): sign in, organizations, projects, members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
+The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): sign in (with the second step), Account security (set up, turn off, new recovery codes), organizations, projects, members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
 
 To try it with no Docker, Redis or Postgres:
 

@@ -18,7 +18,15 @@ import {
 import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { GateFullError, SerialGate } from "./serial-gate.js";
-import { InvalidCredentialsError, type AuthService, type UserView } from "./auth.js";
+import {
+  InvalidCredentialsError,
+  MfaFailedError,
+  MfaUnavailableError,
+  StepUpFailedError,
+  type AuthService,
+  type SecondFactor,
+  type UserView,
+} from "./auth.js";
 
 export interface AppOptions {
   readonly cp: ControlPlane;
@@ -148,6 +156,32 @@ const optInt = (o: Record<string, unknown>, k: string): number | undefined => {
     throw new HttpProblem(400, "invalid_request", `${k} must be a number`);
   return v;
 };
+/** A required string no longer than `max`: a shape check that says nothing about secrets. */
+function bounded(o: Record<string, unknown>, k: string, max: number): string {
+  const v = reqStr(o, k);
+  if (v.length > max) throw new HttpProblem(400, "invalid_request", `${k} is too long`);
+  return v;
+}
+
+/** Exactly one of `code` and `recoveryCode`. */
+function secondFactor(o: Record<string, unknown>, allowRecovery = true): SecondFactor {
+  const code = optStr(o, "code");
+  const recoveryCode = allowRecovery ? optStr(o, "recoveryCode") : undefined;
+  if ((code === undefined) === (recoveryCode === undefined))
+    throw new HttpProblem(
+      400,
+      "invalid_request",
+      allowRecovery ? "send either code or recoveryCode" : "code is required",
+    );
+  if (code !== undefined) {
+    if (code.length > 64) throw new HttpProblem(400, "invalid_request", "code is too long");
+    return { code };
+  }
+  if ((recoveryCode ?? "").length > 64)
+    throw new HttpProblem(400, "invalid_request", "recoveryCode is too long");
+  return { recoveryCode: recoveryCode ?? "" };
+}
+
 function failMode(o: Record<string, unknown>): "open" | "closed" | undefined {
   const v = optStr(o, "failMode");
   if (v === undefined) return undefined;
@@ -237,6 +271,11 @@ export function createApp(options: AppOptions): Server {
   // An account over that cap lets one password check run at a time, each after the delay, so the
   // most anyone can guess is 3600 / (delay in seconds) times an hour, from any number of addresses.
   const guessGate = new SerialGate(options.guessQueueMax ?? 5, options.guessQueueMaxAccounts);
+  // The second sign-in step: failed codes per account AND address, kept apart from the password
+  // counter so a correct password (which resets that one) can never wipe the code failures.
+  const byAccountCode = new AttemptLimiter(10, 10 * 60_000, clock);
+  // Password or code failures on the two-step settings, per signed-in account.
+  const byStepUp = new AttemptLimiter(10, 10 * 60_000, clock);
   // Emails: at most 10 requests per address and 3 emails per mailbox in an hour, and 20 token
   // submissions per address in 10 minutes. Counted whether or not the account exists.
   const mailByAddress = new AttemptLimiter(10, 3_600_000, clock);
@@ -288,6 +327,29 @@ export function createApp(options: AppOptions): Server {
       );
   };
 
+  // Many failures against one account from many addresses: do not lock it (that would let a
+  // stranger lock the owner out). Make guessing slow instead: one check at a time, each after the
+  // delay, with a short queue. The owner still gets in, only later. Passwords and codes share this.
+  const guarded = async (email: string, attempt: () => Promise<Result>): Promise<Result> => {
+    if (byEmailEverywhere.retryAfterSeconds(email) === 0) return attempt();
+    try {
+      return await guessGate.run(email, async () => {
+        await sleep(guessDelayMs);
+        return attempt();
+      });
+    } catch (error) {
+      if (!(error instanceof GateFullError)) throw error;
+      const retryAfter = Math.max(1, Math.ceil(((error.waiting + 1) * guessDelayMs) / 1000));
+      throw new HttpProblem(
+        429,
+        "rate_limited",
+        "too many sign-in attempts for this account, try again shortly",
+        {},
+        { "retry-after": String(retryAfter) },
+      );
+    }
+  };
+
   // ---- sign-in -----------------------------------------------------------------------------
   route(
     "POST",
@@ -333,16 +395,18 @@ export function createApp(options: AppOptions): Server {
           },
         );
       byAddress.record(ctx.ipKey);
-      const attempt = async (): Promise<Result> => {
+      return guarded(email, async () => {
         try {
-          const session = await auth.login(email, reqStr(b, "password"));
+          const outcome = await auth.beginLogin(email, reqStr(b, "password"), ctx.ipKey);
+          if (outcome.mfaRequired) {
+            // No session yet, and the password counter is left alone: the second step has its own.
+            return json(200, { mfaRequired: true, challenge: outcome.challenge });
+          }
           byAccount.reset(accountKey);
           return json(
             200,
-            { user: session.user },
-            {
-              "set-cookie": cookie(session.token, session.expiresAt),
-            },
+            { user: outcome.session.user },
+            { "set-cookie": cookie(outcome.session.token, outcome.session.expiresAt) },
           );
         } catch (error) {
           if (error instanceof InvalidCredentialsError) {
@@ -351,27 +415,50 @@ export function createApp(options: AppOptions): Server {
           }
           throw error;
         }
-      };
-      // Many failures against one account from many addresses: do not lock it (that would let a
-      // stranger lock the owner out). Make guessing slow instead: one check at a time, each after
-      // the delay, with a short queue. The owner still gets in, only later.
-      if (byEmailEverywhere.retryAfterSeconds(email) === 0) return attempt();
-      try {
-        return await guessGate.run(email, async () => {
-          await sleep(guessDelayMs);
-          return attempt();
-        });
-      } catch (error) {
-        if (!(error instanceof GateFullError)) throw error;
-        const retryAfter = Math.max(1, Math.ceil(((error.waiting + 1) * guessDelayMs) / 1000));
+      });
+    },
+    true,
+  );
+
+  route(
+    "POST",
+    "/api/auth/login/mfa",
+    async (ctx) => {
+      throttle(ctx.ipKey);
+      const b = obj(ctx.body);
+      const challenge = bounded(b, "challenge", 256);
+      const factor = secondFactor(b);
+      byAddress.record(ctx.ipKey);
+      // An unknown, expired or foreign challenge looks exactly like a wrong code.
+      const email = auth.challengeAccount(challenge, ctx.ipKey);
+      if (email === null) throw new MfaFailedError();
+      const accountKey = `${email}\u0000${ctx.ipKey}`;
+      const wait = byAccountCode.retryAfterSeconds(accountKey);
+      if (wait > 0)
         throw new HttpProblem(
           429,
           "rate_limited",
-          "too many sign-in attempts for this account, try again shortly",
+          "too many failed attempts, try again later",
           {},
-          { "retry-after": String(retryAfter) },
+          { "retry-after": String(wait) },
         );
-      }
+      return guarded(email, async () => {
+        try {
+          const session = await auth.completeLogin(challenge, ctx.ipKey, factor);
+          byAccountCode.reset(accountKey);
+          return json(
+            200,
+            { user: session.user },
+            { "set-cookie": cookie(session.token, session.expiresAt) },
+          );
+        } catch (error) {
+          if (error instanceof MfaFailedError) {
+            byAccountCode.record(accountKey);
+            byEmailEverywhere.record(email);
+          }
+          throw error;
+        }
+      });
     },
     true,
   );
@@ -438,8 +525,58 @@ export function createApp(options: AppOptions): Server {
   });
 
   route("GET", "/api/me", async (ctx) =>
-    json(200, { user: ctx.user, orgs: await cp.listOrgs(ctx.user.id) }),
+    json(200, {
+      user: ctx.user,
+      orgs: await cp.listOrgs(ctx.user.id),
+      mfaEnabled: await auth.mfaEnabled(ctx.user.id),
+    }),
   );
+
+  // ---- two-step sign-in settings -----------------------------------------------------------
+  // Each change asks for the password again, and a code where it matters, so a stolen session
+  // cookie alone cannot switch the second factor off. Wrong answers share one limiter per account.
+  const stepUp = async <T>(userId: string, work: () => Promise<T>): Promise<T> => {
+    throttle(userId, byStepUp);
+    try {
+      const result = await work();
+      byStepUp.reset(userId);
+      return result;
+    } catch (error) {
+      if (error instanceof StepUpFailedError) byStepUp.record(userId);
+      throw error;
+    }
+  };
+
+  route("POST", "/api/mfa/setup", async (ctx) => json(200, await auth.mfaSetup(ctx.user)));
+
+  route("POST", "/api/mfa/enable", async (ctx) => {
+    const b = obj(ctx.body);
+    const password = bounded(b, "password", 1024);
+    const code = bounded(b, "code", 64);
+    const recoveryCodes = await stepUp(ctx.user.id, () =>
+      auth.mfaEnable(ctx.user, password, code, ctx.token),
+    );
+    return json(200, { recoveryCodes });
+  });
+
+  route("POST", "/api/mfa/disable", async (ctx) => {
+    const b = obj(ctx.body);
+    const password = bounded(b, "password", 1024);
+    const factor = secondFactor(b);
+    await stepUp(ctx.user.id, () => auth.mfaDisable(ctx.user, password, factor, ctx.token));
+    return json(200, { ok: true });
+  });
+
+  route("POST", "/api/mfa/recovery-codes", async (ctx) => {
+    const b = obj(ctx.body);
+    const password = bounded(b, "password", 1024);
+    const factor = secondFactor(b, false);
+    const code = "code" in factor ? factor.code : "";
+    const recoveryCodes = await stepUp(ctx.user.id, () =>
+      auth.mfaRegenerateCodes(ctx.user, password, code),
+    );
+    return json(200, { recoveryCodes });
+  });
 
   // ---- organizations and members -----------------------------------------------------------
   route("POST", "/api/orgs", async (ctx) => {
@@ -622,6 +759,11 @@ export function createApp(options: AppOptions): Server {
       });
     if (error instanceof InvalidCredentialsError)
       return new HttpProblem(401, "invalid_credentials", error.message);
+    if (error instanceof MfaFailedError) return new HttpProblem(401, "invalid_code", error.message);
+    if (error instanceof StepUpFailedError)
+      return new HttpProblem(403, "verification_failed", error.message);
+    if (error instanceof MfaUnavailableError)
+      return new HttpProblem(503, "mfa_unavailable", error.message);
     if (error instanceof ForbiddenError)
       return new HttpProblem(403, "forbidden", "you do not have access to do that");
     if (error instanceof NotFoundError) return new HttpProblem(404, "not_found", "not found");

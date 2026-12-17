@@ -2,5 +2,5 @@
   "extends": "../../packages/config/tsconfig.lib.json",
   "compilerOptions": { "outDir": "dist", "rootDir": "src", "types": ["node"] },
   "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/**/*-contract.ts", "src/**/*-suite.ts"]
 }

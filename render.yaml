@@ -69,6 +69,12 @@ services:
           envVarKey: KEY_PEPPER
       - key: RUN_MIGRATIONS
         value: "true"
+      # Encrypts second-factor secrets (32 random bytes, base64: Render generates exactly that).
+      # The server will not start in production without it. BACK IT UP: if it is lost, authenticator
+      # codes cannot be read (recovery codes still work). Copy it from the Render dashboard
+      # (service, Environment) into your password manager. Do not change it; see the runbook.
+      - key: MFA_ENCRYPTION_KEY
+        generateValue: true
       - key: TRUSTED_PROXY_DEPTH
         value: "1"
       # The exact public address, for example https://gatekeeper-dashboard.onrender.com
