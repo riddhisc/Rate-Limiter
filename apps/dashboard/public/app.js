@@ -89,12 +89,24 @@ async function attempt(slot, action, success) {
   }
 }
 
+/** A password box with a Show/Hide button, so a typo can be seen and fixed. */
+function withReveal(input) {
+  const toggle = h("button", { type: "button", class: "reveal", "aria-pressed": "false" }, "Show");
+  toggle.addEventListener("click", () => {
+    const show = input.type === "password";
+    input.type = show ? "text" : "password";
+    toggle.textContent = show ? "Hide" : "Show";
+    toggle.setAttribute("aria-pressed", show ? "true" : "false");
+  });
+  return h("div", { class: "pw" }, input, toggle);
+}
+
 function field(label, input, hint) {
   return h(
     "div",
     {},
     h("label", {}, label, hint ? h("span", { class: "hint" }, ` ${hint}`) : null),
-    input,
+    input.type === "password" ? withReveal(input) : input,
   );
 }
 
