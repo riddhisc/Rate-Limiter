@@ -14,7 +14,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f5eff'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 10-4.6-1.4-8-5-8-10V9z' fill='none' stroke='white' stroke-width='2.2' stroke-linejoin='round'/%3E%3C/svg%3E"
     />
     <script src="assets/theme-init.js"></script>
-    <link rel="stylesheet" href="assets/style.css?v=4" />
+    <link rel="stylesheet" href="assets/style.css?v=5" />
     <script type="speculationrules">
       { "prefetch": [{ "where": { "href_matches": "/*" }, "eagerness": "moderate" }] }
     </script>
@@ -112,10 +112,10 @@
                 id="demoVideo"
                 playsinline
                 preload="metadata"
-                poster="assets/live-demo-poster.jpg?v=4"
-                aria-label="Short recording of the live demo: six requests are sent, five are allowed and the sixth is blocked"
+                poster="assets/live-demo-poster.jpg?v=5"
+                aria-label="Explainer video, about 50 seconds: what a rate limiter does, then six requests on this page where five are allowed and the sixth is blocked, then what your visitor receives"
               >
-                <source src="assets/live-demo.mp4?v=4" type="video/mp4" />
+                <source src="assets/live-demo.mp4?v=5" type="video/mp4" />
               </video>
               <button class="vid-play" id="demoPlay" type="button" aria-label="Play the demo video">
                 <span class="vid-icon" aria-hidden="true">
@@ -124,8 +124,9 @@
               </button>
             </div>
             <figcaption>
-              Watch first: a 10-second example run of the tool below. Click the video to play it.
-              Five requests are allowed, the sixth is blocked.
+              Watch first (50 seconds): what a rate limiter does, a run of the tool below, and what
+              your visitor receives. Click the video to play it. Want to do it yourself? Jump to
+              <a href="#try">Try it in your own project</a>.
             </figcaption>
           </figure>
           <p class="eyebrow">Now try it yourself</p>
@@ -180,6 +181,150 @@
           </div>
         </div>
       </section>
+      <section class="page" id="try">
+        <div class="wrap">
+          <p class="eyebrow">Try it in your own project</p>
+          <h2 class="page-title" style="font-size: 32px">Three steps, with what you should see</h2>
+          <p class="sub">
+            Gatekeeper does not take a website link and sit in front of it. Your server asks it one
+            question per request (&ldquo;may this visitor in?&rdquo;) and then does what it says. So
+            you test it in three steps: ask the question yourself, wire it into your server, then
+            send traffic at your server.
+          </p>
+
+          <div class="tryblock">
+            <h3>
+              <span class="tn">1</span> Ask the question from your terminal (nothing to install)
+            </h3>
+            <p class="hint">
+              This calls the live demo API with the public demo key. It sends six requests for the
+              same visitor. The first call can take up to a minute, because the free server sleeps
+              when nobody uses it. Change <code>my-test</code> to any other word to start fresh.
+            </p>
+            <div class="tabs" role="tablist" aria-label="Your system">
+              <button class="tab on" type="button" role="tab" data-os="bash" aria-selected="true">
+                Mac, Linux, Git Bash
+              </button>
+              <button class="tab" type="button" role="tab" data-os="ps" aria-selected="false">
+                Windows PowerShell
+              </button>
+            </div>
+            <div class="term" data-os-panel="bash">
+              <div class="bar2">
+                <i></i><i></i><i></i><span>terminal</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">for i in 1 2 3 4 5 6; do
+  curl -s -X POST https://gatekeeper-api-f0xw.onrender.com/v1/check \
+    -H "Authorization: Bearer gk_test_demo0001_oQj7AM0Z9OIt6BgcnRE1uTUYWhmf2SCd" \
+    -H "Content-Type: application/json" \
+    -d '{"subject":{"type":"user","value":"my-test"},"route":"/api/login","method":"POST"}'
+  echo
+done</code></pre>
+            </div>
+            <div class="term" data-os-panel="ps" hidden>
+              <div class="bar2">
+                <i></i><i></i><i></i><span>powershell</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain">1..6 | ForEach-Object {
+  Invoke-RestMethod -Method Post -Uri "https://gatekeeper-api-f0xw.onrender.com/v1/check" `
+    -Headers @{ Authorization = "Bearer gk_test_demo0001_oQj7AM0Z9OIt6BgcnRE1uTUYWhmf2SCd" } `
+    -ContentType "application/json" `
+    -Body '{"subject":{"type":"user","value":"my-test"},"route":"/api/login","method":"POST"}' |
+    ConvertTo-Json -Compress
+}</code></pre>
+            </div>
+            <p class="expect-label">You should see</p>
+            <div class="expect">
+              <pre><code class="plain">{"decision":"allow","reason":"ok","limit":5,"remaining":4, ...}
+{"decision":"allow","reason":"ok","limit":5,"remaining":3, ...}
+{"decision":"allow","reason":"ok","limit":5,"remaining":2, ...}
+{"decision":"allow","reason":"ok","limit":5,"remaining":1, ...}
+{"decision":"allow","reason":"ok","limit":5,"remaining":0, ...}
+{"decision":"deny","reason":"rate_limited","limit":5,"remaining":0,"retryAfterMs":41000, ...}</code></pre>
+            </div>
+            <p class="hint">
+              Five <code>allow</code>, then <code>deny</code>. The numbers after
+              <code>...</code> (such as <code>retryAfterMs</code>) will differ. The call itself
+              returns HTTP 200: the decision is in the body. Turning <code>deny</code> into a 429 is
+              your server's job, which is step 2.
+            </p>
+          </div>
+
+          <div class="tryblock">
+            <h3><span class="tn">2</span> Put the check in your own server</h3>
+            <p class="hint">
+              The public demo key only works for the demo project, so for your own project you run
+              your own API and create your own key. The
+              <a href="integrate.html">Use it page</a> has the full copy-and-paste steps for
+              Express, Next.js and plain HTTP. When it works, a blocked visitor gets this from your
+              server:
+            </p>
+            <p class="expect-label">You should see (for a blocked request)</p>
+            <div class="expect">
+              <pre><code class="plain">HTTP/1.1 429 Too Many Requests
+retry-after: 41
+{"error":"rate_limited","reason":"rate_limited","retryAfterSeconds":41}</code></pre>
+            </div>
+          </div>
+
+          <div class="tryblock">
+            <h3><span class="tn">3</span> Send traffic at your server and watch it block</h3>
+            <p class="hint">
+              Paste the address of the route you protected (for example your local server on port
+              3000 and its login route). The commands below fill in. Nothing is sent from this page:
+              the address stays in your browser.
+            </p>
+            <label class="urlbox"
+              ><span>Your route address</span>
+              <input
+                id="siteUrl"
+                type="text"
+                inputmode="url"
+                autocomplete="off"
+                spellcheck="false"
+                value="http://localhost:3000/api/login"
+            /></label>
+            <div class="term" data-os-panel="bash">
+              <div class="bar2">
+                <i></i><i></i><i></i><span>terminal</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain" id="siteCmd">for i in 1 2 3 4 5 6 7 8; do
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST http://localhost:3000/api/login
+done</code></pre>
+            </div>
+            <div class="term" data-os-panel="ps" hidden>
+              <div class="bar2">
+                <i></i><i></i><i></i><span>powershell</span
+                ><button class="copy" type="button">Copy</button>
+              </div>
+              <pre><code class="plain" id="siteCmdPs">1..8 | ForEach-Object {
+  try { (Invoke-WebRequest -Method Post -UseBasicParsing -Uri "http://localhost:3000/api/login").StatusCode }
+  catch { [int]$_.Exception.Response.StatusCode }
+}</code></pre>
+            </div>
+            <p class="expect-label">You should see (with a limit of 5 a minute)</p>
+            <div class="expect">
+              <pre><code class="plain">200
+200
+200
+200
+200
+429
+429
+429</code></pre>
+            </div>
+            <p class="hint">
+              The first five can be any normal status your route gives (200, 401&hellip;). What
+              matters is that the sixth onward is <code>429</code>. Still all normal? Check that the
+              rule matches your route, that you used your own project key, and that the check runs
+              before the work. Wait a minute before repeating the test.
+            </p>
+          </div>
+        </div>
+      </section>
       <div class="wrap nextwrap">
         <a class="nextlink" href="attack-lab.html"
           ><div><small>Next</small><b>Attack lab</b></div>
@@ -216,6 +361,6 @@
       </svg>
     </button>
     <script src="assets/site.js?v=4"></script>
-    <script src="assets/live.js?v=4"></script>
+    <script src="assets/live.js?v=5"></script>
   </body>
 </html>
