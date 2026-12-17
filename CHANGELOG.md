@@ -5,8 +5,13 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- A Show/Hide button on every password field in the dashboard.
 - Optional two-step sign-in (TOTP) for the dashboard (ADR-021): set up, turn off and new recovery codes from an Account security screen; sign-in asks for a code (or a recovery code) after the password; `GET /api/me` reports `mfaEnabled`. New routes `POST /api/mfa/setup`, `/enable`, `/disable`, `/recovery-codes` and `POST /api/auth/login/mfa`. New tables `user_mfa` and `mfa_recovery_codes` behind `gatekeeper_auth` (migration `0006_mfa.sql`). TOTP is implemented with `node:crypto`; no new dependency.
 - New setting `MFA_ENCRYPTION_KEY` (32 bytes, base64; optional `MFA_KEY_VERSION`, `MFA_ENCRYPTION_KEY_PREVIOUS`, `MFA_KEY_VERSION_PREVIOUS`). The dashboard refuses to start in production without a valid key. **Back it up.** See docs/runbooks/deploy-dashboard.md.
+
+
+### Fixed
+- Sign-up failed on a managed Postgres (such as Render) with `permission denied to set role "gatekeeper_auth"`: the migration user created the application roles but could not switch to them. Migration `0007_role_membership.sql` grants that membership. It is safe to run again, and for a superuser it changes nothing.
 
 ### Changed
 - `GET /api/me` now also returns `mfaEnabled`. A login for an account that has two-step sign-in on answers `200 { mfaRequired, challenge }` with no cookie instead of opening a session; accounts without it are unchanged.
