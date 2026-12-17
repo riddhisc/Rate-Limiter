@@ -14,8 +14,8 @@ Gatekeeper is a service that tells an application whether a request should go th
 | About 250 ms on the live demo | [PERFORMANCE.md](PERFORMANCE.md), `node bench/http-load.mjs`. Mostly network distance and Render's free tier |
 | A rule edit reaches enforcement in about 30 ms (27 to 38 ms); with pub/sub dropped, a 2 second poll recovers it | `tests/integration/src/exit-check.test.ts` |
 | A revoked key is rejected within 5 seconds, despite a 30 second cache | the same file, and `apps/api/src/auth.test.ts` |
-| 20 architecture decision records | `ls docs/adr`; checked by `scripts/check-docs-facts.mjs` |
-| 5 database migrations | `ls packages/db/migrations` |
+| 21 architecture decision records | `ls docs/adr`; checked by `scripts/check-docs-facts.mjs` |
+| 7 database migrations | `ls packages/db/migrations` |
 | Guessing one dashboard account is capped at about 1800 attempts an hour, from any number of addresses | 3600 seconds divided by the 2 second delay; the delay, cap and queue are in `apps/dashboard/src/app.ts` and tested in "guessing one account from many addresses" |
 
 Two numbers I would not quote: how many tests there are (it changes; `pnpm test` prints the current totals), and anything about production load, because the project has no real users.
