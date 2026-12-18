@@ -1383,7 +1383,7 @@ footer {
   border: 1px solid var(--line);
   border-left: 3px solid var(--accent);
   border-radius: 10px;
-  background: var(--card);
+  background: var(--surface);
   color: var(--muted);
   font-size: 14.5px;
   line-height: 1.55;
@@ -1748,4 +1748,140 @@ footer {
 }
 .live-strip .hint {
   margin: 10px 0 0;
+}
+
+/* API reference page */
+.api-source {
+  margin: 0 0 18px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.api-keybox {
+  margin: 8px 0 0;
+}
+.api-list {
+  display: grid;
+  gap: 10px;
+}
+.api-op {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.api-op > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+.api-op > summary::-webkit-details-marker {
+  display: none;
+}
+.api-method {
+  min-width: 52px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font:
+    700 12px/1.6 ui-monospace,
+    monospace;
+  text-align: center;
+  background: var(--accent);
+  color: #fff;
+}
+.api-method.m-get {
+  background: var(--ok);
+}
+.api-path {
+  font-weight: 700;
+}
+.api-sum {
+  color: var(--muted);
+  font-size: 14px;
+}
+.api-lock {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+.api-op-body {
+  padding: 0 16px 16px;
+}
+.api-op-body h4 {
+  margin: 18px 0 6px;
+  font-size: 14px;
+}
+.api-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.api-table th,
+.api-table td {
+  text-align: left;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.api-code,
+.api-out {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 10px;
+  background: var(--term-bg);
+  color: #e6edf7;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.api-try {
+  margin-top: 18px;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+.api-note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.api-body {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: inherit;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+}
+.api-field {
+  display: block;
+  margin: 0 0 10px;
+  font-size: 14px;
+}
+.api-input {
+  width: 110px;
+  margin-left: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+}
+.api-schemas {
+  display: grid;
+  gap: 16px;
+}
+.api-out {
+  margin-top: 10px;
 }
