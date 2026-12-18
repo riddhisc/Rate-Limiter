@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Simulator | Gatekeeper</title>
     <meta
@@ -107,7 +111,7 @@
             traffic, and see who gets blocked and when.
           </p>
           <div class="card sim">
-            <form id="f" onsubmit="return false;">
+            <form id="f">
               <label for="algo">Algorithm</label>
               <select id="algo">
                 <option value="fixed_window">Fixed window</option>
@@ -132,7 +136,7 @@
               <label for="rate">Requests per second, per client</label>
               <input id="rate" type="number" min="0.1" step="0.1" value="2" />
               <div class="check">
-                <input id="pen" type="checkbox" /><label for="pen" style="margin: 0; color: inherit"
+                <input id="pen" type="checkbox" /><label class="lbl-reset" for="pen"
                   >Escalating penalties (challenge, then ban)</label
                 >
               </div>

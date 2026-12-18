@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Attack lab | Gatekeeper</title>
     <meta
@@ -132,17 +136,15 @@
                   ><input id="alLimit" type="number" min="1" value="5" />
                 </div>
                 <div class="check">
-                  <input id="alPen" type="checkbox" /><label
-                    for="alPen"
-                    style="margin: 0; color: inherit"
+                  <input id="alPen" type="checkbox" /><label class="lbl-reset" for="alPen"
                     >Escalating penalties</label
                   >
                 </div>
                 <div class="check" id="alToggleWrap">
                   <input id="alToggle" type="checkbox" /><label
+                    class="lbl-reset"
                     for="alToggle"
                     id="alToggleLabel"
-                    style="margin: 0; color: inherit"
                   ></label>
                 </div>
               </div>

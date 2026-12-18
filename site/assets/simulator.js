@@ -1,6 +1,11 @@
 import { simulateRule, syntheticTraffic } from "../core/simulate.js";
 
 const $ = (id) => document.getElementById(id);
+
+// The page has no inline handler (the content security policy forbids one): Enter in a field must not reload it.
+$("f").addEventListener("submit", (event) => {
+  event.preventDefault();
+});
 const num = (id, fallback) => {
   const v = Number($(id).value);
   return Number.isFinite(v) && v > 0 ? v : fallback;
@@ -49,9 +54,18 @@ function run() {
         : ((summary.firstBlockAtMs - start) / 1000).toFixed(1) + "s",
     ],
   ];
-  $("tiles").innerHTML = tiles
-    .map(([k, v]) => `<div class="tile"><b>${v}</b><span>${k}</span></div>`)
-    .join("");
+  const tilesBox = $("tiles");
+  tilesBox.textContent = "";
+  for (const [k, v] of tiles) {
+    const tile = document.createElement("div");
+    tile.className = "tile";
+    const value = document.createElement("b");
+    value.textContent = String(v);
+    const label = document.createElement("span");
+    label.textContent = k;
+    tile.append(value, label);
+    tilesBox.append(tile);
+  }
 
   const secs = 60,
     buckets = Array.from({ length: secs }, () => ({ a: 0, b: 0, c: 0 }));
@@ -62,12 +76,24 @@ function run() {
     else buckets[i].b++;
   }
   const peak = Math.max(1, ...buckets.map((x) => x.a + x.b + x.c));
-  $("chart").innerHTML = buckets
-    .map((x) => {
-      const h = (n) => (n / peak) * 100;
-      return `<div class="bar" title="${x.a} allowed, ${x.b} blocked, ${x.c} challenged"><i class="a" style="height:${h(x.a)}%"></i><i class="c" style="height:${h(x.c)}%"></i><i class="b" style="height:${h(x.b)}%"></i></div>`;
-    })
-    .join("");
+  const chart = $("chart");
+  chart.textContent = "";
+  for (const x of buckets) {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.title = `${x.a} allowed, ${x.b} blocked, ${x.c} challenged`;
+    for (const [cls, n] of [
+      ["a", x.a],
+      ["c", x.c],
+      ["b", x.b],
+    ]) {
+      const seg = document.createElement("i");
+      seg.className = cls;
+      seg.style.height = `${(n / peak) * 100}%`; // set through the style object: allowed by the content security policy
+      bar.append(seg);
+    }
+    chart.append(bar);
+  }
 
   const pct = summary.total === 0 ? 0 : Math.round((summary.blocked / summary.total) * 100);
   $("note").className = "note" + (pct > 50 ? " bad" : "");
@@ -80,9 +106,17 @@ function run() {
         " seconds in.";
 
   const rows = Object.entries(summary.perSubject).slice(0, 8);
-  $("rows").innerHTML = rows
-    .map(([s, v]) => `<tr><td>${s}</td><td>${v.allowed}</td><td>${v.blocked}</td></tr>`)
-    .join("");
+  const body = $("rows");
+  body.textContent = "";
+  for (const [subject, v] of rows) {
+    const tr = document.createElement("tr");
+    for (const cell of [subject, v.allowed, v.blocked]) {
+      const td = document.createElement("td");
+      td.textContent = String(cell);
+      tr.append(td);
+    }
+    body.append(tr);
+  }
 }
 
 for (const el of document.querySelectorAll("#f select, #f input"))

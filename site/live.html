@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Live demo | Gatekeeper</title>
     <meta
@@ -184,7 +188,7 @@
       <section class="page" id="try">
         <div class="wrap">
           <p class="eyebrow">Try it in your own project</p>
-          <h2 class="page-title" style="font-size: 32px">Three steps, with what you should see</h2>
+          <h2 class="page-title h2-lg">Three steps, with what you should see</h2>
           <p class="sub">
             Gatekeeper does not take a website link and sit in front of it. Your server asks it one
             question per request (&ldquo;may this visitor in?&rdquo;) and then does what it says. So

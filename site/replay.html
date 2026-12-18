@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Replay | Gatekeeper</title>
     <meta
@@ -118,7 +122,7 @@
                   spellcheck="false"
                   placeholder="2026-01-15T12:00:01Z, api-key-acme&#10;2026-01-15T12:00:02Z, ip-203.0.113.7"
                 ></textarea>
-                <div class="demo-row" style="margin-top: 12px">
+                <div class="demo-row mt12">
                   <button class="btn primary small" id="rpSample" type="button">
                     Load sample traffic
                   </button>
@@ -156,9 +160,7 @@
                       ><input id="rpA-win" type="number" min="1" value="60" />
                     </div>
                     <div class="check">
-                      <input id="rpA-pen" type="checkbox" /><label
-                        for="rpA-pen"
-                        style="margin: 0; color: inherit"
+                      <input id="rpA-pen" type="checkbox" /><label class="lbl-reset" for="rpA-pen"
                         >Penalties</label
                       >
                     </div>
@@ -184,9 +186,7 @@
                       ><input id="rpB-win" type="number" min="1" value="60" />
                     </div>
                     <div class="check">
-                      <input id="rpB-pen" type="checkbox" /><label
-                        for="rpB-pen"
-                        style="margin: 0; color: inherit"
+                      <input id="rpB-pen" type="checkbox" /><label class="lbl-reset" for="rpB-pen"
                         >Penalties</label
                       >
                     </div>
