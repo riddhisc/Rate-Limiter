@@ -1,0 +1,549 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Gatekeeper API",
+    "version": "1.0.0",
+    "description": "Rate limiting, quotas and abuse prevention as a service. [Back to the Gatekeeper site](https://riddhisc.github.io/Rate-Limiter/)\n\n**Try it:** click **Authorize**, paste your API key, then open `POST /v1/check` and press **Try it out**. The demo rule allows 5 requests per minute on `/api/login`, so run it six times and watch the decision change."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "API key, e.g. gk_test_demo0001_..."
+      }
+    },
+    "schemas": {
+      "CheckRequest": {
+        "type": "object",
+        "required": [
+          "subject",
+          "route",
+          "method"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "subject": {
+            "type": "object",
+            "required": [
+              "type",
+              "value"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ip",
+                  "api_key",
+                  "user",
+                  "composite"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 256,
+                "example": "1.2.3.4"
+              }
+            }
+          },
+          "route": {
+            "type": "string",
+            "example": "/api/login"
+          },
+          "method": {
+            "type": "string",
+            "example": "POST"
+          },
+          "plan": {
+            "type": "string",
+            "description": "Optional plan name for per-plan limits."
+          },
+          "cost": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Units this request consumes. Default 1."
+          },
+          "challengeToken": {
+            "type": "string",
+            "description": "Token from a solved challenge."
+          }
+        }
+      },
+      "CheckResponse": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny",
+              "challenge"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "example": "ok"
+          },
+          "ruleId": {
+            "type": "string",
+            "example": "login"
+          },
+          "ruleVersion": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer",
+            "example": 5
+          },
+          "remaining": {
+            "type": "integer",
+            "example": 4
+          },
+          "resetMs": {
+            "type": "integer",
+            "description": "Milliseconds until the window resets."
+          },
+          "retryAfterMs": {
+            "type": "integer",
+            "description": "When denied, how long to wait."
+          },
+          "policy": {
+            "type": "string",
+            "example": "5;w=60"
+          }
+        }
+      },
+      "RecentDecisions": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "example": "demo"
+          },
+          "order": {
+            "type": "string",
+            "example": "newest_first"
+          },
+          "clientsMasked": {
+            "type": "boolean",
+            "example": true
+          },
+          "scanned": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "decisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "ts": {
+                  "type": "integer",
+                  "description": "Epoch milliseconds."
+                },
+                "time": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "client": {
+                  "type": "string",
+                  "example": "203.0.113.0/24"
+                },
+                "route": {
+                  "type": "string",
+                  "example": "/api/login"
+                },
+                "method": {
+                  "type": "string",
+                  "example": "POST"
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny",
+                    "challenge"
+                  ]
+                },
+                "reason": {
+                  "type": "string",
+                  "example": "rate_limited"
+                },
+                "ruleId": {
+                  "type": "string",
+                  "example": "login"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string",
+            "example": "invalid_api_key"
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/v1/check": {
+      "post": {
+        "summary": "Check a request against the rules",
+        "description": "The hot path. Call it before doing the work; act on `decision`.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              },
+              "example": {
+                "subject": {
+                  "type": "ip",
+                  "value": "1.2.3.4"
+                },
+                "route": "/api/login",
+                "method": "POST"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key has no access, or the project has no configuration.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/check/release": {
+      "post": {
+        "summary": "Release a concurrency lease",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "lease"
+                ],
+                "properties": {
+                  "lease": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Lease released."
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/challenge/verify": {
+      "post": {
+        "summary": "Verify a solved human check and get a challenge token",
+        "description": "Only served when the server has a TURNSTILE_SECRET. Send the Turnstile response your visitor produced; on success you get a short-lived token to pass as challengeToken on later checks for the same subject and route.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "subject",
+                  "route",
+                  "method",
+                  "turnstileToken"
+                ],
+                "properties": {
+                  "subject": {
+                    "type": "object"
+                  },
+                  "route": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "type": "string"
+                  },
+                  "turnstileToken": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Token, its expiry and the limit multiplier it grants."
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The challenge was not solved, or the route has no challenge.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The challenge provider is unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/connection-test": {
+      "post": {
+        "summary": "Verify that your integration reaches Gatekeeper",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connection details."
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/decisions/recent": {
+      "get": {
+        "summary": "Recent public-demo decisions (read-only, clients masked)",
+        "description": "Feeds the website's Replay page. Needs a key with the `decisions:read` scope, and serves only the public demo project. Client identifiers are masked: IPv4 is truncated to /24, IPv6 to /48, everything else is a keyed hash. Reads at most 500 events, cached for 2 seconds, rate limited per client. Never writes.",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first. `scanned` is how many stream entries were examined; `count` is how many belonged to the demo project.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecentDecisions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "limit is not an integer from 1 to 500.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid API key.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Key lacks decisions:read, or belongs to a project that is not public.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited. See Retry-After.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Recent decisions are temporarily unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "summary": "Liveness",
+        "responses": {
+          "200": {
+            "description": "Server is up."
+          }
+        }
+      }
+    },
+    "/readyz": {
+      "get": {
+        "summary": "Readiness (Redis and config)",
+        "description": "The status code says whether the service is ready. The body only names which dependency is down when the request carries the METRICS_TOKEN bearer token. In production without METRICS_TOKEN the detail is never shown.",
+        "responses": {
+          "200": {
+            "description": "Ready."
+          },
+          "503": {
+            "description": "Not ready."
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Prometheus metrics",
+        "description": "Needs the METRICS_TOKEN bearer token. Without a token it is open in development and refused (401) in production.",
+        "responses": {
+          "200": {
+            "description": "Metrics text."
+          },
+          "401": {
+            "description": "A bearer token is required."
+          }
+        }
+      }
+    }
+  }
+}

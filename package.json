@@ -13,7 +13,8 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:site": "node --test \"tests/site/*.test.mjs\"",
-    "lint": "eslint . && prettier --check . && node scripts/check-docs-facts.mjs && node scripts/check-site.mjs",
+    "check:openapi": "node scripts/gen-openapi-snapshot.mjs --check",
+    "lint": "eslint . && prettier --check . && node scripts/check-docs-facts.mjs && node scripts/check-site.mjs && node scripts/gen-openapi-snapshot.mjs --check",
     "format": "prettier --write .",
     "verify": "pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm test:site",
     "prepare": "husky"

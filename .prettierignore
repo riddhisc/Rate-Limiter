@@ -4,3 +4,5 @@ dist
 coverage
 pnpm-lock.yaml
 *.md
+site/assets/openapi.json
+site/assets/openapi-snapshot.js
