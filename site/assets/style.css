@@ -1704,3 +1704,48 @@ footer {
 .mk-accent {
   fill: var(--accent);
 }
+
+/* ---- home page: live status strip ---- */
+.live-strip {
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.live-strip .eyebrow {
+  margin: 0 0 8px;
+}
+.ls-message {
+  margin: 0;
+  color: var(--muted);
+}
+.live-strip[data-state="waking"] .ls-message,
+.live-strip[data-state="loading"] .ls-message {
+  color: var(--warn);
+}
+.live-strip[data-state="down"] .ls-message {
+  color: var(--block);
+}
+.ls-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+.ls-grid[hidden],
+.ls-message[hidden] {
+  display: none;
+}
+.ls-cell b {
+  display: block;
+  font-size: 28px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.ls-cell span {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.live-strip .hint {
+  margin: 10px 0 0;
+}

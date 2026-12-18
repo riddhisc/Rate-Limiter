@@ -170,6 +170,27 @@
         </div>
       </div>
       <div class="wrap reveal">
+        <section
+          class="live-strip"
+          id="liveStrip"
+          data-state="waking"
+          aria-label="Live status of the running API"
+        >
+          <p class="eyebrow">Live from the running API</p>
+          <p class="ls-message">Waking up. The free server can take about a minute.</p>
+          <div class="ls-grid" hidden>
+            <div class="ls-cell"><b data-ls="count">0</b><span>recent checks</span></div>
+            <div class="ls-cell"><b data-ls="allowed">0</b><span>allowed</span></div>
+            <div class="ls-cell"><b data-ls="denied">0</b><span>denied or challenged</span></div>
+            <div class="ls-cell"><b data-ls="latest">-</b><span>latest check</span></div>
+          </div>
+          <p class="hint">
+            Counted from the last few hundred checks the public demo handled, as the API reports
+            them. Try the <a href="live.html">live demo</a> and watch them move.
+          </p>
+        </section>
+      </div>
+      <div class="wrap reveal">
         <div class="stats">
           <div class="stat">
             <b>~30 ms</b>
@@ -518,5 +539,6 @@
     </button>
     <script src="assets/site.js?v=4"></script>
     <script type="module" src="assets/warmup.js?v=1"></script>
+    <script type="module" src="assets/live-status.js?v=1"></script>
   </body>
 </html>
