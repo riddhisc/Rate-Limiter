@@ -63,47 +63,4 @@
       }
     });
   }
-
-  /* wake the free-tier API in the background, so the live demo and API docs open fast */
-  var API_BASE = "https://gatekeeper-api-f0xw.onrender.com";
-  function setApi(state, text) {
-    var pill = document.getElementById("apiStatus");
-    if (!pill) return;
-    pill.setAttribute("data-state", state);
-    var label = document.getElementById("apiStatusText");
-    if (label) label.textContent = text;
-  }
-  function wakeApi() {
-    var last = 0;
-    try {
-      last = Number(sessionStorage.getItem("gk-wake")) || 0;
-    } catch {
-      /* storage is blocked: carry on without it */
-    }
-    if (Date.now() - last < 8 * 60 * 1000) {
-      setApi("up", "Live");
-      return;
-    }
-    setApi("waking", "Waking the free server, this can take about a minute");
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () {
-      ctrl.abort();
-    }, 100000);
-    fetch(API_BASE + "/healthz", { mode: "no-cors", cache: "no-store", signal: ctrl.signal })
-      .then(function () {
-        try {
-          sessionStorage.setItem("gk-wake", String(Date.now()));
-        } catch {
-          /* storage is blocked: carry on without it */
-        }
-        setApi("up", "Live");
-      })
-      .catch(function () {
-        setApi("down", "The free server is not answering right now. Try again in a minute");
-      })
-      .then(function () {
-        clearTimeout(timer);
-      });
-  }
-  wakeApi();
 })();

@@ -1611,3 +1611,57 @@ footer {
 .open-notes li {
   margin-bottom: 8px;
 }
+
+/* ---- status chips in the header (warmup.js) ---- */
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 4px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.chip .dot {
+  box-shadow: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.chip[data-state="online"] .dot {
+  background: var(--ok);
+}
+.chip[data-state="waking"] .dot,
+.chip[data-state="checking"] .dot {
+  background: var(--warn);
+  animation: gk-pulse 1.2s ease-in-out infinite;
+}
+.chip[data-state="down"] .dot {
+  background: var(--block);
+}
+@media (max-width: 1180px) {
+  .chip-text {
+    max-width: 9ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 900px) {
+  .chip-text {
+    display: none;
+  }
+  .chip {
+    padding: 6px;
+  }
+}

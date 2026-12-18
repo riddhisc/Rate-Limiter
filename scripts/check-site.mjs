@@ -24,6 +24,8 @@ for (const page of pages) {
   if (!foot.includes('href="dashboard.html"'))
     problems.push(`${page}: no Dashboard link in the footer`);
 
+  if (!html.includes('src="assets/warmup.js')) problems.push(`${page}: warmup.js is not included`);
+
   for (const m of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     const ref = m[1];
     if (/^(https?:|mailto:|data:|#|\/\/)/.test(ref)) continue;
