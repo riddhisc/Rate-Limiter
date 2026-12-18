@@ -264,3 +264,98 @@ button.reveal {
   padding: 4px 8px;
   cursor: pointer;
 }
+
+header.top .who a {
+  color: var(--accent);
+}
+a.btn-link,
+a.btn-ghost {
+  display: inline-block;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  text-decoration: none;
+  font-weight: 600;
+}
+a.btn-link {
+  background: var(--accent);
+  color: var(--accent-text, #fff) !important;
+}
+a.btn-ghost {
+  color: var(--accent);
+}
+a.big {
+  padding: 11px 20px;
+  font-size: 16px;
+}
+.hero {
+  padding: 40px 0 24px;
+}
+.hero h1 {
+  font-size: 34px;
+  line-height: 1.15;
+  margin: 0 0 12px;
+  max-width: 20ch;
+}
+.hero .lead {
+  font-size: 17px;
+  max-width: 60ch;
+  color: var(--muted);
+}
+.eyebrow {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+ol.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+ol.steps li {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+ol.steps p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+.num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+  font-weight: 700;
+}
+ol.plain {
+  margin: 0 0 12px;
+  padding-left: 20px;
+}
+ol.plain li {
+  margin-bottom: 6px;
+}
+pre.code {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--code-bg);
+  font:
+    13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.card {
+  overflow-x: auto;
+}

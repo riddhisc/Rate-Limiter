@@ -20,6 +20,9 @@ With `RUN_MIGRATIONS=true` the server applies `packages/db/migrations` itself (e
 - Send a request to the API with that key. The API picks up the rules through Redis within a few seconds.
 - Logs: look for `[migrate] applying ...` on the first start only.
 
+## Letting visitors try it (portfolio demo)
+Resend's test sender only delivers to the account owner's address, so a visitor cannot confirm their email, and an unconfirmed account cannot create an organization (ADR-019). For a public portfolio demo, set `REQUIRE_VERIFIED_EMAIL=false` on `gatekeeper-dashboard`. Visitors can then sign in and create an organization straight away. The trade-off: anyone can create accounts, organizations and keys with an address they never proved, so keep the per-address sign-up limits, expect junk data, and turn it back on (delete the variable) once a domain is verified in Resend.
+
 ## Limits of this setup
 - **One database login (demo only).** The owner login is also the system connection. That is acceptable for a demo, not for real data. For anything beyond it, create a second login and give it to `DATABASE_URL`:
   ```sql

@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- Dashboard front door: a welcome page for signed-out visitors, a link back to the project site in the header, a short explanation of organizations, projects, keys and rules, a one-click sample project, and a "what to do next" guide with a ready curl command on each project page.
 - A Show/Hide button on every password field in the dashboard.
 - Optional two-step sign-in (TOTP) for the dashboard (ADR-021): set up, turn off and new recovery codes from an Account security screen; sign-in asks for a code (or a recovery code) after the password; `GET /api/me` reports `mfaEnabled`. New routes `POST /api/mfa/setup`, `/enable`, `/disable`, `/recovery-codes` and `POST /api/auth/login/mfa`. New tables `user_mfa` and `mfa_recovery_codes` behind `gatekeeper_auth` (migration `0006_mfa.sql`). TOTP is implemented with `node:crypto`; no new dependency.
 - New setting `MFA_ENCRYPTION_KEY` (32 bytes, base64; optional `MFA_KEY_VERSION`, `MFA_ENCRYPTION_KEY_PREVIOUS`, `MFA_KEY_VERSION_PREVIOUS`). The dashboard refuses to start in production without a valid key. **Back it up.** See docs/runbooks/deploy-dashboard.md.
