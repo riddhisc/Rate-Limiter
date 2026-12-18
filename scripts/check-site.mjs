@@ -36,6 +36,10 @@ for (const page of pages) {
   const foot = /<nav class="foot-links"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
   if (!nav.includes('href="dashboard.html"'))
     problems.push(`${page}: no Dashboard link in the top navigation`);
+  if (nav.includes("onrender.com"))
+    problems.push(`${page}: the top navigation must not link to an onrender.com address`);
+  if (!nav.includes('href="api-docs.html"'))
+    problems.push(`${page}: no API docs link in the top navigation`);
   if (!foot.includes('href="dashboard.html"'))
     problems.push(`${page}: no Dashboard link in the footer`);
 
@@ -73,6 +77,27 @@ for (const file of readdirSync(join(siteDir, "assets")).filter((f) => f.endsWith
   for (const m of code.matchAll(/https:\/\/[a-z0-9.-]+\.onrender\.com/g))
     if (![API_ORIGIN, DASHBOARD_ORIGIN].includes(m[0]))
       problems.push(`assets/${file}: talks to ${m[0]}, which the policy does not allow`);
+}
+
+// Only the two public demo keys may appear in site code: never a live key.
+const PUBLIC_KEYS = [
+  "gk_test_demo0001_oQj7AM0Z9OIt6BgcnRE1uTUYWhmf2SCd",
+  "gk_test_replay01_pN7LxAyOcCd3X74cjDdr5QEHUtgUr3A-",
+];
+for (const file of readdirSync(join(siteDir, "assets")).filter((f) => f.endsWith(".js"))) {
+  const code = readFileSync(join(siteDir, "assets", file), "utf8");
+  for (const m of code.matchAll(/gk_(?:live|test)_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{20,}/g))
+    if (!PUBLIC_KEYS.includes(m[0]))
+      problems.push(`assets/${file}: contains an API key that is not one of the public demo keys`);
+}
+try {
+  const snap = JSON.parse(readFileSync(join(siteDir, "assets/openapi.json"), "utf8"));
+  if (typeof snap.openapi !== "string" || Object.keys(snap.paths ?? {}).length === 0)
+    problems.push("assets/openapi.json is not an OpenAPI document");
+} catch {
+  problems.push(
+    "assets/openapi.json is missing or not JSON (node scripts/gen-openapi-snapshot.mjs)",
+  );
 }
 
 const dash = readFileSync(join(siteDir, "dashboard.html"), "utf8");

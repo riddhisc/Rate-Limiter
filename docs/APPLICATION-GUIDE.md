@@ -529,7 +529,7 @@ Tests run against a real Redis 7 and a real Postgres 16, not mocks. In CI they a
 | `packages/control-plane` | 3 | Rule versioning, key lifecycle, audit, and a mutation-tested cross-tenant access matrix |
 | `packages/sdk-js` | 4 | Timeout, circuit breaker, fallback limiter, IP extraction, adapters |
 | `packages/cli` | 1 | The command line tool |
-| `apps/api` | 9 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint |
+| `apps/api` | 10 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint, the OpenAPI snapshot and CORS |
 | `apps/worker` | 3 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
 | `apps/dashboard` | 10 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
