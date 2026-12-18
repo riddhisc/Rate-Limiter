@@ -2,6 +2,8 @@
 // through text nodes and never parsed as markup, so values from the server cannot inject HTML.
 const root = document.getElementById("app");
 const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false };
+const SITE_URL = "https://riddhisc.github.io/Rate-Limiter/";
+const API_URL = "https://gatekeeper-api-f0xw.onrender.com";
 
 class ApiError extends Error {
   constructor(status, body) {
@@ -110,6 +112,8 @@ function field(label, input, hint) {
   );
 }
 
+const external = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+
 function mount(...nodes) {
   const header = h(
     "header",
@@ -119,16 +123,23 @@ function mount(...nodes) {
       ? h(
           "div",
           { class: "who" },
+          external(SITE_URL, "Project site"),
           h("span", {}, state.user.email),
           link("#/security", "Account security"),
           button("Sign out", async () => {
             await api("POST", "/api/auth/logout").catch(() => undefined);
             state.user = null;
             state.roles.clear();
-            location.hash = "#/login";
+            location.hash = "#/welcome";
           }),
         )
-      : null,
+      : h(
+          "div",
+          { class: "who" },
+          external(SITE_URL, "Project site"),
+          link("#/login", "Sign in"),
+          h("a", { class: "btn-link", href: "#/signup" }, "Create account"),
+        ),
   );
   root.replaceChildren(header, h("main", {}, state.user ? [verifyBanner(), nodes] : nodes));
 }
@@ -197,6 +208,79 @@ const slugify = (s) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
+// ---- welcome --------------------------------------------------------------------------------
+function welcomePage() {
+  const step = (n, title, text) =>
+    h(
+      "li",
+      {},
+      h("span", { class: "num" }, String(n)),
+      h("div", {}, h("b", {}, title), h("p", {}, text)),
+    );
+  mount(
+    h(
+      "section",
+      { class: "hero" },
+      h("p", { class: "eyebrow" }, "Gatekeeper dashboard"),
+      h("h1", {}, "Set rate limits for your API in a few minutes"),
+      h(
+        "p",
+        { class: "lead" },
+        "Gatekeeper decides whether each request to your API is allowed, challenged or blocked. This dashboard is where you set it up: make a project, get an API key, write a rule and test it on fake traffic before it goes live.",
+      ),
+      h(
+        "div",
+        { class: "actions" },
+        h("a", { class: "btn-link big", href: "#/signup" }, "Create a free account"),
+        h("a", { class: "btn-ghost big", href: "#/login" }, "Sign in"),
+      ),
+      h(
+        "p",
+        { class: "muted" },
+        "New here? After you sign up, one button sets up a sample project for you.",
+      ),
+    ),
+    h(
+      "section",
+      { class: "card" },
+      h("h2", {}, "What you will do"),
+      h(
+        "ol",
+        { class: "steps" },
+        step(
+          1,
+          "Create an account",
+          "An email and a password of at least 10 characters. Two-step sign-in is optional.",
+        ),
+        step(
+          2,
+          "Make a project",
+          "One project for each app you protect. It holds the keys, rules and lists.",
+        ),
+        step(
+          3,
+          "Create an API key",
+          "Your server uses the key to ask Gatekeeper about each request. It is shown once.",
+        ),
+        step(
+          4,
+          "Add a rule and test it",
+          "For example 5 login attempts a minute. Press Test to replay fake traffic. Nothing is saved.",
+        ),
+      ),
+    ),
+    h(
+      "p",
+      { class: "muted" },
+      "This is a portfolio project, so use a throwaway password and expect data to be cleared now and then. ",
+      external(SITE_URL, "Back to the project site"),
+      " or ",
+      external(`${API_URL}/docs`, "read the API docs"),
+      ".",
+    ),
+  );
+}
+
 // ---- sign in --------------------------------------------------------------------------------
 function authPage(mode) {
   const signup = mode === "signup";
@@ -235,13 +319,12 @@ function authPage(mode) {
             h(
               "div",
               {},
-              notice("ok", ok.message ?? "Check your email to finish creating your account."),
+              notice("ok", "Your account is created."),
               h(
                 "p",
                 {},
-                "Open the link we sent, then ",
-                link("#/login", "sign in"),
-                ". If you do not see it, look in your spam folder.",
+                link("#/login", "Sign in"),
+                " to continue. We also sent a confirmation email to the address you gave; look in your spam folder if you want it.",
               ),
             ),
           );
@@ -261,6 +344,13 @@ function authPage(mode) {
       "section",
       { class: "card auth" },
       h("h1", {}, signup ? "Create your account" : "Sign in"),
+      h(
+        "p",
+        { class: "muted" },
+        signup
+          ? "Free. You get a sample project to try right away."
+          : "Welcome back. Sign in to manage your projects, keys and rules.",
+      ),
       form,
       h(
         "p",
@@ -269,6 +359,7 @@ function authPage(mode) {
         link(signup ? "#/login" : "#/signup", signup ? "Sign in" : "Create an account"),
       ),
       signup ? null : h("p", { class: "muted" }, link("#/forgot", "Forgot your password?")),
+      h("p", { class: "muted" }, link("#/welcome", "What is Gatekeeper?")),
     ),
   );
 }
@@ -684,8 +775,61 @@ async function orgsPage() {
   name.addEventListener("input", () => {
     if (!edited) slug.value = slugify(name.value);
   });
+  const guideSlot = h("div");
+  const sampleButton = button(
+    "Set up a sample project for me",
+    async () => {
+      sampleButton.disabled = true;
+      const to = await attempt(guideSlot, createSample);
+      sampleButton.disabled = false;
+      if (to) location.hash = to;
+    },
+    "primary",
+  );
   mount(
     h("h1", {}, "Your organizations"),
+    h(
+      "section",
+      { class: "card guide" },
+      h("h2", {}, state.orgs.length === 0 ? "Start here" : "How this works"),
+      h(
+        "ol",
+        { class: "plain" },
+        h(
+          "li",
+          {},
+          h("b", {}, "Organization: "),
+          "your team or company. It owns projects and members.",
+        ),
+        h(
+          "li",
+          {},
+          h("b", {}, "Project: "),
+          "one app you protect. It has its own API keys, rules and lists.",
+        ),
+        h(
+          "li",
+          {},
+          h("b", {}, "API key: "),
+          "what your server sends to Gatekeeper. Shown once, stored only as a hash.",
+        ),
+        h(
+          "li",
+          {},
+          h("b", {}, "Rule: "),
+          "the limit, for example 5 login requests a minute. Try it on fake traffic first.",
+        ),
+      ),
+      state.orgs.length === 0
+        ? h(
+            "p",
+            {},
+            "The quickest way to see it all: one click creates an organization, a project and a login rule that you can open, change and test.",
+          )
+        : null,
+      guideSlot,
+      state.orgs.length === 0 ? h("div", { class: "actions" }, sampleButton) : null,
+    ),
     h(
       "section",
       { class: "card" },
@@ -721,6 +865,32 @@ async function orgsPage() {
       ),
     ),
   );
+}
+
+/** One click: an organization, a project and a login rule, then open the project. */
+async function createSample() {
+  const suffix = Math.random().toString(36).slice(2, 7);
+  const { org } = await api("POST", "/api/orgs", {
+    name: "Sample organization",
+    slug: `sample-${suffix}`,
+  });
+  const { project } = await api("POST", `/api/orgs/${org.id}/projects`, {
+    name: "Sample app",
+    slug: "sample-app",
+  });
+  await api("POST", `/api/orgs/${org.id}/projects/${project.id}/rules`, {
+    id: "login-limit",
+    routes: ["/api/login"],
+    methods: ["POST"],
+    algorithm: "sliding_window_counter",
+    limit: 5,
+    windowMs: 60000,
+    burst: 0,
+    mode: "enforce",
+    penalty: PRESETS.repeat,
+  });
+  await loadMe();
+  return `#/org/${org.id}/p/${project.id}`;
 }
 
 async function roleIn(orgId) {
@@ -902,10 +1072,61 @@ async function projectPage(orgId, projectId) {
   mount(
     crumbs(link("#/", "Organizations"), link(`#/org/${orgId}`, org.name), project.name),
     h("h1", {}, project.name),
+    howToCard(),
     settingsSection(orgId, project, role, base),
     await keysSection(base, canWrite),
     await rulesSection(base, canWrite),
     await listsSection(base, canWrite),
+  );
+}
+
+function howToCard() {
+  const command = [
+    `curl -X POST ${API_URL}/v1/check \\`,
+    '  -H "Authorization: Bearer YOUR_API_KEY" \\',
+    '  -H "Content-Type: application/json" \\',
+    `  -d '{"subject":{"type":"user","value":"test"},"route":"/api/login","method":"POST"}'`,
+  ].join("\n");
+  return h(
+    "section",
+    { class: "card guide" },
+    h("h2", {}, "What to do next"),
+    h(
+      "ol",
+      { class: "plain" },
+      h(
+        "li",
+        {},
+        h("b", {}, "Create an API key"),
+        " in the API keys box below. Copy it when it appears: it is shown once.",
+      ),
+      h(
+        "li",
+        {},
+        h("b", {}, "Look at the rules"),
+        " below. Open one, press ",
+        h("b", {}, "Test"),
+        " to replay fake traffic, then Save.",
+      ),
+      h(
+        "li",
+        {},
+        h("b", {}, "Ask Gatekeeper about a request"),
+        " by running this in a terminal, with your key in place of YOUR_API_KEY:",
+      ),
+    ),
+    h("pre", { class: "code" }, command),
+    h(
+      "p",
+      { class: "muted" },
+      "The answer is ",
+      h("code", {}, "allow"),
+      ", ",
+      h("code", {}, "deny"),
+      " or ",
+      h("code", {}, "challenge"),
+      ". Run it more than the limit allows and it turns to deny. The first call can take a minute while the free server wakes up. Changes here reach the API within seconds.",
+    ),
   );
 }
 
@@ -1361,6 +1582,7 @@ async function router() {
   // Keep the one-time token out of the address bar, history and later screenshots.
   if (token !== "") history.replaceState(null, "", `#/${parts.join("/")}`);
   try {
+    if (parts[0] === "welcome") return welcomePage();
     if (parts[0] === "login" || parts[0] === "signup") return authPage(parts[0]);
     if (parts[0] === "forgot") return forgotPage();
     if (parts[0] === "reset") return resetPage(token);
@@ -1369,7 +1591,7 @@ async function router() {
       try {
         await loadMe();
       } catch {
-        location.hash = "#/login";
+        location.hash = parts.length === 0 ? "#/welcome" : "#/login";
         return;
       }
     }

@@ -82,7 +82,7 @@ Nothing is listed here at the moment. The dashboard runs on Render as `gatekeepe
 
 ## The screens
 
-The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): sign in (with the second step), Account security (set up, turn off, new recovery codes), organizations, projects, members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
+The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): a welcome page for visitors who are not signed in (what it does, create account or sign in, a link back to the project site), then sign in (with the second step), Account security (set up, turn off, new recovery codes), organizations (with a one-click sample project: an organization, a project and a login rule), projects (with a "what to do next" guide), members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
 
 To try it with no Docker, Redis or Postgres:
 
