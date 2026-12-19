@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Use it in your project | Gatekeeper</title>
     <meta
@@ -144,7 +148,7 @@ pnpm --filter @gatekeeper/api dev</code></pre>
             Windows, use <code>set</code> instead of <code>export</code>.
           </p>
 
-          <h2 style="margin-top: 40px">2. Write a rule</h2>
+          <h2 class="mt40">2. Write a rule</h2>
           <p class="sub">
             Rules are JSON. This one allows 5 login attempts a minute, escalates repeat offenders to
             a challenge and then a growing ban, and limits everything else under
@@ -199,7 +203,7 @@ pnpm --filter @gatekeeper/api dev</code></pre>
             own traffic first with the <a href="replay.html">Replay page</a>.
           </p>
 
-          <h2 style="margin-top: 40px">3. Add the check to your server</h2>
+          <h2 class="mt40">3. Add the check to your server</h2>
           <p class="sub">
             Ask Gatekeeper before doing any work. Pick your setup. If Gatekeeper is slow or down,
             your server does not hang: it waits at most the timeout, then lets the request through
@@ -299,7 +303,7 @@ export const config = { matcher: ["/api/:path*"] };</code></pre>
             </p>
           </div>
 
-          <h3 style="margin-top: 28px">Installing the SDK</h3>
+          <h3 class="mt28">Installing the SDK</h3>
           <p class="sub">
             Install it from npm. It brings the core package with it. The same files were installed
             into a blank project and ran correctly before release.
@@ -315,7 +319,7 @@ export const config = { matcher: ["/api/:path*"] };</code></pre>
             Prefer nothing installed? The plain HTTP option works from any language.
           </p>
 
-          <h2 style="margin-top: 40px">4. Check it works</h2>
+          <h2 class="mt40">4. Check it works</h2>
           <p class="sub">
             Send more requests than the limit. With 5 a minute you should see five normal answers,
             then <code>429</code>.
@@ -346,8 +350,8 @@ done</code></pre>
             key, or the check running after the work instead of before it.
           </p>
 
-          <h2 style="margin-top: 40px">Before you go live</h2>
-          <div class="steps" style="counter-reset: none">
+          <h2 class="mt40">Before you go live</h2>
+          <div class="steps nocount">
             <div class="step nonum">
               <h3>Protect the key</h3>
               <p>Server environment variable only. Rotate it if it ever leaks.</p>
@@ -428,6 +432,7 @@ done</code></pre>
       </svg>
     </button>
     <script src="assets/site.js?v=4"></script>
+    <script type="module" src="assets/warmup.js?v=1"></script>
     <script src="assets/integrate.js"></script>
   </body>
 </html>

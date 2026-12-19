@@ -301,12 +301,25 @@ function run() {
   tiles.appendChild(tile("Real requests blocked", legitBlocked + " of " + legit));
 
   const peak = Math.max(1, ...b.map((x) => x.stop + x.thru + x.legit + x.coll));
-  $("alChart").innerHTML = b
-    .map((x) => {
-      const h = (n) => (n / peak) * 100;
-      return `<div class="bar" title="${x.stop} attack stopped, ${x.thru} attack through, ${x.legit} real allowed, ${x.coll} real blocked"><i class="k-legit" style="height:${h(x.legit)}%"></i><i class="k-coll" style="height:${h(x.coll)}%"></i><i class="k-thru" style="height:${h(x.thru)}%"></i><i class="k-stop" style="height:${h(x.stop)}%"></i></div>`;
-    })
-    .join("");
+  const chart = $("alChart");
+  chart.textContent = "";
+  for (const x of b) {
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.title = `${x.stop} attack stopped, ${x.thru} attack through, ${x.legit} real allowed, ${x.coll} real blocked`;
+    for (const [cls, n] of [
+      ["k-legit", x.legit],
+      ["k-coll", x.coll],
+      ["k-thru", x.thru],
+      ["k-stop", x.stop],
+    ]) {
+      const seg = document.createElement("i");
+      seg.className = cls;
+      seg.style.height = `${(n / peak) * 100}%`; // set through the style object: allowed by the content security policy
+      bar.append(seg);
+    }
+    chart.append(bar);
+  }
 
   const note = $("alNote");
   const pct = Math.round((through / attack) * 100);

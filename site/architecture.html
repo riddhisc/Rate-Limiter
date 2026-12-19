@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Architecture | Gatekeeper</title>
     <meta
@@ -122,7 +126,7 @@
                   markerHeight="7"
                   orient="auto-start-reverse"
                 >
-                  <path d="M0 0L10 5L0 10z" fill="currentColor" style="color: var(--muted)" />
+                  <path class="mk-muted" d="M0 0L10 5L0 10z" fill="currentColor" />
                 </marker>
                 <marker
                   id="ahb"
@@ -133,7 +137,7 @@
                   markerHeight="7"
                   orient="auto-start-reverse"
                 >
-                  <path d="M0 0L10 5L0 10z" style="fill: var(--accent)" />
+                  <path class="mk-accent" d="M0 0L10 5L0 10z" />
                 </marker>
               </defs>
 
@@ -230,7 +234,7 @@
 
 <span class="t-s">{"decision":"allow","reason":"ok","limit":5,"remaining":4,"resetMs":51413}</span></pre>
           </div>
-          <p class="hint" style="margin-top: 14px">
+          <p class="hint mt14">
             The live API runs on a free host: the first request after a quiet spell can take about a
             minute while it wakes up.
           </p>
@@ -273,5 +277,6 @@
       </svg>
     </button>
     <script src="assets/site.js?v=4"></script>
+    <script type="module" src="assets/warmup.js?v=1"></script>
   </body>
 </html>

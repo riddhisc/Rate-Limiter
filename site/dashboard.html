@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dashboard | Gatekeeper</title>
     <meta
@@ -134,7 +138,7 @@
             </div>
           </div>
 
-          <p class="eyebrow" style="margin-top: 36px">Tour</p>
+          <p class="eyebrow mt36">Tour</p>
           <h2>Six screens, in the order you would use them</h2>
           <div class="shots">
             <figure class="shot">
@@ -256,7 +260,7 @@
             </figure>
           </div>
 
-          <p class="eyebrow" style="margin-top: 36px">By the numbers</p>
+          <p class="eyebrow mt36">By the numbers</p>
           <div class="stats">
             <div class="stat">
               <b data-fact="routes">26</b>
@@ -355,6 +359,7 @@
       </svg>
     </button>
     <script src="assets/site.js?v=4"></script>
+    <script type="module" src="assets/warmup.js?v=1"></script>
     <script src="assets/dashboard.js?v=1"></script>
   </body>
 </html>

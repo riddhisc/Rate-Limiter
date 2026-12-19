@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'inline-speculation-rules'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src https://gatekeeper-api-f0xw.onrender.com https://gatekeeper-dashboard.onrender.com; base-uri 'none'; form-action 'none'"
+    />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Gatekeeper | Rate limiting as a service</title>
     <meta
@@ -164,6 +168,27 @@
             </figure>
           </div>
         </div>
+      </div>
+      <div class="wrap reveal">
+        <section
+          class="live-strip"
+          id="liveStrip"
+          data-state="waking"
+          aria-label="Live status of the running API"
+        >
+          <p class="eyebrow">Live from the running API</p>
+          <p class="ls-message">Waking up. The free server can take about a minute.</p>
+          <div class="ls-grid" hidden>
+            <div class="ls-cell"><b data-ls="count">0</b><span>recent checks</span></div>
+            <div class="ls-cell"><b data-ls="allowed">0</b><span>allowed</span></div>
+            <div class="ls-cell"><b data-ls="denied">0</b><span>denied or challenged</span></div>
+            <div class="ls-cell"><b data-ls="latest">-</b><span>latest check</span></div>
+          </div>
+          <p class="hint">
+            Counted from the last few hundred checks the public demo handled, as the API reports
+            them. Try the <a href="live.html">live demo</a> and watch them move.
+          </p>
+        </section>
       </div>
       <div class="wrap reveal">
         <div class="stats">
@@ -457,14 +482,14 @@
           </div>
         </div>
       </section>
-      <div class="wrap" style="padding-bottom: 72px">
+      <div class="wrap pb72">
         <div class="cta reveal">
           <h2>See how it is built</h2>
           <p>
             Read the code, the architecture decision records and the test suite, or explore the API
             reference.
           </p>
-          <div class="btns" style="justify-content: center">
+          <div class="btns center">
             <a
               class="btn"
               href="https://github.com/riddhisc/Rate-Limiter"
@@ -513,5 +538,7 @@
       </svg>
     </button>
     <script src="assets/site.js?v=4"></script>
+    <script type="module" src="assets/warmup.js?v=1"></script>
+    <script type="module" src="assets/live-status.js?v=1"></script>
   </body>
 </html>

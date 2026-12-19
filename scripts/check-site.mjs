@@ -15,6 +15,21 @@ const siteDir = join(root, "site");
 const pages = readdirSync(siteDir).filter((f) => f.endsWith(".html"));
 const problems = [];
 
+// The one content security policy every page carries (a meta tag: GitHub Pages cannot send headers).
+// connect-src lists exactly the two live services; there is no 'self' because no page fetches its own files.
+const API_ORIGIN = "https://gatekeeper-api-f0xw.onrender.com";
+const DASHBOARD_ORIGIN = "https://gatekeeper-dashboard.onrender.com";
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self' 'inline-speculation-rules'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  `connect-src ${API_ORIGIN} ${DASHBOARD_ORIGIN}`,
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
+
 for (const page of pages) {
   const html = readFileSync(join(siteDir, page), "utf8");
   const nav = /<nav class="links"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
@@ -23,6 +38,20 @@ for (const page of pages) {
     problems.push(`${page}: no Dashboard link in the top navigation`);
   if (!foot.includes('href="dashboard.html"'))
     problems.push(`${page}: no Dashboard link in the footer`);
+
+  const meta = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(html);
+  if (meta === null) problems.push(`${page}: no Content-Security-Policy meta tag`);
+  else if (meta[1] !== CSP)
+    problems.push(`${page}: the Content-Security-Policy differs from scripts/check-site.mjs`);
+  if (/\sstyle="/.test(html))
+    problems.push(`${page}: inline style attribute (blocked by the policy)`);
+  if (/\son[a-z]+="/i.test(html))
+    problems.push(`${page}: inline event handler (blocked by the policy)`);
+  const scripts = [...html.matchAll(/<script\b([^>]*)>/g)].map((m) => m[1]);
+  for (const attrs of scripts)
+    if (!/\bsrc="/.test(attrs) && !/type="speculationrules"/.test(attrs))
+      problems.push(`${page}: inline script (blocked by the policy)`);
+  if (!html.includes('src="assets/warmup.js')) problems.push(`${page}: warmup.js is not included`);
 
   for (const m of html.matchAll(/\b(?:href|src)="([^"]+)"/g)) {
     const ref = m[1];
@@ -33,6 +62,17 @@ for (const page of pages) {
     if (!existsSync(join(siteDir, path)))
       problems.push(`${page}: "${ref}" does not exist in site/`);
   }
+}
+
+for (const file of readdirSync(join(siteDir, "assets")).filter((f) => f.endsWith(".js"))) {
+  const code = readFileSync(join(siteDir, "assets", file), "utf8");
+  if (/\.(?:innerHTML|outerHTML)\b|insertAdjacentHTML|document\.write/.test(code))
+    problems.push(`assets/${file}: writes HTML from a string; build elements with the DOM instead`);
+  if (/style\s*=\s*["'\\]/.test(code) || /setAttribute\(\s*["']style/.test(code))
+    problems.push(`assets/${file}: sets an inline style attribute (blocked by the policy)`);
+  for (const m of code.matchAll(/https:\/\/[a-z0-9.-]+\.onrender\.com/g))
+    if (![API_ORIGIN, DASHBOARD_ORIGIN].includes(m[0]))
+      problems.push(`assets/${file}: talks to ${m[0]}, which the policy does not allow`);
 }
 
 const dash = readFileSync(join(siteDir, "dashboard.html"), "utf8");

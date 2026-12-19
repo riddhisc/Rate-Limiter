@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Added
+- Site: a warm-up script on every page that wakes the free Render API and dashboard in the background and shows a status chip for each (checking, waking up with elapsed time, online, unreachable); a live status strip on the home page with real counts from the API's public decisions window (never filled in while the API sleeps); a content security policy on every page (`scripts/check-site.mjs` enforces it); site tests in `tests/site` (`pnpm test:site`).
 - Dashboard front door: a welcome page for signed-out visitors, a link back to the project site in the header, a short explanation of organizations, projects, keys and rules, a one-click sample project, and a "what to do next" guide with a ready curl command on each project page.
 - A Show/Hide button on every password field in the dashboard.
 - Optional two-step sign-in (TOTP) for the dashboard (ADR-021): set up, turn off and new recovery codes from an Account security screen; sign-in asks for a code (or a recovery code) after the password; `GET /api/me` reports `mfaEnabled`. New routes `POST /api/mfa/setup`, `/enable`, `/disable`, `/recovery-codes` and `POST /api/auth/login/mfa`. New tables `user_mfa` and `mfa_recovery_codes` behind `gatekeeper_auth` (migration `0006_mfa.sql`). TOTP is implemented with `node:crypto`; no new dependency.
