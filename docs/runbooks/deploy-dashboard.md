@@ -36,3 +36,7 @@ Resend's test sender only delivers to the account owner's address, so a visitor 
 
 ## Rollback
 Redeploy the previous commit from the Render dashboard. Migrations are additive and are not undone; a rollback of the code is safe with the newer tables in place.
+
+## Guest sessions ("Try the live dashboard")
+
+`render.yaml` sets `DEMO_ENABLED=true` and `DEMO_MAX_GUESTS=40` on `gatekeeper-dashboard`. Delete `DEMO_ENABLED` (or set it to `false`) to switch guest starts off; guests already running are still cleaned up. The cap is the most guest organizations that may exist at once; raise it only if Postgres and Redis have room (each guest holds a few rows and a handful of Redis keys for an hour). On `gatekeeper-api`, `GUEST_CEILING_PER_MINUTE` (default 600) is the shared budget for guest traffic. The clean-up job logs `[guests]` lines on failure; a guest that cannot be cleaned up (Redis unreachable) is simply retried every minute. To see what exists: `SELECT count(*) FROM organizations WHERE is_demo;`. To remove every guest by hand: `SELECT delete_guest_org(id) FROM organizations WHERE is_demo;` then `DELETE FROM users WHERE is_demo;`. See ADR-022.

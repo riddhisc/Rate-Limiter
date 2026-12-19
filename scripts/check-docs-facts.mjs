@@ -103,6 +103,43 @@ for (const file of adrFiles) {
     );
 }
 
+// Guest limits: the numbers in the guest documentation come from the one place they are set.
+{
+  const policy = read("packages/control-plane/src/guest-policy.ts");
+  const num = (name) =>
+    Number(new RegExp(`${name}:\\s*([\\d_]+)`).exec(policy)?.[1]?.replaceAll("_", ""));
+  const L = {
+    projects: num("projects"),
+    rules: num("rules"),
+    keys: num("keys"),
+    listEntries: num("listEntries"),
+  };
+  const wants = {
+    "docs/adr/022-guest-organizations.md": [
+      `at most ${L.projects} projects, ${L.rules} rules, ${L.keys} active API keys and ${L.listEntries} allow and deny list entries`,
+    ],
+    "docs/DASHBOARD-API.md": [
+      `**${L.projects} projects, ${L.rules} rules, ${L.keys} active keys and ${L.listEntries} list entries.**`,
+    ],
+    "docs/THREAT-MODEL.md": [
+      `(${L.projects} projects, ${L.rules} rules, ${L.keys} keys, ${L.listEntries} list entries)`,
+    ],
+    "site/dashboard.html": [
+      `Up to ${L.projects} projects, ${L.rules} rules, ${L.keys} test keys and ${L.listEntries} list`,
+    ],
+  };
+  for (const [file, phrases] of Object.entries(wants)) {
+    const text = read(file).replace(/\s+/g, " ");
+    for (const phrase of phrases)
+      if (!text.includes(phrase.replace(/\s+/g, " ")))
+        problems.push(`${file} does not state the guest limits from guest-policy.ts: "${phrase}"`);
+  }
+  if (Object.values(L).some((n) => !Number.isInteger(n)))
+    problems.push(
+      "could not read the guest limits from packages/control-plane/src/guest-policy.ts",
+    );
+}
+
 // Test tables: | `path` | number | ... |
 for (const file of ["README.md", "docs/APPLICATION-GUIDE.md"]) {
   let rows = 0;

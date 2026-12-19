@@ -77,6 +77,19 @@ Accepted: challenges and throttles are in memory per process; the key is one env
 
 Remaining gaps: **no forced enrolment** (MFA is optional for everyone), **no QR code** (the set-up screen shows the secret and an `otpauth://` link), **no WebAuthn or passkeys**, and no fresh-code check before sensitive changes such as keys and members. Not yet tried with a real authenticator app.
 
+## Guest organizations (ADR-022)
+
+"Try the live dashboard" lets anyone create data on the shared Postgres and Redis without an account, so it is built as an abuse surface first:
+
+- **Flooding the door.** 3 starts per hour per address (IPv6 by /64), one start processed at a time, and a cap of 40 guest organizations at once (`demo_full`). The route takes no session and a body of at most 8 KB.
+- **Filling the stores.** Fixed limits per guest organization (3 projects, 10 rules, 5 keys, 50 list entries) enforced in the control plane from a database flag the tenant role cannot change (trigger). Guest rules use windows of at most one hour and no quotas, so Redis counters expire by themselves. Everything is deleted when the hour is up, including the Redis keys of the project.
+- **Burning the shared Redis with traffic.** One shared budget for all guest projects (600 checks a minute), spent before per-client counters exist.
+- **Reaching other tenants.** A guest is a normal account: row level security, roles and the control plane's own role checks apply, and tests check that guests cannot read each other's or a real account's organization, and that tenant code still cannot read account tables.
+- **Using guests to send mail, call out or persist.** No email is ever sent to a guest (reserved `.invalid` domain, refused again in the mailer), there is no webhook or user-supplied URL feature to block, no invites, no live keys, no rotation and no second factor. Guest keys are `gk_test_`, tied to the guest project, and revoked at clean-up.
+- **Deleting too much.** The only code that removes an organization on a timer refuses any organization not flagged as a guest (`delete_guest_org()`), the database lets the account role delete only expired guests, and the audit log stays append-only for real organizations.
+
+Accepted limits: the start throttle and queue are in memory per instance (exact with one instance); the shared traffic ceiling can be used up by a single guest, which makes other guests' checks answer `deny` until the minute ends; a guest key can work for up to a minute or two after expiry (clean-up interval plus the API key cache); sample "traffic" is the rule tester's synthetic replay, not stored history.
+
 ## Known gaps and next hardening steps
 
 - **Failed authentication is throttled in memory, per API instance.** After 20 wrong keys from one address (IPv6 counted by /64) in a minute, that address gets `429` with `Retry-After` before any hashing or Redis lookup. It is not shared between instances, and a shared egress address with a bad key can lock itself out until the minute ends. It depends on the proxy depth being right: if the real client address cannot be found, the throttle stays off rather than blocking everyone.
