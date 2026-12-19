@@ -1885,3 +1885,11 @@ footer {
 .api-out {
   margin-top: 10px;
 }
+
+/* footer note: where the real dashboard lives and what to expect */
+.foot-note {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}

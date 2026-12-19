@@ -147,40 +147,143 @@ function guestBanner() {
   );
 }
 
+/** The site's pages, in the same order as the site's own navigation (tests/site/brand.test.mjs checks it). */
+const NAV = [
+  ["Live demo", "live.html"],
+  ["Attack lab", "attack-lab.html"],
+  ["Simulator", "simulator.html"],
+  ["Replay", "replay.html"],
+  ["Dashboard", null],
+  ["API docs", "api-docs.html"],
+  ["Architecture", "architecture.html"],
+  ["Use it", "integrate.html"],
+];
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+/** A small icon built with DOM calls (no markup parsing). */
+function icon(className, paths, fill) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", fill ?? "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  if (className) svg.setAttribute("class", className);
+  for (const d of paths) {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function setTheme(next) {
+  document.documentElement.setAttribute("data-theme", next);
+  try {
+    localStorage.setItem("gk-theme", next);
+  } catch {
+    /* storage is blocked: the choice lasts until the page closes */
+  }
+}
+
+function siteHeader() {
+  const header = h("header", { class: "top" });
+  const logo = h("span", { class: "logo" });
+  const shield = icon("", ["M12 3l7 2.6v5.4c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V5.6z"]);
+  shield.setAttribute("stroke", "#fff");
+  logo.append(shield);
+  const links = h(
+    "nav",
+    { class: "links", id: "navLinks", "aria-label": "Main" },
+    h("a", { href: SITE_URL }, "Back to the Gatekeeper site"),
+    NAV.map(([label, page]) =>
+      page === null
+        ? h("a", { href: "#/", "aria-current": "page" }, label)
+        : h("a", { href: `${SITE_URL}${page}` }, label),
+    ),
+  );
+  const themeBtn = h(
+    "button",
+    {
+      class: "icon-btn",
+      type: "button",
+      "aria-label": "Switch between light and dark mode",
+      title: "Switch light or dark",
+    },
+    icon("i-moon", ["M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"]),
+    icon("i-sun", [
+      "M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4",
+      "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+    ]),
+  );
+  themeBtn.addEventListener("click", () => {
+    setTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark");
+  });
+  const menuBtn = h(
+    "button",
+    {
+      class: "icon-btn menu-btn",
+      type: "button",
+      "aria-label": "Menu",
+      "aria-expanded": "false",
+      "aria-controls": "navLinks",
+    },
+    icon("", ["M4 7h16M4 12h16M4 17h16"]),
+  );
+  menuBtn.addEventListener("click", () => {
+    const open = header.classList.toggle("open");
+    menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  const who = state.user
+    ? h(
+        "div",
+        { class: "who" },
+        h("span", {}, state.user.guest ? "Guest" : state.user.email),
+        state.user.guest ? null : link("#/security", "Account security"),
+        button("Sign out", async () => {
+          await api("POST", "/api/auth/logout").catch(() => undefined);
+          state.user = null;
+          state.roles.clear();
+          location.hash = "#/welcome";
+        }),
+      )
+    : h(
+        "div",
+        { class: "who" },
+        link("#/login", "Sign in"),
+        h("a", { class: "btn-link", href: "#/signup" }, "Create account"),
+      );
+  header.append(
+    h(
+      "div",
+      { class: "bar" },
+      h(
+        "a",
+        { class: "brand", href: "#/", "aria-label": "Gatekeeper dashboard home" },
+        logo,
+        "Gatekeeper",
+      ),
+      links,
+      h("div", { class: "actions" }, themeBtn, menuBtn),
+    ),
+    who,
+  );
+  return header;
+}
+
 function mount(...nodes) {
   if (guestTimer !== null) clearInterval(guestTimer);
   guestTimer = null;
-  const header = h(
-    "header",
-    { class: "top" },
-    h("a", { class: "brand", href: "#/" }, "Gatekeeper"),
-    state.user
-      ? h(
-          "div",
-          { class: "who" },
-          external(SITE_URL, "Project site"),
-          h("span", {}, state.user.guest ? "Guest" : state.user.email),
-          state.user.guest ? null : link("#/security", "Account security"),
-          button("Sign out", async () => {
-            await api("POST", "/api/auth/logout").catch(() => undefined);
-            state.user = null;
-            state.roles.clear();
-            location.hash = "#/welcome";
-          }),
-        )
-      : h(
-          "div",
-          { class: "who" },
-          external(SITE_URL, "Project site"),
-          link("#/login", "Sign in"),
-          h("a", { class: "btn-link", href: "#/signup" }, "Create account"),
-        ),
-  );
-  root.replaceChildren(
+  const header = siteHeader();
+  // replaceChildren turns a null into the text "null", so leave out the banner when there is none.
+  const screen = [
     header,
     guestBanner(),
     h("main", {}, state.user ? [verifyBanner(), nodes] : nodes),
-  );
+  ];
+  root.replaceChildren(...screen.filter((node) => node !== null));
 }
 
 /** Shown to a signed-in user whose email address is not confirmed yet. */
@@ -383,7 +486,7 @@ function welcomePage() {
       "This is a portfolio project, so use a throwaway password and expect data to be cleared now and then. ",
       external(SITE_URL, "Back to the project site"),
       " or ",
-      external(`${API_URL}/docs`, "read the API docs"),
+      external(`${SITE_URL}api-docs.html`, "read the API docs"),
       ".",
     ),
   );
@@ -1696,10 +1799,27 @@ async function listsSection(base, canWrite) {
 }
 
 // ---- routing --------------------------------------------------------------------------------
+/** Page titles in the site's "Name | Gatekeeper" style. */
+const TITLES = {
+  welcome: "Dashboard",
+  try: "Try the live dashboard",
+  login: "Sign in",
+  signup: "Create account",
+  forgot: "Reset your password",
+  reset: "Choose a new password",
+  verify: "Confirm your email",
+  security: "Account security",
+  org: "Projects",
+};
+function setTitle(first) {
+  document.title = `${TITLES[first] ?? "Dashboard"} | Gatekeeper`;
+}
+
 async function router() {
   const [path = "", query = ""] = location.hash.replace(/^#\/?/, "").split("?");
   const parts = path.split("/").filter(Boolean);
   const token = new URLSearchParams(query).get("token") ?? "";
+  setTitle(parts[0] ?? "");
   // Keep the one-time token out of the address bar, history and later screenshots.
   if (token !== "") history.replaceState(null, "", `#/${parts.join("/")}`);
   try {
