@@ -185,7 +185,7 @@ export function describeGuestHttp(name: string, makeStores: () => Stores | Promi
         `/api/orgs/${r.body.org.id}/projects/${r.body.project.id}/rules`,
         { cookie },
       );
-      expect(rules.body.rules.map((x: any) => x.key).sort()).toEqual(
+      expect((rules.body.rules as { key: string }[]).map((x) => x.key).sort()).toEqual(
         SAMPLE_RULES.map((x) => x.id as string).sort(),
       );
       expect(h.publisher.snapshots.at(-1)?.guest).toBe(true);
