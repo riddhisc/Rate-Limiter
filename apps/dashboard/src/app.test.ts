@@ -715,6 +715,20 @@ describe("the screens", () => {
     expect((await fetch(`${base}/style.css`)).status).toBe(200);
   });
 
+  it("carries the site's brand: title, icon, theme script served from its own origin, no inline code", async () => {
+    const { base } = await start();
+    const html = await (await fetch(`${base}/`)).text();
+    expect(html).toContain("<title>Dashboard | Gatekeeper</title>");
+    expect(html).toContain('rel="icon"');
+    expect(html).toContain('src="/theme-init.js"');
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
+    expect(html).not.toMatch(/\sstyle=|\sonclick=/);
+    const init = await fetch(`${base}/theme-init.js`);
+    expect(init.status).toBe(200);
+    expect(init.headers.get("content-type")).toContain("javascript");
+    expect(init.headers.get("content-security-policy")).toContain("script-src 'self'");
+  });
+
   it("has the two-step screens, built without any markup-parsing sink", async () => {
     const { base } = await start();
     const script = await (await fetch(`${base}/app.js`)).text();
