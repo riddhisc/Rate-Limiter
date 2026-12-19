@@ -9,6 +9,7 @@ Short, step by step guides for the situations most likely to happen when Gatekee
 | A customer says they are wrongly blocked | [wrongly-blocked.md](wrongly-blocked.md) |
 | An API key has leaked | [leaked-key.md](leaked-key.md) |
 | A deploy failed or broke something | [deploy-and-rollback.md](deploy-and-rollback.md) |
+| Moving the site, API and dashboard to riddhichavan.com subdomains | [custom-domain.md](custom-domain.md) |
 
 Real problems from the first deployment, and how they were solved, are written up in [../INCIDENTS.md](../INCIDENTS.md).
 
