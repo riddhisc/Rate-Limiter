@@ -760,6 +760,9 @@ th {
 .arch .edge.dash {
   stroke-dasharray: 5 5;
 }
+.arch + .steps {
+  margin-top: 20px;
+}
 
 /* simulator */
 .sim {

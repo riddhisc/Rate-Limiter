@@ -140,6 +140,15 @@ for (const file of adrFiles) {
     );
 }
 
+// "How it runs: what lives where": three pages carry it, and the README contents links to it.
+{
+  const title = "How it runs: what lives where";
+  for (const file of ["README.md", "docs/APPLICATION-GUIDE.md", "site/architecture.html"])
+    if (!read(file).includes(title)) problems.push(`${file} is missing the section "${title}"`);
+  if (!read("README.md").includes("(#how-it-runs-what-lives-where)"))
+    problems.push("README.md contents does not link to #how-it-runs-what-lives-where");
+}
+
 // Test tables: | `path` | number | ... |
 for (const file of ["README.md", "docs/APPLICATION-GUIDE.md"]) {
   let rows = 0;

@@ -194,6 +194,115 @@
           </div>
         </div>
       </section>
+      <section class="alt" id="runs">
+        <div class="wrap">
+          <p class="eyebrow">How it runs</p>
+          <h2>How it runs: what lives where</h2>
+          <p class="sub">
+            One link to share: this site. It is only static files. Its scripts call two live servers
+            on Render's free tier: the API that answers checks, and the dashboard where real
+            accounts live.
+          </p>
+          <div class="card arch">
+            <svg
+              viewBox="0 0 900 390"
+              role="img"
+              aria-label="Where things run: a visitor's browser loads the static site from GitHub Pages, calls the API for the demo and signs in to the dashboard. On Render's free tier the API uses Redis, and the dashboard uses Postgres, publishes rule snapshots to Redis and sends email through Resend."
+            >
+              <defs>
+                <marker
+                  id="ah2"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                >
+                  <path class="mk-muted" d="M0 0L10 5L0 10z" fill="currentColor" />
+                </marker>
+              </defs>
+
+              <rect class="lane" x="10" y="14" width="880" height="110" rx="16" />
+              <text class="lane-t" x="26" y="36">The front door</text>
+              <rect class="lane" x="10" y="156" width="610" height="224" rx="16" />
+              <text class="lane-t" x="604" y="178" text-anchor="end">Render, free tier</text>
+
+              <rect class="box" x="40" y="50" width="170" height="56" rx="12" />
+              <text x="125" y="76" text-anchor="middle">Visitor's browser</text>
+              <text class="small" x="125" y="94" text-anchor="middle">runs the site's scripts</text>
+              <rect class="box hot" x="360" y="50" width="220" height="56" rx="12" />
+              <text x="470" y="76" text-anchor="middle">Project site</text>
+              <text class="small" x="470" y="94" text-anchor="middle">GitHub Pages, no login</text>
+
+              <rect class="box hot" x="40" y="196" width="200" height="64" rx="12" />
+              <text x="140" y="224" text-anchor="middle">API</text>
+              <text class="small" x="140" y="242" text-anchor="middle">
+                checks, rules in memory
+              </text>
+              <rect class="box hot" x="360" y="196" width="220" height="64" rx="12" />
+              <text x="470" y="224" text-anchor="middle">Dashboard</text>
+              <text class="small" x="470" y="242" text-anchor="middle">
+                accounts, projects, guests
+              </text>
+              <rect class="box store" x="40" y="300" width="200" height="60" rx="12" />
+              <text x="140" y="326" text-anchor="middle">Redis</text>
+              <text class="small" x="140" y="344" text-anchor="middle">
+                counters, rule snapshots
+              </text>
+              <rect class="box store" x="360" y="300" width="220" height="60" rx="12" />
+              <text x="470" y="326" text-anchor="middle">Postgres</text>
+              <text class="small" x="470" y="344" text-anchor="middle">accounts, rules, audit</text>
+              <rect class="box" x="700" y="196" width="170" height="64" rx="12" />
+              <text x="785" y="224" text-anchor="middle">Resend</text>
+              <text class="small" x="785" y="242" text-anchor="middle">
+                sign-up and reset email
+              </text>
+
+              <path class="edge" d="M210 78H358" marker-end="url(#ah2)" />
+              <text class="small" x="284" y="68" text-anchor="middle">loads pages</text>
+              <path class="edge hotp" d="M100 106V194" marker-end="url(#ah2)" />
+              <text class="small" x="108" y="146" text-anchor="start">demo calls</text>
+              <path class="edge" d="M180 106V136H470V194" marker-end="url(#ah2)" />
+              <text class="small" x="480" y="152" text-anchor="start">sign in, try as guest</text>
+              <path class="edge" d="M140 260V298" marker-end="url(#ah2)" />
+              <path class="edge" d="M470 260V298" marker-end="url(#ah2)" />
+              <path class="edge dash" d="M360 236H300V330H242" marker-end="url(#ah2)" />
+              <text class="small" x="292" y="288" text-anchor="end">rule snapshots</text>
+              <path class="edge" d="M580 228H698" marker-end="url(#ah2)" />
+            </svg>
+          </div>
+          <div class="steps">
+            <div class="step">
+              <h3>The site</h3>
+              <p>
+                Static files on GitHub Pages. No login form, no cookie, no secret. Its header shows
+                a chip for the API and one for the dashboard while a free server wakes.
+              </p>
+            </div>
+            <div class="step">
+              <h3>The API and the dashboard</h3>
+              <p>
+                Both sleep when idle and take about a minute to wake. A scheduled workflow pings the
+                API every 5 minutes; the dashboard is not kept awake. They meet only in Redis.
+              </p>
+            </div>
+            <div class="step">
+              <h3>Accounts</h3>
+              <p>
+                Sign-in lives on the dashboard's own address, and its cookie never reaches this
+                site. Guests get one hour and fixed limits. Sign-up email only reaches the owner
+                until a domain is verified.
+              </p>
+            </div>
+          </div>
+          <p class="sub">
+            Honest limits: sign-in, mailbox and guest-start throttles are counted in memory in each
+            process, so they suit one instance of each server. Redis can lose its data on the free
+            tier, and the free database is deleted after 30 days unless upgraded.
+          </p>
+        </div>
+      </section>
       <section class="alt" id="how">
         <div class="wrap">
           <p class="eyebrow">How it works</p>

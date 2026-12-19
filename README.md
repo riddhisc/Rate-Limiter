@@ -19,6 +19,7 @@ Your app asks one question per request, "should this go through?", and gets `all
 - [The problem](#the-problem)
 - [What it does](#what-it-does)
 - [Architecture](#architecture)
+- [How it runs: what lives where](#how-it-runs-what-lives-where)
 - [How one check works](#how-one-check-works)
 - [Design decisions](#design-decisions)
 - [Try it](#try-it)
@@ -100,6 +101,44 @@ The system is split into three paths so that a failure in one does not hurt the 
 | **Data plane** | `POST /v1/check` | Redis and process memory only | Must stay fast and available even if Postgres is down |
 | **Control plane** | Rule edits, API keys, audit log | Postgres, then publishes to Redis | Slower, transactional work, kept off the hot path |
 | **Analytics** | Worker rollups and alerts | Redis Stream, Postgres | Reads events later, so it can never slow a decision |
+
+## How it runs: what lives where
+
+One link is shared: the project site. It is only static files on GitHub Pages. Its pages call two live servers on Render's free tier: the API (the engine that answers checks) and the dashboard (the control panel with real accounts). Nothing on the site logs anyone in.
+
+~~~mermaid
+flowchart LR
+  V["Visitor's browser"]
+  SITE["Project site<br/>GitHub Pages, static files"]
+  subgraph R["Render, free tier"]
+    API["API<br/>checks and rules"]
+    DASH["Dashboard<br/>accounts, projects, guests"]
+    REDIS[("Redis<br/>counters, rule snapshots")]
+    PG[("Postgres<br/>accounts, rules, audit")]
+  end
+  MAIL["Resend<br/>email"]
+  KEEP["GitHub Actions<br/>every 5 minutes"]
+
+  V -->|"loads pages"| SITE
+  V -->|"demo calls, CORS"| API
+  V -->|"sign in, try as guest"| DASH
+  DASH --> PG
+  DASH -->|"rule snapshots"| REDIS
+  API --> REDIS
+  DASH --> MAIL
+  KEEP -.->|"keeps awake"| API
+~~~
+
+| Piece | Where | What it holds | What to expect |
+|---|---|---|---|
+| Project site | GitHub Pages | Static pages and scripts, no login, no cookies, no secrets | Always up |
+| API | Render web service (free) | Check decisions, rules in memory, key cache | Sleeps after 15 minutes idle and takes about a minute to wake; a scheduled workflow pings it every 5 minutes (GitHub may delay a run) |
+| Dashboard | Render web service (free) | Accounts, sessions, projects, keys, rules, audit log, guest sessions | Sleeps when idle and is not kept awake; the site shows a status chip while it wakes |
+| Redis | Render Key Value (free), shared by both services | Counters, bans, published rule snapshots | Can lose its data, which resets counters and bans |
+| Postgres | Render (free) | Accounts, organizations, rules, audit log | The free database is deleted after 30 days unless upgraded |
+| Email | Resend | Confirmation and reset emails | Until a domain is verified, mail only reaches the account owner; [runbooks/custom-domain.md](docs/runbooks/custom-domain.md) prepares the move to `riddhichavan.com` subdomains |
+
+Honest limits of this setup: sign-in, mailbox and guest-start throttles are counted in memory per process, so they are right for one instance of each service and would multiply across several (ADR-018, ADR-022). Guest sessions last one hour and are deleted by a job that runs every minute. The session cookie belongs to the dashboard's own address only (`__Host-gk_session`), so the site and the portfolio can never read it.
 
 ## How one check works
 
@@ -272,6 +311,7 @@ The public demo runs entirely on free tiers:
 |---|---|---|
 | Website and simulator | GitHub Pages | GitHub Actions builds `site/` and publishes it on every relevant push |
 | API | Render (Docker, Blueprint in `render.yaml`) | Redis-compatible Key Value store attached |
+| Dashboard | Render (Docker, same Blueprint) | Postgres and the same Key Value store attached; see [docs/runbooks/deploy-dashboard.md](docs/runbooks/deploy-dashboard.md) |
 | Root URL of the API | Render | Redirects to the website |
 
 Environment variables used by the API:

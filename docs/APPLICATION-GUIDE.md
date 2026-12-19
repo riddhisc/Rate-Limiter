@@ -431,7 +431,7 @@ The site is a static multi-page site in `site/`, built by `scripts/build-site.mj
 | Replay | Compare today's rule with a draft rule on a request log and see which clients the draft newly blocks |
 | Architecture | A visual explanation of the data plane, control plane and analytics path |
 
-The site supports light and dark themes (remembered per browser), a back-to-top button, smooth page-to-page transitions (cross-document view transitions) and link prefetching. When any page opens, it wakes the API server in the background, because the free Render server sleeps after 15 minutes idle and takes about a minute to start; the status pill reads "Waking the free server, this can take about a minute" and then "Live".
+The site supports light and dark themes (remembered per browser), a back-to-top button, smooth page-to-page transitions (cross-document view transitions) and link prefetching. When any page opens, it wakes the API server in the background, because the free Render server sleeps after 15 minutes idle and takes about a minute to start; the status pill reads "Waking the free server, this can take about a minute" and then "Live". The header also shows a chip for the API and one for the dashboard, each checking, waking up (about a minute, with the seconds counted), online or unreachable.
 
 ### The live demo
 
@@ -451,6 +451,28 @@ If the free server is asleep, rate-limited or returns nothing, the page says so 
 
 The public demo runs on free tiers. The free tiers trade availability for cost: the API sleeps after 15 minutes without traffic, taking about a minute to wake, and the free Redis can reset, which clears counters and bans.
 
+### How it runs: what lives where
+
+One link is shared with the world: the project site on GitHub Pages. It is static files whose scripts call two live servers on Render's free tier. The API is the engine that answers checks. The dashboard is the control panel with real accounts. Nothing on the site logs anyone in, so there is no login form, session cookie or account call on GitHub Pages.
+
+| Piece | Where | What it holds | What to expect |
+| --- | --- | --- | --- |
+| Project site | GitHub Pages | Static pages and scripts, with no login, cookies or secrets | Always up. Its header shows one status chip for the API and one for the dashboard (checking, waking up with the seconds counted, online, unreachable) |
+| API | Render web service (free) | Check decisions, rules in memory, the key cache | Sleeps after 15 minutes idle and takes about a minute to wake. The `keep-warm` workflow pings `/healthz` every 5 minutes, and GitHub may delay a scheduled run by a few minutes |
+| Dashboard | Render web service (free) | Accounts, sessions, projects, keys, rules, audit log and guest sessions | Sleeps when idle and is not kept awake. The first visit after a quiet spell can take about a minute |
+| Redis | Render Key Value (free), shared by both services | Counters, bans, key projections and published rule snapshots | Can lose its data, which resets counters and bans |
+| Postgres | Render (free) | Accounts, organizations, rules, audit log, with row-level security | Render deletes the free database after 30 days unless it is upgraded |
+| Email | Resend | Confirmation and reset links | With `onboarding@resend.dev` mail only reaches the account owner until a domain is verified |
+
+What this means in practice:
+
+- **Browsers talk to three origins, each for one job.** The site (pages), the API (demo checks; CORS allows only the site's origin) and the dashboard (sign-in; the session cookie `__Host-gk_session` belongs to the dashboard's own host and is never sent to the site, the API or the portfolio).
+- **The dashboard and the API meet only in Redis.** The dashboard writes rules to Postgres and publishes a snapshot to Redis; the API reads the snapshot and never touches Postgres.
+- **Guest sessions** ("Try the live dashboard") need no sign-up: one hour, a small fixed set of limits (ADR-022), deleted by a job every minute.
+- **Throttles are per process.** Sign-in, mailbox, failed-key and guest-start limits are counted in memory in each running process. That is right for one instance and wrong for several; the threat model says so, and moving them to Redis is the known next step.
+- **Free tier cold starts are visible on purpose.** The site says when a server is waking rather than hiding it.
+- **A custom domain is prepared, not done.** [runbooks/custom-domain.md](runbooks/custom-domain.md) lists the add-only DNS records and the order of the setting changes.
+
 ### Where each piece runs
 
 | Piece | Host | How it deploys |
@@ -458,6 +480,8 @@ The public demo runs on free tiers. The free tiers trade availability for cost: 
 | Website | GitHub Pages | The `pages` workflow builds `site/` and publishes it when the site, the build script or the core limiter code changes |
 | API | Render web service (Docker) | The `render.yaml` blueprint builds the `Dockerfile`; Render redeploys when `main` changes |
 | Redis | Render Key Value (free) | Attached to the API through `REDIS_URL` |
+| Dashboard | Render web service (Docker) | The same blueprint builds `apps/dashboard/Dockerfile`; it uses the free Postgres and the shared Key Value store |
+| Postgres | Render (free) | Attached to the dashboard through `DATABASE_URL`; migrations run at start when `RUN_MIGRATIONS=true` |
 | Continuous integration | GitHub Actions | The `ci` workflow runs on every push and pull request against real Redis 7 and Postgres 16 |
 
 The CI steps are install with a frozen lockfile, build, lint (ESLint and the Prettier check), typecheck, tests, and a non-blocking audit of production dependencies.
