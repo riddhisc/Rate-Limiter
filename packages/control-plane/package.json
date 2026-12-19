@@ -20,7 +20,7 @@
     "@riddhisc/gatekeeper-core": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "^22.10.2",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "pg": "^8.23.1",
     "typescript": "^5.7.2",
