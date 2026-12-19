@@ -90,7 +90,11 @@ export async function reapGuests(
   },
   batch = 25,
 ): Promise<ReapResult> {
-  const log = deps.log ?? ((message, error): void => void console.warn(message, error));
+  const log =
+    deps.log ??
+    ((message, error): void => {
+      console.warn(message, error);
+    });
   const ids = await deps.auth.expiredGuestIds(batch);
   if (ids.length === 0) return { users: 0, orgs: 0 };
   const orgs = await deps.cp.systemGuestOrgsOf(ids);
