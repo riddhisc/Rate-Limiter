@@ -1,6 +1,5 @@
 export type HeaderSource =
-  | { get(name: string): string | null }
-  | Readonly<Record<string, string | string[] | undefined>>;
+  { get(name: string): string | null } | Readonly<Record<string, string | string[] | undefined>>;
 
 export interface IpOptions {
   readonly trustedProxyDepth: number;
