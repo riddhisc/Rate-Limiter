@@ -8,6 +8,7 @@ import {
   validateRule,
   type TrafficPattern,
 } from "@riddhisc/gatekeeper-core";
+import { GUEST_LIMITS } from "./guest-policy.js";
 import type { ControlStore } from "./store.js";
 import type {
   Actor,
@@ -25,6 +26,8 @@ import type {
 import {
   ConflictError,
   ForbiddenError,
+  GuestBlockedError,
+  GuestLimitError,
   IdempotencyConflictError,
   KEY_SCOPES,
   NotFoundError,
@@ -83,7 +86,12 @@ export class ControlPlane {
   }
 
   // ---- organizations and members ------------------------------------------------------------
-  async createOrg(userId: string, name: string, slug: string): Promise<Organization> {
+  async createOrg(
+    userId: string,
+    name: string,
+    slug: string,
+    opts: { guest?: boolean } = {},
+  ): Promise<Organization> {
     await this.limit({ userId, orgId: "" }, "org.create");
     if (name.trim() === "" || name.length > 120)
       throw new ValidationFailedError([{ path: "name", message: "1-120 characters" }]);
@@ -91,7 +99,12 @@ export class ControlPlane {
       throw new ValidationFailedError([
         { path: "slug", message: "lowercase letters, digits and dashes, 2-63 chars" },
       ]);
-    const org: Organization = { id: randomUUID(), name: name.trim(), slug };
+    const org: Organization = {
+      id: randomUUID(),
+      name: name.trim(),
+      slug,
+      ...(opts.guest === true ? { guest: true } : {}),
+    };
     await this.store.createOrg(userId, org);
     await this.store.appendAudit({
       orgId: org.id,
@@ -117,6 +130,7 @@ export class ControlPlane {
 
   async setMember(actor: Actor, userId: string, role: Role): Promise<void> {
     await this.begin(actor, "member.set", "owner");
+    await this.refuseInGuest(actor.orgId, "adding or changing members");
     await this.store.transaction(actor.orgId, async (tx) => {
       const current = await tx.getRole(actor.orgId, userId);
       if (current === "owner" && role !== "owner") await this.assertNotLastOwner(tx, actor.orgId);
@@ -127,6 +141,7 @@ export class ControlPlane {
 
   async removeMember(actor: Actor, userId: string): Promise<void> {
     await this.begin(actor, "member.remove", "owner");
+    await this.refuseInGuest(actor.orgId, "removing members");
     await this.store.transaction(actor.orgId, async (tx) => {
       const current = await tx.getRole(actor.orgId, userId);
       if (current === null) throw new NotFoundError("member not found");
@@ -151,9 +166,11 @@ export class ControlPlane {
     if (!Number.isInteger(depth) || depth < 0 || depth > 10)
       issues.push({ path: "trustedProxyDepth", message: "integer 0-10" });
     if (issues.length > 0) throw new ValidationFailedError(issues);
+    const guest = await this.store.isGuestOrg(actor.orgId);
     const project: Project = {
       id: randomUUID(),
       orgId: actor.orgId,
+      ...(guest ? { guest: true } : {}),
       slug: input.slug,
       name: input.name.trim(),
       failMode: input.failMode ?? "open",
@@ -161,6 +178,10 @@ export class ControlPlane {
       configVersion: 1,
     };
     await this.store.transaction(actor.orgId, async (tx) => {
+      if (guest && (await tx.listProjects(actor.orgId)).length >= GUEST_LIMITS.projects)
+        throw new GuestLimitError(
+          `a guest organization has at most ${String(GUEST_LIMITS.projects)} projects`,
+        );
       await tx.insertProject(project);
       await this.audit(tx, actor, "project.create", "project", project.id, { after: project });
       await tx.enqueueOutbox(
@@ -255,8 +276,12 @@ export class ControlPlane {
     const scopes = this.validateScopes(input.scopes);
     if (input.label.length > 80)
       throw new ValidationFailedError([{ path: "label", message: "at most 80 characters" }]);
+    const guest = await this.store.isGuestOrg(actor.orgId);
+    if (guest && input.env === "live")
+      throw new GuestBlockedError("guest organizations can only create test keys");
     const result = await this.store.transaction(actor.orgId, async (tx) => {
       await this.mustProject(tx, actor.orgId, projectId);
+      if (guest) await this.assertGuestKeyRoom(tx, actor.orgId);
       const existing = await tx.listApiKeys(actor.orgId, projectId);
       if (existing.filter((k) => k.status === "active").length >= MAX_ACTIVE_KEYS)
         throw new ConflictError(`at most ${String(MAX_ACTIVE_KEYS)} active keys per project`);
@@ -266,7 +291,7 @@ export class ControlPlane {
         projectId,
         input.label,
         scopes,
-        input.env ?? "live",
+        input.env ?? (guest ? "test" : "live"),
         "key.create",
       );
     });
@@ -291,6 +316,10 @@ export class ControlPlane {
     propagation: Propagation;
   }> {
     await this.begin(actor, "key.rotate", "admin");
+    await this.refuseInGuest(
+      actor.orgId,
+      "rotating keys (revoke the key and create a new one instead)",
+    );
     const out = await this.store.transaction(actor.orgId, async (tx) => {
       const old = await this.mustKey(tx, actor.orgId, projectId, keyId);
       if (old.status !== "active") throw new ConflictError("key is revoked");
@@ -370,6 +399,7 @@ export class ControlPlane {
   ): Promise<RuleWriteResult> {
     await this.begin(actor, "rule.create", "admin");
     const spec = this.validated(input);
+    await this.checkGuestRule(actor.orgId, spec, true);
     return this.writeRule(actor, "rule.create", projectId, spec, 0, opts.idempotencyKey);
   }
 
@@ -383,6 +413,7 @@ export class ControlPlane {
   ): Promise<RuleWriteResult> {
     await this.begin(actor, "rule.update", "admin");
     const spec = this.validated(input);
+    await this.checkGuestRule(actor.orgId, spec, false);
     if (spec.id !== ruleKey)
       throw new ValidationFailedError([
         { path: "id", message: "must equal the rule key in the URL" },
@@ -429,8 +460,10 @@ export class ControlPlane {
   ): Promise<{ propagation: Propagation }> {
     await this.begin(actor, "lists.set", "admin");
     this.validateLists(lists);
+    const guest = await this.store.isGuestOrg(actor.orgId);
     await this.store.transaction(actor.orgId, async (tx) => {
       const project = await this.mustProject(tx, actor.orgId, projectId);
+      if (guest) await this.assertGuestListRoom(tx, actor.orgId, projectId, lists);
       const before = await tx.getLists(actor.orgId, projectId);
       await tx.setLists(actor.orgId, projectId, lists);
       await this.bump(tx, project);
@@ -496,6 +529,114 @@ export class ControlPlane {
     }
     await this.store.markDelivered(done);
     return "published";
+  }
+
+  // ---- guest organizations (ADR-022) ---------------------------------------------------------
+  /** Throws GuestBlockedError when the organization is a guest one. The flag comes from the database. */
+  private async refuseInGuest(orgId: string, what: string): Promise<void> {
+    if (await this.store.isGuestOrg(orgId))
+      throw new GuestBlockedError(`${what} is not available in a guest session`);
+  }
+
+  private async assertGuestKeyRoom(tx: ControlStore, orgId: string): Promise<void> {
+    let active = 0;
+    for (const p of await tx.listProjects(orgId))
+      active += (await tx.listApiKeys(orgId, p.id)).filter((k) => k.status === "active").length;
+    if (active >= GUEST_LIMITS.keys)
+      throw new GuestLimitError(
+        `a guest organization has at most ${String(GUEST_LIMITS.keys)} active keys`,
+      );
+  }
+
+  private async assertGuestListRoom(
+    tx: ControlStore,
+    orgId: string,
+    projectId: string,
+    next: Lists,
+  ): Promise<void> {
+    let others = 0;
+    for (const p of await tx.listProjects(orgId)) {
+      if (p.id === projectId) continue;
+      const l = await tx.getLists(orgId, p.id);
+      others += l.allowlist.length + l.denylist.length;
+    }
+    if (others + next.allowlist.length + next.denylist.length > GUEST_LIMITS.listEntries)
+      throw new GuestLimitError(
+        `a guest organization has at most ${String(GUEST_LIMITS.listEntries)} allow and deny list entries`,
+      );
+  }
+
+  /** The fixed limits for rules in a guest organization. A normal organization passes straight through. */
+  private async checkGuestRule(orgId: string, spec: Rule, creating: boolean): Promise<void> {
+    if (!(await this.store.isGuestOrg(orgId))) return;
+    const issues: { path: string; message: string }[] = [];
+    if (spec.windowMs > GUEST_LIMITS.maxWindowMs)
+      issues.push({ path: "windowMs", message: "at most 1 hour in a guest session" });
+    if (spec.limit > GUEST_LIMITS.maxRuleLimit)
+      issues.push({
+        path: "limit",
+        message: `at most ${String(GUEST_LIMITS.maxRuleLimit)} in a guest session`,
+      });
+    if (spec.monthlyQuota !== undefined)
+      issues.push({
+        path: "monthlyQuota",
+        message: "monthly quotas are not available in a guest session",
+      });
+    if (spec.plans !== undefined && Object.keys(spec.plans).length > 0)
+      issues.push({ path: "plans", message: "plans are not available in a guest session" });
+    if (issues.length > 0) throw new ValidationFailedError(issues);
+    if (!creating) return;
+    let total = 0;
+    for (const p of await this.store.listProjects(orgId))
+      total += (await this.store.listRules(orgId, p.id)).length;
+    if (total >= GUEST_LIMITS.rules)
+      throw new GuestLimitError(
+        `a guest organization has at most ${String(GUEST_LIMITS.rules)} rules`,
+      );
+  }
+
+  /** Background job: the guest organizations these users own. */
+  systemGuestOrgsOf(userIds: readonly string[]): Promise<{ orgId: string; userId: string }[]> {
+    return this.store.systemGuestOrgsOf(userIds);
+  }
+
+  /** Background job: how many guest organizations exist. */
+  systemCountGuestOrgs(): Promise<number> {
+    return this.store.systemCountGuestOrgs();
+  }
+
+  /**
+   * Background job: removes one guest organization and what it left in Redis. In order: revoke
+   * every key and publish an empty configuration for every project, then delete the Redis keys of
+   * those projects, then delete the organization (which takes its projects, rules, keys, lists,
+   * audit log and membership with it). Any failure leaves the organization in place for the next
+   * sweep, so nothing is half deleted. Returns false for an organization that is not a guest.
+   */
+  async systemDeleteGuestOrg(orgId: string): Promise<boolean> {
+    if (!(await this.store.isGuestOrg(orgId))) return false;
+    const projectIds: string[] = [];
+    await this.store.transaction(orgId, async (tx) => {
+      for (const project of await tx.listProjects(orgId)) {
+        projectIds.push(project.id);
+        for (const k of await tx.listApiKeys(orgId, project.id))
+          if (k.status === "active")
+            await tx.enqueueOutbox(orgId, project.id, "key_revoked", { hash: k.secretHash });
+        await tx.enqueueOutbox(orgId, project.id, "config_snapshot", {
+          id: project.id,
+          name: project.name,
+          version: project.configVersion + 1,
+          failMode: project.failMode,
+          trustedProxyDepth: project.trustedProxyDepth,
+          allowlist: [],
+          denylist: [],
+          rules: [],
+          guest: true,
+        } satisfies ProjectConfig);
+      }
+    });
+    if ((await this.flush(orgId)) !== "published") return false;
+    for (const id of projectIds) await this.options.publisher.purgeProject?.(id);
+    return this.store.systemDeleteGuestOrg(orgId);
   }
 
   // ---- internals -----------------------------------------------------------------------------
@@ -610,6 +751,7 @@ export class ControlPlane {
       allowlist: lists.allowlist,
       denylist: lists.denylist,
       rules: rules.sort((a, b) => a.key.localeCompare(b.key)).map((r) => r.spec),
+      ...(project.guest === true ? { guest: true } : {}),
     };
   }
 

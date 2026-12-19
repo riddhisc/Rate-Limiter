@@ -98,6 +98,7 @@ if (adminUrl !== undefined) {
 
   await import("./control-plane.test.js");
   await import("./cross-tenant.test.js");
+  await import("./guest.test.js");
 } else {
   describe.skip("control plane on Postgres (set DATABASE_URL to run)", () => {
     it("runs the whole control-plane suite against a real database", () => undefined);

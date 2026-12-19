@@ -7,6 +7,8 @@ export interface DataPlanePublisher {
   publishSnapshot(config: ProjectConfig): Promise<void>;
   setKeyProjection(hash: string, projection: KeyProjection): Promise<void>;
   revokeKey(hash: string): Promise<void>;
+  /** Deletes the stored configuration of a project that no longer exists (guest clean-up). */
+  purgeProject?(projectId: string): Promise<void>;
 }
 
 export class RedisDataPlanePublisher implements DataPlanePublisher {
@@ -24,6 +26,11 @@ export class RedisDataPlanePublisher implements DataPlanePublisher {
 
   async setKeyProjection(hash: string, projection: KeyProjection): Promise<void> {
     await writeKeyProjection(this.redis, hash, projection);
+  }
+
+  async purgeProject(projectId: string): Promise<void> {
+    await this.redis.del(snapshotKey(projectId));
+    await this.redis.del(versionKey(projectId));
   }
 
   async revokeKey(hash: string): Promise<void> {

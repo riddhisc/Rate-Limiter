@@ -25,6 +25,17 @@ export interface ControlStore {
   setMember(orgId: string, userId: string, role: Role): Promise<void>;
   removeMember(orgId: string, userId: string): Promise<void>;
   listMembers(orgId: string): Promise<{ userId: string; role: Role }[]>;
+  /** True for a guest organization. Read from the database, never from anything the caller sends. */
+  isGuestOrg(orgId: string): Promise<boolean>;
+  /** Background job (cross-tenant): the guest organizations these users own. */
+  systemGuestOrgsOf(userIds: readonly string[]): Promise<{ orgId: string; userId: string }[]>;
+  /**
+   * Background job (cross-tenant): deletes a guest organization and everything in it. Refuses (false)
+   * for an organization that is not a guest, so a bug in the caller can never delete a real one.
+   */
+  systemDeleteGuestOrg(orgId: string): Promise<boolean>;
+  /** Background job: how many guest organizations exist right now. */
+  systemCountGuestOrgs(): Promise<number>;
 
   insertProject(project: Project): Promise<void>;
   getProject(orgId: string, projectId: string): Promise<Project | null>;

@@ -41,6 +41,8 @@ export interface ProjectConfig {
   readonly allowlist: readonly ListEntry[];
   readonly denylist: readonly ListEntry[];
   readonly rules: readonly Rule[];
+  /** Set for projects of guest organizations. The data plane applies a shared traffic ceiling to them. */
+  readonly guest?: boolean;
 }
 
 export const CHANNELS = { config: "gk:events:config", keys: "gk:events:keys" } as const;
