@@ -8,6 +8,8 @@ export interface UserRecord {
   readonly createdAt: number;
   /** When the address was confirmed, or null while it is not. */
   readonly emailVerifiedAt: number | null;
+  /** Set only for a guest account (ADR-022): when it and everything it owns is deleted. */
+  readonly demoExpiresAt?: number | null;
 }
 
 export type TokenPurpose = "verify" | "reset";
@@ -51,6 +53,15 @@ export interface AuthStore {
   deleteSession(tokenHash: string): Promise<void>;
   deleteExpiredSessions(nowMs: number): Promise<number>;
   deleteSessionsForUser(userId: string): Promise<number>;
+  /** Guest accounts whose hour is up, oldest first. */
+  listExpiredGuests(nowMs: number, limit: number): Promise<string[]>;
+  /** Guest accounts that are still inside their hour. */
+  countActiveGuests(nowMs: number): Promise<number>;
+  /**
+   * Deletes guest accounts (and with them their sessions). Only guests whose hour is up are ever
+   * deleted: an id that belongs to anyone else is left alone. Returns how many were deleted.
+   */
+  deleteExpiredGuests(userIds: readonly string[], nowMs: number): Promise<number>;
   /** Ends every session of the account except the one with this token hash. Returns how many. */
   deleteOtherSessions(userId: string, keepTokenHash: string): Promise<number>;
   setPassword(userId: string, passwordHash: string): Promise<void>;
@@ -137,6 +148,35 @@ export class MemoryAuthStore implements AuthStore {
   deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
     return Promise.resolve();
+  }
+  listExpiredGuests(nowMs: number, limit: number): Promise<string[]> {
+    return Promise.resolve(
+      [...this.users.values()]
+        .filter((u) => u.demoExpiresAt != null && u.demoExpiresAt <= nowMs)
+        .sort((a, b) => (a.demoExpiresAt ?? 0) - (b.demoExpiresAt ?? 0))
+        .slice(0, limit)
+        .map((u) => u.id),
+    );
+  }
+  countActiveGuests(nowMs: number): Promise<number> {
+    return Promise.resolve(
+      [...this.users.values()].filter((u) => u.demoExpiresAt != null && u.demoExpiresAt > nowMs)
+        .length,
+    );
+  }
+  deleteExpiredGuests(userIds: readonly string[], nowMs: number): Promise<number> {
+    let removed = 0;
+    for (const id of userIds) {
+      const u = this.users.get(id);
+      if (u === undefined || u.demoExpiresAt == null || u.demoExpiresAt > nowMs) continue;
+      this.users.delete(id);
+      this.mfa.delete(id);
+      this.recovery.delete(id);
+      for (const [hash, s] of this.sessions) if (s.userId === id) this.sessions.delete(hash);
+      for (const [hash, t] of this.tokens) if (t.userId === id) this.tokens.delete(hash);
+      removed += 1;
+    }
+    return Promise.resolve(removed);
   }
   deleteSessionsForUser(userId: string): Promise<number> {
     let removed = 0;
@@ -336,9 +376,17 @@ export class PostgresAuthStore implements AuthStore {
     try {
       await this.run((q) =>
         q.query(
-          `INSERT INTO users (id, email, password_hash, created_at)
-           VALUES ($1, $2, $3, to_timestamp($4::float8 / 1000.0))`,
-          [user.id, user.email, user.passwordHash, user.createdAt],
+          `INSERT INTO users (id, email, password_hash, created_at, is_demo, demo_expires_at)
+           VALUES ($1, $2, $3, to_timestamp($4::float8 / 1000.0), $5,
+                   CASE WHEN $6::float8 IS NULL THEN NULL ELSE to_timestamp($6::float8 / 1000.0) END)`,
+          [
+            user.id,
+            user.email,
+            user.passwordHash,
+            user.createdAt,
+            user.demoExpiresAt != null,
+            user.demoExpiresAt ?? null,
+          ],
         ),
       );
     } catch (error) {
@@ -352,7 +400,8 @@ export class PostgresAuthStore implements AuthStore {
     const { rows } = await this.run((q) =>
       q.query(
         `SELECT id, email, password_hash, ${ms("created_at")} AS created_at,
-                CASE WHEN email_verified_at IS NULL THEN NULL ELSE ${ms("email_verified_at")} END AS email_verified_at
+                CASE WHEN email_verified_at IS NULL THEN NULL ELSE ${ms("email_verified_at")} END AS email_verified_at,
+                CASE WHEN demo_expires_at IS NULL THEN NULL ELSE ${ms("demo_expires_at")} END AS demo_expires_at
          FROM users WHERE ${column} = $1`,
         [value],
       ),
@@ -366,6 +415,7 @@ export class PostgresAuthStore implements AuthStore {
           passwordHash: text(row, "password_hash"),
           createdAt: num(row, "created_at"),
           emailVerifiedAt: row.email_verified_at === null ? null : num(row, "email_verified_at"),
+          ...(row.demo_expires_at === null ? {} : { demoExpiresAt: num(row, "demo_expires_at") }),
         };
   }
   findUserByEmail(email: string): Promise<UserRecord | null> {
@@ -413,6 +463,43 @@ export class PostgresAuthStore implements AuthStore {
       q.query(
         "DELETE FROM sessions WHERE expires_at <= to_timestamp($1::float8 / 1000.0) RETURNING 1 AS gone",
         [nowMs],
+      ),
+    );
+    return rows.length;
+  }
+
+  async listExpiredGuests(nowMs: number, limit: number): Promise<string[]> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        `SELECT id FROM users
+         WHERE is_demo AND demo_expires_at <= to_timestamp($1::float8 / 1000.0)
+         ORDER BY demo_expires_at, id LIMIT $2`,
+        [nowMs, limit],
+      ),
+    );
+    return rows.map((r) => text(r, "id"));
+  }
+
+  async countActiveGuests(nowMs: number): Promise<number> {
+    const { rows } = await this.run((q) =>
+      q.query(
+        "SELECT count(*)::int AS n FROM users WHERE is_demo AND demo_expires_at > to_timestamp($1::float8 / 1000.0)",
+        [nowMs],
+      ),
+    );
+    return rows[0] === undefined ? 0 : num(rows[0], "n");
+  }
+
+  async deleteExpiredGuests(userIds: readonly string[], nowMs: number): Promise<number> {
+    if (userIds.length === 0) return 0;
+    // The database enforces the same rule (row level security on users), so this stays true even
+    // if this statement is changed by mistake.
+    const { rows } = await this.run((q) =>
+      q.query(
+        `DELETE FROM users
+         WHERE id = ANY($1::text[]) AND is_demo AND demo_expires_at <= to_timestamp($2::float8 / 1000.0)
+         RETURNING 1 AS gone`,
+        [userIds, nowMs],
       ),
     );
     return rows.length;

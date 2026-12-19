@@ -1,7 +1,8 @@
 // The dashboard screens. Plain browser JavaScript with no build step: every piece of text is set
 // through text nodes and never parsed as markup, so values from the server cannot inject HTML.
 const root = document.getElementById("app");
-const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false };
+const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false, guestEnded: false };
+let guestTimer = null;
 const SITE_URL = "https://riddhisc.github.io/Rate-Limiter/";
 const API_URL = "https://gatekeeper-api-f0xw.onrender.com";
 
@@ -25,9 +26,11 @@ async function api(method, path, body, headers = {}) {
   const text = await res.text();
   const data = text === "" ? null : JSON.parse(text);
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith("/api/auth/")) {
+    if (res.status === 401 && !path.startsWith("/api/auth/") && !path.startsWith("/api/demo/")) {
+      const wasGuest = state.user?.guest !== undefined;
       state.user = null;
-      location.hash = "#/login";
+      state.guestEnded = wasGuest;
+      location.hash = wasGuest ? "#/try" : "#/login";
     }
     throw new ApiError(res.status, data);
   }
@@ -114,7 +117,39 @@ function field(label, input, hint) {
 
 const external = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
 
+/** "47 minutes", "3 minutes", "under a minute": how long a guest session has left. */
+function timeLeft(expiresAt) {
+  const minutes = Math.ceil((expiresAt - Date.now()) / 60000);
+  if (minutes <= 0) return "ended";
+  if (minutes === 1) return "under a minute left";
+  return `${String(minutes)} minutes left`;
+}
+
+/** The banner every guest screen carries, with a live countdown and the way to a real account. */
+function guestBanner() {
+  if (!state.user?.guest) return null;
+  const left = h("b", {}, timeLeft(state.user.guest.expiresAt));
+  guestTimer = setInterval(() => {
+    left.textContent = timeLeft(state.user?.guest?.expiresAt ?? 0);
+  }, 15000);
+  return h(
+    "div",
+    { class: "guest-banner", role: "status" },
+    h("span", {}, h("b", {}, "Guest session: "), "data is deleted after one hour. "),
+    left,
+    h("span", { class: "grow" }),
+    button("Create a free account", async () => {
+      await api("POST", "/api/auth/logout").catch(() => undefined);
+      state.user = null;
+      state.roles.clear();
+      location.hash = "#/signup";
+    }),
+  );
+}
+
 function mount(...nodes) {
+  if (guestTimer !== null) clearInterval(guestTimer);
+  guestTimer = null;
   const header = h(
     "header",
     { class: "top" },
@@ -124,8 +159,8 @@ function mount(...nodes) {
           "div",
           { class: "who" },
           external(SITE_URL, "Project site"),
-          h("span", {}, state.user.email),
-          link("#/security", "Account security"),
+          h("span", {}, state.user.guest ? "Guest" : state.user.email),
+          state.user.guest ? null : link("#/security", "Account security"),
           button("Sign out", async () => {
             await api("POST", "/api/auth/logout").catch(() => undefined);
             state.user = null;
@@ -141,12 +176,16 @@ function mount(...nodes) {
           h("a", { class: "btn-link", href: "#/signup" }, "Create account"),
         ),
   );
-  root.replaceChildren(header, h("main", {}, state.user ? [verifyBanner(), nodes] : nodes));
+  root.replaceChildren(
+    header,
+    guestBanner(),
+    h("main", {}, state.user ? [verifyBanner(), nodes] : nodes),
+  );
 }
 
 /** Shown to a signed-in user whose email address is not confirmed yet. */
 function verifyBanner() {
-  if (!state.user || state.user.emailVerified) return null;
+  if (!state.user || state.user.emailVerified || state.user.guest) return null;
   const slot = h("span");
   return h(
     "div",
@@ -208,6 +247,74 @@ const slugify = (s) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
+// ---- guest sessions -------------------------------------------------------------------------
+/** Starts a guest session and opens the sample project. Shows why, when it cannot. */
+async function startGuestSession(slot, trigger) {
+  trigger.disabled = true;
+  slot.replaceChildren();
+  try {
+    const out = await api("POST", "/api/demo/start", {});
+    await loadMe();
+    state.guestEnded = false;
+    location.hash = `#/org/${out.org.id}/p/${out.project.id}`;
+  } catch (error) {
+    const text =
+      error instanceof ApiError && error.status === 429
+        ? "You have started a few guest sessions already. Please try again later, or create a free account."
+        : error instanceof ApiError && error.status === 404
+          ? "Guest sessions are switched off on this server. You can still create a free account."
+          : error instanceof Error
+            ? error.message
+            : "Could not start a guest session";
+    slot.append(notice("error", text));
+  } finally {
+    trigger.disabled = false;
+  }
+}
+
+/** The guest start screen. The project site links here, so a click (not a page load) makes the session. */
+function tryPage() {
+  const slot = h("div");
+  const go = h("button", { type: "button", class: "primary big" }, "Start a guest session");
+  go.addEventListener("click", () => startGuestSession(slot, go));
+  mount(
+    h(
+      "section",
+      { class: "card auth" },
+      h("h1", {}, "Try the live dashboard"),
+      state.guestEnded
+        ? notice(
+            "warn",
+            "Your guest session ended and its data was deleted. Start a new one any time.",
+          )
+        : null,
+      h(
+        "p",
+        { class: "muted" },
+        "No sign-up and no email. You get a private sample workspace with a project and three rules, for one hour. Then everything in it is deleted.",
+      ),
+      h(
+        "ul",
+        { class: "plain" },
+        h("li", {}, "Up to 3 projects, 10 rules, 5 test API keys and 50 list entries."),
+        h("li", {}, "Rules are limited to one-hour windows. Guest traffic shares a small budget."),
+        h("li", {}, "No invites, no live keys, no email, no two-step sign-in."),
+      ),
+      slot,
+      h("div", { class: "actions" }, go),
+      h(
+        "p",
+        { class: "muted" },
+        "Want to keep your work? ",
+        link("#/signup", "Create a free account"),
+        " or ",
+        link("#/login", "sign in"),
+        ".",
+      ),
+    ),
+  );
+}
+
 // ---- welcome --------------------------------------------------------------------------------
 function welcomePage() {
   const step = (n, title, text) =>
@@ -231,7 +338,8 @@ function welcomePage() {
       h(
         "div",
         { class: "actions" },
-        h("a", { class: "btn-link big", href: "#/signup" }, "Create a free account"),
+        h("a", { class: "btn-link big", href: "#/try" }, "Try the live dashboard"),
+        h("a", { class: "btn-ghost big", href: "#/signup" }, "Create a free account"),
         h("a", { class: "btn-ghost big", href: "#/login" }, "Sign in"),
       ),
       h(
@@ -360,6 +468,12 @@ function authPage(mode) {
       ),
       signup ? null : h("p", { class: "muted" }, link("#/forgot", "Forgot your password?")),
       h("p", { class: "muted" }, link("#/welcome", "What is Gatekeeper?")),
+      h(
+        "p",
+        {},
+        h("a", { class: "btn-link", href: "#/try" }, "Try the live dashboard"),
+        h("span", { class: "muted" }, " (no account needed, one hour)"),
+      ),
     ),
   );
 }
@@ -765,6 +879,10 @@ async function securityPage() {
 // ---- organizations --------------------------------------------------------------------------
 async function orgsPage() {
   await loadMe();
+  if (state.user.guest && state.orgs[0]) {
+    location.hash = `#/org/${state.orgs[0].id}`;
+    return;
+  }
   const slot = h("div");
   const name = h("input", { required: true, maxLength: 120 });
   const slug = h("input", { required: true, pattern: "[a-z0-9][a-z0-9\\-]{1,62}" });
@@ -968,15 +1086,18 @@ async function orgPage(orgId) {
         : h("p", { class: "muted" }, "Viewers can look but not change things."),
     ),
   ];
-  if (canWrite) sections.push(await membersSection(orgId, isOwner), await auditSection(orgId));
-  sections.push(
-    h(
-      "p",
-      { class: "muted" },
-      "Your user ID (share it so an owner can add you): ",
-      h("code", {}, state.user.id),
-    ),
-  );
+  // Guests have no members to manage and nobody to invite (ADR-022).
+  if (canWrite && state.user.guest) sections.push(await auditSection(orgId));
+  else if (canWrite) sections.push(await membersSection(orgId, isOwner), await auditSection(orgId));
+  if (!state.user.guest)
+    sections.push(
+      h(
+        "p",
+        { class: "muted" },
+        "Your user ID (share it so an owner can add you): ",
+        h("code", {}, state.user.id),
+      ),
+    );
   mount(sections);
 }
 
@@ -1583,6 +1704,7 @@ async function router() {
   if (token !== "") history.replaceState(null, "", `#/${parts.join("/")}`);
   try {
     if (parts[0] === "welcome") return welcomePage();
+    if (parts[0] === "try") return tryPage();
     if (parts[0] === "login" || parts[0] === "signup") return authPage(parts[0]);
     if (parts[0] === "forgot") return forgotPage();
     if (parts[0] === "reset") return resetPage(token);
@@ -1595,7 +1717,7 @@ async function router() {
         return;
       }
     }
-    if (parts[0] === "security") return await securityPage();
+    if (parts[0] === "security" && !state.user.guest) return await securityPage();
     if (parts[0] === "org" && parts[1] && parts[2] === "p" && parts[3])
       return await projectPage(parts[1], parts[3]);
     if (parts[0] === "org" && parts[1]) return await orgPage(parts[1]);

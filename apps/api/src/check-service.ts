@@ -26,7 +26,15 @@ export interface CheckServiceOptions {
   readonly metrics: Metrics;
   readonly events?: EventPublisher;
   readonly clock?: () => number;
+  /**
+   * One shared budget for the checks of every guest project together (ADR-022), so a crowd of
+   * guests cannot use up the shared Redis. Defaults to 600 checks per minute across all guests.
+   */
+  readonly guestCeiling?: { readonly limit: number; readonly windowMs: number };
 }
+
+const DEFAULT_GUEST_CEILING = { limit: 600, windowMs: 60_000 } as const;
+const GUEST_CEILING_RULE = "guest-ceiling";
 
 interface CompiledLists {
   readonly allow: ListMatcher;
@@ -101,6 +109,37 @@ export class CheckService {
 
     const rule = selectRule(project.rules, req.route, req.method);
     if (rule === undefined) return passthrough(project, "allow", "ok", "none");
+
+    // Guest projects share one budget. Spending it first means a flood is refused before it can
+    // create per-client counters in Redis.
+    if (project.guest === true) {
+      const ceiling = this.options.guestCeiling ?? DEFAULT_GUEST_CEILING;
+      const spec: LimitSpec = {
+        algorithm: "fixed_window",
+        limit: ceiling.limit,
+        windowMs: ceiling.windowMs,
+        burst: 0,
+        leaseTtlMs: 0,
+        penalty: TRIAL_PENALTY,
+      };
+      const shared = await this.limiter.check({
+        keys: buildKeys("guest-ceiling:all", GUEST_CEILING_RULE, "0"),
+        spec,
+        cost: 1,
+      });
+      if (shared.decision !== "allow")
+        return {
+          decision: "deny",
+          reason: "rate_limited",
+          ruleId: GUEST_CEILING_RULE,
+          ruleVersion: project.version,
+          limit: shared.limit,
+          remaining: 0,
+          resetMs: shared.resetMs,
+          retryAfterMs: shared.retryAfterMs,
+          policy: `${String(ceiling.limit)};w=${String(Math.max(1, Math.round(ceiling.windowMs / 1000)))}`,
+        };
+    }
 
     const planOverride = req.plan === undefined ? undefined : rule.plans?.[req.plan];
     let limit = planOverride?.limit ?? rule.limit;

@@ -480,6 +480,9 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `DECISIONS_PROXY_DEPTH` | Trusted proxies in front of the API, for the per-visitor rate limit | `1` |
 | `DECISIONS_CLIENT_IP_HEADER` | A platform header carrying the real client IP, if one exists | none |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API from a browser | the public site |
+| `GUEST_CEILING_PER_MINUTE` | API: shared budget of checks per minute for all guest projects together (ADR-022) | 600 |
+| `DEMO_ENABLED` | Dashboard: set to `true` to allow "Try the live dashboard" guest sessions (ADR-022) | off |
+| `DEMO_MAX_GUESTS` | Dashboard: most guest organizations that may exist at once | 40 |
 | `SITE_URL` | Where `/` redirects and where the docs page links back | the public site |
 | `RULES_FILE` | Bootstrap rules file | `config/rules.example.json` |
 | `CONFIG_POLL_MS` | How often the API polls the rule version | `5000` |
@@ -526,12 +529,12 @@ Tests run against a real Redis 7 and a real Postgres 16, not mocks. In CI they a
 | Area | Test files | What they prove |
 | --- | --- | --- |
 | `packages/core` | 6 | Lua and TypeScript algorithms agree (property tests), concurrency admits exactly the limit, key handling, live config |
-| `packages/control-plane` | 3 | Rule versioning, key lifecycle, audit, and a mutation-tested cross-tenant access matrix |
+| `packages/control-plane` | 4 | Rule versioning, key lifecycle, audit, and a mutation-tested cross-tenant access matrix |
 | `packages/sdk-js` | 4 | Timeout, circuit breaker, fallback limiter, IP extraction, adapters |
 | `packages/cli` | 1 | The command line tool |
-| `apps/api` | 9 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint |
+| `apps/api` | 11 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint, the OpenAPI snapshot and CORS |
 | `apps/worker` | 3 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
-| `apps/dashboard` | 10 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
+| `apps/dashboard` | 11 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and Redis, including killing the API mid-run and rule changes reaching enforcement |
 

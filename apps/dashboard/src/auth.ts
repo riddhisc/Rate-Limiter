@@ -19,7 +19,14 @@ export interface UserView {
   readonly id: string;
   readonly email: string;
   readonly emailVerified: boolean;
+  /** Present only for a guest session (ADR-022): when the guest and all its data are deleted. */
+  readonly guest?: { readonly expiresAt: number };
 }
+
+/** Guest accounts get an address in this reserved domain (RFC 2606): it can never receive mail. */
+export const GUEST_EMAIL_DOMAIN = "guest.invalid";
+/** Not a valid hash, so no password can ever match it. */
+const UNUSABLE_PASSWORD = "!";
 
 export interface NewSession {
   readonly user: UserView;
@@ -166,7 +173,7 @@ export class AuthService {
   async register(emailInput: string, password: string): Promise<RegisterResult> {
     const email = normaliseEmail(emailInput);
     const issues: { path: string; message: string }[] = [];
-    if (email.length > 254 || !EMAIL.test(email))
+    if (email.length > 254 || !EMAIL.test(email) || email.endsWith(`@${GUEST_EMAIL_DOMAIN}`))
       issues.push({ path: "email", message: "must be a valid email address" });
     issues.push(...checkPassword(email, password));
     if (issues.length > 0) throw new ValidationFailedError(issues);
@@ -218,7 +225,8 @@ export class AuthService {
     const user = await this.options.store.findUserByEmail(email);
     // Hash against a dummy when the account is unknown so both cases take about as long.
     const ok = await verifyPassword(password, user?.passwordHash ?? (await this.dummy()));
-    if (user === null || !ok) throw new InvalidCredentialsError();
+    // A guest account has no password at all: the only way in is "Try the live dashboard".
+    if (user === null || !ok || user.demoExpiresAt != null) throw new InvalidCredentialsError();
     const view = { id: user.id, email: user.email, emailVerified: user.emailVerifiedAt !== null };
     const mfa = await this.options.store.getMfa(user.id);
     if (isOn(mfa)) {
@@ -424,9 +432,51 @@ export class AuthService {
       return null;
     }
     const user = await this.options.store.findUserById(session.userId);
-    return user === null
-      ? null
-      : { id: user.id, email: user.email, emailVerified: user.emailVerifiedAt !== null };
+    if (user === null) return null;
+    if (user.demoExpiresAt != null && user.demoExpiresAt <= this.clock()) {
+      await this.options.store.deleteSession(hash);
+      return null;
+    }
+    return {
+      id: user.id,
+      email: user.email,
+      emailVerified: user.emailVerifiedAt !== null,
+      ...(user.demoExpiresAt == null ? {} : { guest: { expiresAt: user.demoExpiresAt } }),
+    };
+  }
+
+  // ---- guest sessions (ADR-022) ---------------------------------------------------------------
+  /**
+   * Creates a guest account and its session. The account has no password and no deliverable email
+   * address, is never verified, and is deleted at `expiresAt` together with its session.
+   */
+  async startGuest(lifetimeMs: number): Promise<NewSession> {
+    const now = this.clock();
+    const expiresAt = now + lifetimeMs;
+    const id = randomUUID();
+    const user = {
+      id,
+      email: `guest-${id.replaceAll("-", "").slice(0, 16)}@${GUEST_EMAIL_DOMAIN}`,
+      passwordHash: UNUSABLE_PASSWORD,
+      createdAt: now,
+      emailVerifiedAt: null,
+      demoExpiresAt: expiresAt,
+    };
+    await this.options.store.createUser(user);
+    return this.openSession(
+      { id, email: user.email, emailVerified: false, guest: { expiresAt } },
+      expiresAt,
+    );
+  }
+
+  /** Guests whose hour is up, for the clean-up job. */
+  expiredGuestIds(limit: number): Promise<string[]> {
+    return this.options.store.listExpiredGuests(this.clock(), limit);
+  }
+
+  /** Deletes guest accounts that are past their hour. Anyone else in the list is left alone. */
+  deleteExpiredGuests(userIds: readonly string[]): Promise<number> {
+    return this.options.store.deleteExpiredGuests(userIds, this.clock());
   }
 
   async logout(token: string): Promise<void> {
@@ -443,7 +493,7 @@ export class AuthService {
   /** Emails a fresh confirmation link to a signed-in user. Older unused links stop working. */
   async requestEmailVerification(userId: string): Promise<void> {
     const user = await this.options.store.findUserById(userId);
-    if (user === null || user.emailVerifiedAt !== null) return;
+    if (user === null || user.emailVerifiedAt !== null || user.demoExpiresAt != null) return;
     const token = await this.issueToken(user.id, "verify", VERIFY_TTL_MS);
     await this.sendMail(user.email, "Confirm your email address", [
       "Confirm your email address for Gatekeeper by opening this link:",
@@ -460,7 +510,7 @@ export class AuthService {
    */
   async requestPasswordReset(emailInput: string): Promise<void> {
     const user = await this.options.store.findUserByEmail(normaliseEmail(emailInput));
-    if (user === null) return;
+    if (user === null || user.demoExpiresAt != null) return;
     const token = await this.issueToken(user.id, "reset", RESET_TTL_MS);
     await this.sendMail(user.email, "Reset your Gatekeeper password", [
       "Someone asked to reset the password for this account. To choose a new one, open this link:",
@@ -535,13 +585,14 @@ export class AuthService {
   }
 
   private async sendMail(to: string, subject: string, lines: string[]): Promise<void> {
+    if (to.endsWith(`@${GUEST_EMAIL_DOMAIN}`)) return; // never mail a guest address, whatever the caller did
     await this.options.mailer?.send({ to, subject, text: lines.join("\n") });
   }
 
-  private async openSession(user: UserView): Promise<NewSession> {
+  private async openSession(user: UserView, endsAt?: number): Promise<NewSession> {
     const token = randomBytes(32).toString("base64url");
     const now = this.clock();
-    const expiresAt = now + this.ttl;
+    const expiresAt = endsAt ?? now + this.ttl;
     await this.options.store.createSession({
       tokenHash: sessionHash(token),
       userId: user.id,

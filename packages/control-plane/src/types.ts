@@ -13,6 +13,8 @@ export interface Organization {
   readonly id: string;
   readonly name: string;
   readonly slug: string;
+  /** True for a guest organization: a one-hour demo with fixed limits (ADR-022). */
+  readonly guest?: boolean;
 }
 
 export interface Project {
@@ -23,6 +25,8 @@ export interface Project {
   readonly failMode: "open" | "closed";
   readonly trustedProxyDepth: number;
   readonly configVersion: number;
+  /** Copied from the organization when the project is created. Never changes afterwards. */
+  readonly guest?: boolean;
 }
 
 export type KeyScope = "check" | "config:read";
@@ -94,6 +98,10 @@ export interface OutboxEntry {
 export class NotFoundError extends Error {}
 export class ForbiddenError extends Error {}
 export class ConflictError extends Error {}
+/** 403: this feature is switched off in a guest organization (members, rotation, live keys). */
+export class GuestBlockedError extends Error {}
+/** 403: a guest organization is at one of its fixed limits (projects, rules, keys, list entries). */
+export class GuestLimitError extends Error {}
 export class RateLimitedError extends Error {
   constructor(readonly retryAfterSeconds: number) {
     super("rate limited");

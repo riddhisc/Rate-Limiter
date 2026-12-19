@@ -70,7 +70,7 @@ const ms = (column: string): string => `round(extract(epoch FROM ${column}) * 10
 const at = (param: number): string => `to_timestamp($${String(param)}::float8 / 1000.0)`;
 
 const PROJECT_COLUMNS =
-  "id, org_id, slug, name, fail_mode, trusted_proxy_depth, config_version::float8 AS config_version";
+  "id, org_id, slug, name, fail_mode, trusted_proxy_depth, config_version::float8 AS config_version, is_demo";
 const KEY_COLUMNS = `id, org_id, project_id, prefix, secret_hash, to_jsonb(scopes) AS scopes, label, status,
   ${ms("rotating_until")} AS rotating_until, created_by, ${ms("created_at")} AS created_at,
   ${ms("revoked_at")} AS revoked_at`;
@@ -86,6 +86,7 @@ const toProject = (r: Row): Project => ({
   failMode: str(r, "fail_mode") === "closed" ? "closed" : "open",
   trustedProxyDepth: num(r, "trusted_proxy_depth"),
   configVersion: num(r, "config_version"),
+  ...(r.is_demo === true ? { guest: true } : {}),
 });
 
 const toKey = (r: Row): ApiKeyRecord => ({
@@ -207,11 +208,10 @@ export class PostgresControlStore implements ControlStore {
   async createOrg(userId: string, org: Organization): Promise<void> {
     await orConflict(
       this.scoped(org.id, userId, async (q) => {
-        await q.query("INSERT INTO organizations (id, name, slug) VALUES ($1::uuid, $2, $3)", [
-          org.id,
-          org.name,
-          org.slug,
-        ]);
+        await q.query(
+          "INSERT INTO organizations (id, name, slug, is_demo) VALUES ($1::uuid, $2, $3, $4)",
+          [org.id, org.name, org.slug, org.guest === true],
+        );
         await q.query(
           "INSERT INTO memberships (org_id, user_id, role, created_at) VALUES ($1::uuid, $2, 'owner', clock_timestamp())",
           [org.id, userId],
@@ -224,9 +224,14 @@ export class PostgresControlStore implements ControlStore {
   listOrgsForUser(userId: string): Promise<Organization[]> {
     return this.scoped(null, userId, async (q) => {
       const { rows } = await q.query(
-        "SELECT id, name, slug FROM organizations ORDER BY created_at, id",
+        "SELECT id, name, slug, is_demo FROM organizations ORDER BY created_at, id",
       );
-      return rows.map((r) => ({ id: str(r, "id"), name: str(r, "name"), slug: str(r, "slug") }));
+      return rows.map((r) => ({
+        id: str(r, "id"),
+        name: str(r, "name"),
+        slug: str(r, "slug"),
+        ...(r.is_demo === true ? { guest: true } : {}),
+      }));
     });
   }
 
@@ -261,6 +266,45 @@ export class PostgresControlStore implements ControlStore {
     });
   }
 
+  isGuestOrg(orgId: string): Promise<boolean> {
+    return this.scoped(orgId, null, async (q) => {
+      const { rows } = await q.query("SELECT is_demo FROM organizations WHERE id = $1::uuid", [
+        orgId,
+      ]);
+      return rows[0]?.is_demo === true;
+    });
+  }
+
+  async systemGuestOrgsOf(
+    userIds: readonly string[],
+  ): Promise<{ orgId: string; userId: string }[]> {
+    if (userIds.length === 0) return [];
+    const { rows } = await this.options.system.query(
+      `SELECT m.org_id, m.user_id FROM memberships m
+       JOIN organizations o ON o.id = m.org_id
+       WHERE o.is_demo AND m.user_id = ANY($1::text[])`,
+      [userIds],
+    );
+    return rows.map((r) => ({ orgId: str(r, "org_id"), userId: str(r, "user_id") }));
+  }
+
+  async systemDeleteGuestOrg(orgId: string): Promise<boolean> {
+    if (!UUID.test(orgId)) return false;
+    // delete_guest_org() is the safety catch: it refuses (false) for an organization that is not a guest.
+    const { rows } = await this.options.system.query("SELECT delete_guest_org($1::uuid) AS gone", [
+      orgId,
+    ]);
+    return rows[0]?.gone === true;
+  }
+
+  async systemCountGuestOrgs(): Promise<number> {
+    const { rows } = await this.options.system.query(
+      "SELECT count(*)::int AS n FROM organizations WHERE is_demo",
+      [],
+    );
+    return rows[0] === undefined ? 0 : num(rows[0], "n");
+  }
+
   listMembers(orgId: string): Promise<{ userId: string; role: Role }[]> {
     return this.scoped(orgId, null, async (q) => {
       const { rows } = await q.query(
@@ -276,9 +320,18 @@ export class PostgresControlStore implements ControlStore {
     return orConflict(
       this.scoped(p.orgId, null, async (q) => {
         await q.query(
-          `INSERT INTO projects (id, org_id, slug, name, fail_mode, trusted_proxy_depth, config_version, created_at)
-           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, clock_timestamp())`,
-          [p.id, p.orgId, p.slug, p.name, p.failMode, p.trustedProxyDepth, p.configVersion],
+          `INSERT INTO projects (id, org_id, slug, name, fail_mode, trusted_proxy_depth, config_version, created_at, is_demo)
+           VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, clock_timestamp(), $8)`,
+          [
+            p.id,
+            p.orgId,
+            p.slug,
+            p.name,
+            p.failMode,
+            p.trustedProxyDepth,
+            p.configVersion,
+            p.guest === true,
+          ],
         );
       }),
       "project slug taken",

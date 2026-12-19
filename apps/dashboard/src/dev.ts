@@ -2,6 +2,7 @@
 // and lost when you stop it. Run: pnpm --filter @gatekeeper/dashboard dev:memory
 import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
 import { createApp } from "./app.js";
+import { reapGuests } from "./guest.js";
 import { MemoryAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 import { createMailer } from "./mailer.js";
@@ -26,7 +27,18 @@ const auth = new AuthService({
   mfa: mfaKeys.box,
   baseUrl: `http://localhost:${String(port)}`,
 });
-const server = createApp({ cp, auth, secureCookies: false, requireVerifiedEmail: false });
+const server = createApp({
+  cp,
+  auth,
+  secureCookies: false,
+  requireVerifiedEmail: false,
+  demo: {},
+});
+setInterval(() => {
+  reapGuests({ auth, cp }).catch((error: unknown) => {
+    console.warn("[guests]", error);
+  });
+}, 60_000).unref();
 server.listen(port, "127.0.0.1", () => {
   console.log(
     `Gatekeeper dashboard (in-memory, nothing is saved): http://localhost:${String(port)}`,

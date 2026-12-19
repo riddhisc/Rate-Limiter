@@ -6,6 +6,7 @@ import pg from "pg";
 import { createApp } from "./app.js";
 import { PostgresAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
+import { reapGuests } from "./guest.js";
 import { IoRedisClient } from "./ioredis-client.js";
 import { createMailer, isProduction } from "./mailer.js";
 import { loadSecretBox } from "./mfa-crypto.js";
@@ -51,7 +52,11 @@ const auth = new AuthService({
   ...(origin === undefined || origin === "" ? {} : { baseUrl: origin }),
 });
 
+// Guest sessions (ADR-022) are off unless DEMO_ENABLED=true. The cap is the most guest organizations
+// that may exist at once; past it a visitor is told the demo is full.
+const demoEnabled = process.env.DEMO_ENABLED === "true";
 const server = createApp({
+  ...(demoEnabled ? { demo: { maxGuests: Number(process.env.DEMO_MAX_GUESTS ?? 40) } } : {}),
   cp,
   auth,
   ...(origin === undefined || origin === "" ? {} : { origin }),
@@ -70,6 +75,8 @@ const every = (ms: number, name: string, job: () => Promise<unknown>): void => {
 every(5_000, "outbox", () => cp.flush(null));
 every(60_000, "rotations", () => cp.systemFinalizeRotations());
 every(3_600_000, "sessions", () => auth.sweepExpired());
+// Runs even when guest mode is off, so guests from an earlier run are still cleaned up.
+every(60_000, "guests", () => reapGuests({ auth, cp }));
 
 const port = Number(process.env.PORT ?? 3002);
 server.listen(port, () => {

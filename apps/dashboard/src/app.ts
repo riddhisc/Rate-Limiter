@@ -4,6 +4,9 @@ import { isIP } from "node:net";
 import {
   ConflictError,
   ForbiddenError,
+  GUEST_LIMITS,
+  GuestBlockedError,
+  GuestLimitError,
   IdempotencyConflictError,
   NotFoundError,
   PreconditionFailedError,
@@ -17,6 +20,7 @@ import {
 } from "@gatekeeper/control-plane";
 import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
+import { seedGuestWorkspace } from "./guest.js";
 import { GateFullError, SerialGate } from "./serial-gate.js";
 import {
   InvalidCredentialsError,
@@ -53,6 +57,13 @@ export interface AppOptions {
   readonly guessQueueMaxAccounts?: number;
   /** Waits for a number of milliseconds. Replaceable so tests need not wait. */
   readonly sleep?: (ms: number) => Promise<void>;
+  /** Guest organizations (ADR-022). Without this the guest routes answer 404 and nobody can start one. */
+  readonly demo?: {
+    /** Guest organizations that may exist at once. Beyond this: "the demo is full". Default 40. */
+    readonly maxGuests?: number;
+    /** Guest sessions one address (an IPv6 /64 counts as one) may start per hour. Default 3. */
+    readonly startsPerHour?: number;
+  };
 }
 
 interface Ctx {
@@ -77,6 +88,7 @@ interface Result {
 type Handler = (ctx: Ctx) => Promise<Result>;
 interface Route {
   readonly method: string;
+  readonly path: string;
   readonly segments: readonly string[];
   readonly handler: Handler;
   readonly open: boolean;
@@ -118,6 +130,22 @@ const OPEN_BODY_MAX = 8 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ROLES: readonly string[] = ["owner", "admin", "viewer"];
 const PATTERNS: readonly string[] = ["steady", "burst", "attack"];
+
+/**
+ * Routes a guest session may not call (ADR-022): second-factor settings, anything that sends an
+ * email, adding people, and making more organizations. Checked in one place before any handler runs.
+ * Rotating keys, live keys and member changes are refused again inside the control plane.
+ */
+export const GUEST_BLOCKED_ROUTES: ReadonlySet<string> = new Set([
+  "POST /api/mfa/setup",
+  "POST /api/mfa/enable",
+  "POST /api/mfa/disable",
+  "POST /api/mfa/recovery-codes",
+  "POST /api/auth/resend-verification",
+  "POST /api/orgs",
+  "PUT /api/orgs/:org/members/:user",
+  "DELETE /api/orgs/:org/members/:user",
+]);
 
 class HttpProblem extends Error {
   constructor(
@@ -282,6 +310,11 @@ export function createApp(options: AppOptions): Server {
   const mailByEmail = new AttemptLimiter(3, 3_600_000, clock);
   const tokenByAddress = new AttemptLimiter(20, 10 * 60_000, clock);
   const requireVerified = options.requireVerifiedEmail ?? true;
+  // Guest sessions: starts per address, and one start at a time so the cap cannot be overshot.
+  const demo = options.demo;
+  const maxGuests = demo?.maxGuests ?? 40;
+  const guestStarts = new AttemptLimiter(demo?.startsPerHour ?? 3, 3_600_000, clock);
+  let startQueue: Promise<unknown> = Promise.resolve();
   const settle =
     options.settle ??
     ((work: Promise<void>): void => {
@@ -293,7 +326,13 @@ export function createApp(options: AppOptions): Server {
   const pages = loadPages();
   const routes: Route[] = [];
   const route = (method: string, path: string, handler: Handler, open = false): void => {
-    routes.push({ method, segments: path.split("/").filter((s) => s !== ""), handler, open });
+    routes.push({
+      method,
+      path,
+      segments: path.split("/").filter((s) => s !== ""),
+      handler,
+      open,
+    });
   };
 
   const actor = (ctx: Ctx): Actor => {
@@ -519,6 +558,58 @@ export function createApp(options: AppOptions): Server {
     return Promise.resolve(json(202, { ok: true }));
   });
 
+  // ---- guest sessions (ADR-022) ------------------------------------------------------------
+  route(
+    "GET",
+    "/api/demo",
+    () =>
+      Promise.resolve(
+        json(200, {
+          enabled: demo !== undefined,
+          limits: {
+            projects: GUEST_LIMITS.projects,
+            rules: GUEST_LIMITS.rules,
+            keys: GUEST_LIMITS.keys,
+            listEntries: GUEST_LIMITS.listEntries,
+            minutes: GUEST_LIMITS.sessionMs / 60_000,
+          },
+        }),
+      ),
+    true,
+  );
+
+  route(
+    "POST",
+    "/api/demo/start",
+    (ctx) => {
+      if (demo === undefined) throw new HttpProblem(404, "not_found", "not found");
+      throttle(ctx.ipKey, guestStarts);
+      const run = async (): Promise<Result> => {
+        throttle(ctx.ipKey, guestStarts); // checked again once it is this request's turn
+        if ((await cp.systemCountGuestOrgs()) >= maxGuests)
+          throw new HttpProblem(
+            503,
+            "demo_full",
+            "The demo is full right now. Try again in a few minutes.",
+            {},
+            { "retry-after": "300" },
+          );
+        guestStarts.record(ctx.ipKey);
+        const session = await auth.startGuest(GUEST_LIMITS.sessionMs);
+        const { org, project } = await seedGuestWorkspace(cp, session.user.id, ctx.ip);
+        return json(
+          201,
+          { user: session.user, org, project, expiresAt: session.expiresAt },
+          { "set-cookie": cookie(session.token, session.expiresAt), "cache-control": "no-store" },
+        );
+      };
+      const turn = startQueue.then(run, run);
+      startQueue = turn.catch(() => undefined);
+      return turn;
+    },
+    true,
+  );
+
   route("POST", "/api/auth/logout", async (ctx) => {
     await auth.logout(ctx.token);
     return json(200, { ok: true }, { "set-cookie": cookie("", null) });
@@ -580,6 +671,9 @@ export function createApp(options: AppOptions): Server {
 
   // ---- organizations and members -----------------------------------------------------------
   route("POST", "/api/orgs", async (ctx) => {
+    // Normally unreachable (blocked for guests before this runs); kept as a second lock.
+    if (ctx.user.guest !== undefined)
+      throw new HttpProblem(403, "guest_not_allowed", "not available in a guest session");
     if (requireVerified && !ctx.user.emailVerified)
       throw new HttpProblem(403, "email_not_verified", "confirm your email address first");
     const b = obj(ctx.body);
@@ -764,6 +858,9 @@ export function createApp(options: AppOptions): Server {
       return new HttpProblem(403, "verification_failed", error.message);
     if (error instanceof MfaUnavailableError)
       return new HttpProblem(503, "mfa_unavailable", error.message);
+    if (error instanceof GuestBlockedError)
+      return new HttpProblem(403, "guest_not_allowed", error.message);
+    if (error instanceof GuestLimitError) return new HttpProblem(403, "guest_limit", error.message);
     if (error instanceof ForbiddenError)
       return new HttpProblem(403, "forbidden", "you do not have access to do that");
     if (error instanceof NotFoundError) return new HttpProblem(404, "not_found", "not found");
@@ -880,6 +977,11 @@ export function createApp(options: AppOptions): Server {
       if (!matched.route.open) {
         user = await auth.authenticate(token);
         if (user === null) throw new HttpProblem(401, "unauthenticated", "sign in first");
+        if (
+          user.guest !== undefined &&
+          GUEST_BLOCKED_ROUTES.has(`${matched.route.method} ${matched.route.path}`)
+        )
+          throw new HttpProblem(403, "guest_not_allowed", "not available in a guest session");
       }
       const body = unsafe
         ? await readBody(req, matched.route.open ? OPEN_BODY_MAX : MAX_BODY)

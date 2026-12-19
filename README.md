@@ -10,7 +10,7 @@ Your app asks one question per request, "should this go through?", and gets `all
 | | |
 |---|---|
 | **Live site, demo and rule simulator** | https://riddhisc.github.io/Rate-Limiter/ |
-| **API reference (Swagger)** | https://gatekeeper-api-f0xw.onrender.com/docs |
+| **API reference** | https://riddhisc.github.io/Rate-Limiter/api-docs.html (fallback: https://gatekeeper-api-f0xw.onrender.com/docs) |
 
 > The demo API runs on free hosting that sleeps when idle. The first request after a quiet spell can take about a minute.
 
@@ -235,12 +235,12 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 | Area | Test files | What they prove |
 |---|---|---|
 | `packages/core` | 6 | Lua and TypeScript algorithms agree (property tests), keys, live config |
-| `packages/control-plane` | 3 | Rule versioning, key lifecycle, cross-tenant access matrix |
+| `packages/control-plane` | 4 | Rule versioning, key lifecycle, cross-tenant access matrix |
 | `packages/sdk-js` | 4 | Timeouts, circuit breaker, fallback limiter, adapters |
 | `packages/cli` | 1 | The command line tool |
-| `apps/api` | 9 | Auth, rule matching, lists, check service, challenge flow, ops endpoints |
+| `apps/api` | 11 | Auth, rule matching, lists, check service, challenge flow, ops endpoints, the OpenAPI snapshot and CORS |
 | `apps/worker` | 3 | Rollups and alert evaluation against a real Redis |
-| `apps/dashboard` | 10 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
+| `apps/dashboard` | 11 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and real Redis, including killing the API mid-run |
 

@@ -42,6 +42,8 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 | `POST /api/auth/signup` | Create an account with `{ email, password }`. Always answers 202 "check your email" and opens no session, whether or not the address is already registered (an existing owner gets an "already registered" email instead). Bad input is still 400 | none |
 | `POST /api/auth/login` | Sign in with `{ email, password }`. An account without two-step sign-in gets `{ user }` and the session cookie. With it on, a correct password gets `200 { mfaRequired: true, challenge }` and **no cookie** (see "Two-step sign-in") | none |
 | `POST /api/auth/login/mfa` | Second step: `{ challenge, code }` or `{ challenge, recoveryCode }`. On success `{ user }` and the session cookie. Every failure is `401 invalid_code` | none |
+| `GET /api/demo` | Whether guest sessions are on, and their fixed limits (see "Guest sessions") | none |
+| `POST /api/demo/start` | Start a one-hour guest session: creates a guest account, one organization, one project and three sample rules, and sets the session cookie. `201 { user, org, project, expiresAt }`. `429` after 3 starts an hour from one address, `503 demo_full` when too many guests exist, `404` when guest mode is off. Body is ignored and limited to 8 KB | none |
 | `POST /api/auth/logout` | Sign out | none |
 | `POST /api/auth/forgot` | Email a reset link (always answers 202, for any address) | none |
 | `POST /api/auth/reset` | Set a new password with `{ token, password }`; ends all sessions | none |
@@ -75,6 +77,12 @@ Optional per account (turn it on from the Account security screen, or the routes
 3. Failed codes are limited per account and address (10 per 10 minutes, then `429` with `Retry-After`), count toward the 50-per-hour all-addresses cap, and wait in the same one-at-a-time queue as password checks.
 
 The settings routes (`/api/mfa/*`) need the session cookie and the current password. Wrong passwords or codes there are `403 verification_failed` (it does not say which was wrong) and are limited to 10 per 10 minutes per account. Without `MFA_ENCRYPTION_KEY` configured they answer `503 mfa_unavailable`, and an MFA account cannot sign in on its password alone. A password reset ends all sessions and does not turn MFA off.
+
+## Guest sessions
+
+`POST /api/demo/start` gives anyone a private workspace for one hour, with no sign-up (ADR-022). A guest is an account with `user.guest.expiresAt` set in `GET /api/me`; its session ends at that moment, and a clean-up job then deletes the account, its organization and everything in it, and the Redis keys of its projects.
+
+Fixed limits for a guest organization: **3 projects, 10 rules, 5 active keys and 50 list entries.** Rules: window at most 1 hour, at most 1000 requests per window, no monthly quota, no plans. Over a limit: `403 guest_limit`. Not available to a guest (`403 guest_not_allowed`): `POST /api/orgs`, `PUT` and `DELETE /api/orgs/:org/members/:user`, `POST /api/mfa/*`, `POST /api/auth/resend-verification`, live keys (guests get `gk_test_` keys) and key rotation. A guest account has no password and no mailbox: `POST /api/auth/login` for its address is always `401`, and no email is ever sent to it.
 
 ## Not built yet
 

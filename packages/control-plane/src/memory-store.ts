@@ -104,6 +104,28 @@ export class MemoryControlStore implements ControlStore {
     this.must(orgId).members.delete(userId);
     return Promise.resolve();
   }
+  isGuestOrg(orgId: string): Promise<boolean> {
+    return Promise.resolve(this.orgs.get(orgId)?.guest === true);
+  }
+  systemGuestOrgsOf(userIds: readonly string[]): Promise<{ orgId: string; userId: string }[]> {
+    const out: { orgId: string; userId: string }[] = [];
+    for (const [orgId, d] of this.data) {
+      if (this.orgs.get(orgId)?.guest !== true) continue;
+      for (const userId of userIds) if (d.members.has(userId)) out.push({ orgId, userId });
+    }
+    return Promise.resolve(out);
+  }
+  systemDeleteGuestOrg(orgId: string): Promise<boolean> {
+    if (this.orgs.get(orgId)?.guest !== true) return Promise.resolve(false);
+    this.orgs.delete(orgId);
+    this.data.delete(orgId);
+    for (let i = this.outbox.length - 1; i >= 0; i -= 1)
+      if (this.outbox[i]?.orgId === orgId) this.outbox.splice(i, 1);
+    return Promise.resolve(true);
+  }
+  systemCountGuestOrgs(): Promise<number> {
+    return Promise.resolve([...this.orgs.values()].filter((o) => o.guest === true).length);
+  }
   listMembers(orgId: string): Promise<{ userId: string; role: Role }[]> {
     return Promise.resolve(
       [...this.must(orgId).members].map(([userId, role]) => ({ userId, role })),
