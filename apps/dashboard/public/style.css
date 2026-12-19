@@ -337,11 +337,13 @@ ol.steps p {
   color: var(--accent-text, #fff);
   font-weight: 700;
 }
-ol.plain {
+ol.plain,
+ul.plain {
   margin: 0 0 12px;
   padding-left: 20px;
 }
-ol.plain li {
+ol.plain li,
+ul.plain li {
   margin-bottom: 6px;
 }
 pre.code {
@@ -358,4 +360,23 @@ pre.code {
 }
 .card {
   overflow-x: auto;
+}
+.guest-banner {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 24px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--line);
+}
+.guest-banner .grow {
+  flex: 1;
+}
+button.big,
+.big {
+  font-size: 16px;
 }
