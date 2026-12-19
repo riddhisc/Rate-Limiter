@@ -58,6 +58,10 @@ const service = new CheckService({
   challengeSecret: requireEnv("CHALLENGE_SECRET"),
   metrics,
   events: new StreamEventPublisher(redis, metrics),
+  guestCeiling: {
+    limit: Number(process.env.GUEST_CEILING_PER_MINUTE ?? 600),
+    windowMs: 60_000,
+  },
 });
 
 const auth = new KeyAuthenticator({ redis, pepper: requireEnv("KEY_PEPPER") });
