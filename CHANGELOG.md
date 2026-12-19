@@ -25,6 +25,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 - `GET /api/me` now also returns `mfaEnabled`. A login for an account that has two-step sign-in on answers `200 { mfaRequired, challenge }` with no cookie instead of opening a session; accounts without it are unchanged.
 
 ### Documentation
+- "How it runs: what lives where" in `README.md`, `docs/APPLICATION-GUIDE.md` and `site/architecture.html` (with an inline diagram): the site on GitHub Pages as the only shared link, the API and the dashboard on Render's free tier, Redis, Postgres and email, what each holds and what to expect (cold starts, per-process throttles, the free database). `docs/SECURITY-SUMMARY.md` and `docs/INTERVIEW-NOTES.md` now cover guest sessions and the one-front-door design with their trade-offs, and the "not yet verified" lines match the real state (the dashboard is deployed; real email and a real authenticator app are not checked). `scripts/check-docs-facts.mjs` fails when one of the three architecture pages loses the section or the README contents link.
 - Added `docs/SECURITY-SUMMARY.md` (what is protected, accepted and not built, each with the test or check behind it) and `docs/INTERVIEW-NOTES.md` (talking points with the trade-offs stated plainly).
 - The test tables in the README and the application guide now count test files instead of quoting test totals that had drifted apart, and `scripts/check-docs-facts.mjs` (part of `pnpm lint`) fails when the ADR count on the site or those tables no longer match the repository.
 

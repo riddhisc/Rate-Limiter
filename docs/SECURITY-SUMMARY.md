@@ -35,6 +35,8 @@ Nothing here is a claim of "secure". Each line names the test or check that back
 | Second-factor secrets are encrypted (AES-256-GCM) and sit behind the auth role; the server refuses to start in production without a valid key | `mfa-crypto.test.ts`; "tenant role denied" and "auth role can store second-factor data" in `postgres.test.ts` |
 | The session cookie is `__Host-` prefixed over https, cross-site writes are refused, and a write with a session cookie but no `Origin` or `Sec-Fetch-Site` is refused | "request safety" in `app.test.ts` |
 | The session is checked before a body is read; routes without a session take at most 8 KB | "signs the caller in before reading a body" in `app.test.ts` |
+| Guest sessions (ADR-022): no password, no mailbox, one hour; fixed limits on projects, rules, keys, list entries and rule windows; no invites, live keys, key rotation, email or two-step set-up; a guest organization can never change its guest flag; only an expired guest can be deleted by the account role | `apps/dashboard/src/guest-http-suite.ts` (run in memory and on Postgres), `packages/control-plane/src/guest.test.ts`, and the row-level security and `delete_guest_org` tests in `postgres.test.ts` |
+| Guest traffic on the API shares one ceiling, applied after a rule matches, so guests cannot use up the API for everyone | `apps/api/src/guest-ceiling.test.ts` |
 
 ### Build, release and deployment
 
@@ -58,6 +60,8 @@ These are choices made on purpose, with their cost. Each has a longer entry in t
 - **Mail can be triggered by a stranger.** Each mailbox is capped at 3 emails an hour, so the worst case is a few unwanted emails and a delayed reset mail.
 - **Sign-up timing is equalised, not proven equal.** One hash and one insert attempt happen for new and taken addresses alike; the difference between the two database paths is small and has not been measured.
 - **One audit exception is ignored on purpose:** the zod advisory `GHSA-mrhx-c7xc-m3w5`, because request bodies are capped well below the size that triggers it. Migrating to zod 4 removes it.
+- **Guest limits are partly per process.** The three starts an hour per address and the start queue are counted in memory in each dashboard process; the cap on guest organizations at once comes from the database. One guest can use up the shared API ceiling for all guests, and a guest key can keep working for up to a minute (the clean-up interval) plus the key cache time after the hour ends.
+- **The free servers sleep.** The first visit after a quiet spell takes about a minute. That is shown on the site on purpose and is a cost choice, not a security one.
 - **Bans live in Redis.** If the free demo Redis loses its data, bans reset.
 - **The demo API key is public on purpose.** It can only call the rate-limited `demo` project.
 
@@ -70,8 +74,8 @@ These are choices made on purpose, with their cost. Each has a longer entry in t
 
 ## Not yet verified in practice
 
-- **Two-step sign-in has not been tried with a real authenticator app** (such as Google Authenticator or Authy), and `MFA_ENCRYPTION_KEY` has not been set on Render. The codes are checked against the RFC vectors and the screens were driven in a headless browser, not a phone.
-- **The dashboard has not been deployed for real.** The image builds and boots in CI; the Render deploy, with real email through Resend, has not been run.
+- **Two-step sign-in is built, and has not been tried with a real authenticator app** (such as Google Authenticator or Authy) in this repository's records. The codes are checked against the RFC vectors and the screens were driven in a headless browser, not a phone. The Blueprint has Render generate `MFA_ENCRYPTION_KEY`; keep a copy in a password manager.
+- **The dashboard is deployed on Render, but not everything on it has been checked there.** Real email only reaches the account owner until a domain is verified. The guest flow, the clean-up job and the database migration for guests (0008) have been run in tests on a real Postgres (with a fake Redis publisher) and the guest flow in a headless browser, not on the live servers.
 - **npm trusted publishing (no stored token) has not been used for a release.** The first release, 0.1.0, used a token. The workflow supports both; the switch is described in [runbooks/publish-npm.md](runbooks/publish-npm.md).
 - **Redis integration tests need Docker or a Redis.** They run in CI; on a machine without them they are skipped or fail at setup.
 
