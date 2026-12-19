@@ -80,6 +80,11 @@ services:
       # The exact public address, for example https://gatekeeper-dashboard.onrender.com
       - key: DASHBOARD_ORIGIN
         sync: false
+      # Guest sessions: "Try the live dashboard" (ADR-022). Remove or set to "false" to switch off.
+      - key: DEMO_ENABLED
+        value: "true"
+      - key: DEMO_MAX_GUESTS
+        value: "40"
       - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM

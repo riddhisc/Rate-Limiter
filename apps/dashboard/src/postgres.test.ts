@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ControlPlane, PostgresControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { createApp } from "./app.js";
+import { describeGuestHttp } from "./guest-http-suite.js";
 import { describeMfaStore } from "./mfa-store-contract.js";
 import { describeMfaHttp } from "./mfa-http-suite.js";
 import { PostgresAuthStore } from "./auth-store.js";
@@ -113,7 +114,6 @@ suite("dashboard on a real Postgres", () => {
     expect(as("UPDATE users SET email = 'x'")).toMatch(/permission denied/);
     expect(as("UPDATE users SET id = 'x'")).toMatch(/permission denied/);
     expect(as("UPDATE email_tokens SET user_id = 'x'")).toMatch(/permission denied/);
-    expect(as("DELETE FROM users")).toMatch(/permission denied/);
     expect(as("UPDATE sessions SET user_id = 'x'")).toMatch(/permission denied/);
     expect(as("SELECT * FROM api_keys")).toMatch(/permission denied/);
     expect(as("SELECT * FROM memberships")).toMatch(/permission denied/);
@@ -127,7 +127,6 @@ suite("dashboard on a real Postgres", () => {
     expect(as("UPDATE user_mfa SET user_id = 'x'")).toMatch(/permission denied/);
     expect(as("UPDATE mfa_recovery_codes SET user_id = 'x'")).toMatch(/permission denied/);
     expect(as("UPDATE mfa_recovery_codes SET code_hash = 'x'")).toMatch(/permission denied/);
-    expect(as("DELETE FROM users")).toMatch(/permission denied/);
     expect(
       as(
         "INSERT INTO user_mfa (user_id, secret_ciphertext, key_version) VALUES ('nobody', 'x', 0)",
@@ -141,6 +140,97 @@ suite("dashboard on a real Postgres", () => {
   });
 
   describeMfaStore("postgres store", () => new PostgresAuthStore(toSqlPool(pool)));
+
+  // Guest organizations over HTTP on the real database. Each test starts from no guests and no
+  // leftovers: guest organizations go through delete_guest_org(), the way the clean-up job does it.
+  describeGuestHttp("postgres stores", () => {
+    psql(url, "SELECT delete_guest_org(id) FROM organizations WHERE is_demo");
+    psql(url, "DELETE FROM users");
+    const sql = toSqlPool(pool);
+    return {
+      auth: new PostgresAuthStore(sql),
+      control: new PostgresControlStore({ pool: sql, system: sql }),
+    };
+  });
+
+  it("the auth role may delete only guests whose hour is up (row level security)", () => {
+    psql(url, "SELECT delete_guest_org(id) FROM organizations WHERE is_demo");
+    psql(url, "DELETE FROM users");
+    psql(
+      url,
+      `INSERT INTO users (id, email, password_hash, is_demo, demo_expires_at) VALUES
+         ('g-old', 'g-old@guest.invalid', '!', true, now() - interval '1 minute'),
+         ('g-new', 'g-new@guest.invalid', '!', true, now() + interval '1 hour')`,
+    );
+    psql(
+      url,
+      "INSERT INTO users (id, email, password_hash) VALUES ('real', 'real@example.com', 'h')",
+    );
+    const as = (sql: string): string =>
+      psql(url, `SET ROLE gatekeeper_auth; ${sql}`)
+        .replace(/SET\n?/g, "")
+        .trim();
+    // a plain DELETE matches nothing it is not allowed to remove: only the expired guest goes
+    as("DELETE FROM users");
+    expect(psql(url, "SELECT string_agg(id, ',' ORDER BY id) FROM users")).toBe("g-new,real");
+    expect(as("DELETE FROM users WHERE id = 'real'")).not.toMatch(/ERROR/);
+    expect(psql(url, "SELECT count(*) FROM users WHERE id = 'real'")).toBe("1");
+    // the demo flag and expiry stay a pair
+    expect(
+      failure(
+        url,
+        "INSERT INTO users (id, email, password_hash, is_demo) VALUES ('x','x@y.zz','h',true)",
+      ),
+    ).toMatch(/check constraint/);
+    expect(
+      failure(url, "SET ROLE gatekeeper_auth; UPDATE users SET is_demo = true WHERE id = 'real'"),
+    ).toMatch(/permission denied/);
+  });
+
+  it("the guest flag of an organization or project cannot be switched off, and audit rows of real organizations stay", () => {
+    const org =
+      psql(
+        url,
+        "INSERT INTO organizations (name, slug, is_demo) VALUES ('G', 'guest-flag-1', true) RETURNING id",
+      ).split("\n")[0] ?? "";
+    expect(failure(url, `UPDATE organizations SET is_demo = false WHERE id = '${org}'`)).toMatch(
+      /is_demo cannot be changed/,
+    );
+    const real =
+      psql(
+        url,
+        "INSERT INTO organizations (name, slug) VALUES ('R', 'real-flag-1') RETURNING id",
+      ).split("\n")[0] ?? "";
+    expect(failure(url, `UPDATE organizations SET is_demo = true WHERE id = '${real}'`)).toMatch(
+      /is_demo cannot be changed/,
+    );
+    psql(
+      url,
+      `INSERT INTO audit_log (org_id, actor_id, action, target_type, target_id) VALUES ('${real}', 'u', 'a', 't', 'x'), ('${org}', 'u', 'a', 't', 'x')`,
+    );
+    // a real organization's audit log cannot be deleted, not even by the owner; a guest's can
+    expect(failure(url, `DELETE FROM audit_log WHERE org_id = '${real}'`)).toMatch(/append-only/);
+    expect(failure(url, `UPDATE audit_log SET action = 'b' WHERE org_id = '${org}'`)).toMatch(
+      /append-only/,
+    );
+    expect(
+      failure(
+        url,
+        `SELECT delete_guest_org('${real}')::text; DELETE FROM audit_log WHERE org_id = '${real}'`,
+      ),
+    ).toMatch(/append-only/);
+    expect(psql(url, `SELECT delete_guest_org('${real}')`)).toBe("f");
+    expect(psql(url, `SELECT delete_guest_org('${org}')`)).toBe("t");
+    expect(psql(url, `SELECT count(*) FROM audit_log WHERE org_id = '${real}'`)).toBe("1");
+    expect(psql(url, `SELECT count(*) FROM organizations WHERE id IN ('${org}')`)).toBe("0");
+    // no application role may call it or delete audit rows
+    expect(failure(url, `SET ROLE gatekeeper_app; SELECT delete_guest_org('${org}')`)).toMatch(
+      /permission denied/,
+    );
+    expect(failure(url, `SET ROLE gatekeeper_app; DELETE FROM audit_log`)).toMatch(
+      /permission denied/,
+    );
+  });
   // The same two-step sign-in suite over HTTP, on the real database. Accounts are cleared first so
   // each test can reuse its email addresses.
   describeMfaHttp("postgres store", () => {
