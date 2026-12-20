@@ -3,7 +3,7 @@
 const root = document.getElementById("app");
 const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false, guestEnded: false };
 let guestTimer = null;
-const SITE_URL = "https://riddhisc.github.io/Rate-Limiter/";
+const SITE_URL = "https://gatekeeper.riddhichavan.com/";
 const API_URL = "https://gatekeeper-api-f0xw.onrender.com";
 
 class ApiError extends Error {

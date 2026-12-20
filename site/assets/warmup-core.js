@@ -4,7 +4,7 @@
 
 export const SERVICES = [
   { id: "api", name: "API", origin: "https://gatekeeper-api-f0xw.onrender.com" },
-  { id: "dashboard", name: "Dashboard", origin: "https://gatekeeper-dashboard.onrender.com" },
+  { id: "dashboard", name: "Dashboard", origin: "https://gatekeeper-app.riddhichavan.com" },
 ];
 
 export const BUDGET_MS = 90000; // stop trying after this long

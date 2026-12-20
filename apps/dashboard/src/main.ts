@@ -12,6 +12,7 @@ import { createMailer, isProduction } from "./mailer.js";
 import { loadSecretBox } from "./mfa-crypto.js";
 import { migrate, migrationsDir } from "./migrate.js";
 import { toSqlPool } from "./pg-adapter.js";
+import { canonicalOrigin, parseOrigins } from "./origins.js";
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -36,9 +37,12 @@ const cp = new ControlPlane({
   publisher: new RedisDataPlanePublisher(new IoRedisClient(redis)),
   pepper: requireEnv("KEY_PEPPER"),
 });
-const origin = process.env.DASHBOARD_ORIGIN;
+// One address, or a short comma-separated list while the dashboard answers on two (origins.ts).
+// The first entry is the one used in emailed links.
+const origins = parseOrigins(process.env.DASHBOARD_ORIGIN, isProduction(process.env));
+const origin = canonicalOrigin(origins);
 // Emailed links need the public address; in production the server also needs a real email sender.
-if (isProduction(process.env) && (origin === undefined || origin === ""))
+if (isProduction(process.env) && origin === undefined)
   throw new Error("missing required env var DASHBOARD_ORIGIN (used in emailed links)");
 const mailer = createMailer(process.env); // throws in production without RESEND_API_KEY
 // Throws in production without a valid MFA_ENCRYPTION_KEY, so a server that cannot protect second
@@ -49,7 +53,7 @@ const auth = new AuthService({
   store: new PostgresAuthStore(toSqlPool(appPool), "gatekeeper_auth"),
   mailer,
   mfa: mfaKeys.box,
-  ...(origin === undefined || origin === "" ? {} : { baseUrl: origin }),
+  ...(origin === undefined ? {} : { baseUrl: origin }),
 });
 
 // Guest sessions (ADR-022) are off unless DEMO_ENABLED=true. The cap is the most guest organizations
@@ -59,7 +63,7 @@ const server = createApp({
   ...(demoEnabled ? { demo: { maxGuests: Number(process.env.DEMO_MAX_GUESTS ?? 40) } } : {}),
   cp,
   auth,
-  ...(origin === undefined || origin === "" ? {} : { origin }),
+  ...(origins.length === 0 ? {} : { origins }),
   secureCookies: process.env.COOKIE_SECURE !== "false",
   trustedProxyDepth: Number(process.env.TRUSTED_PROXY_DEPTH ?? 0),
   requireVerifiedEmail: process.env.REQUIRE_VERIFIED_EMAIL !== "false",

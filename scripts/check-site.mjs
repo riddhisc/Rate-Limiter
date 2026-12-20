@@ -16,16 +16,20 @@ const pages = readdirSync(siteDir).filter((f) => f.endsWith(".html"));
 const problems = [];
 
 // The one content security policy every page carries (a meta tag: GitHub Pages cannot send headers).
-// connect-src lists exactly the two live services; there is no 'self' because no page fetches its own files.
+// connect-src lists exactly the API and the dashboard origins (the new domain and the old address for the
+// rollback window); there is no 'self' because no page fetches its own files.
 const API_ORIGIN = "https://gatekeeper-api-f0xw.onrender.com";
-const DASHBOARD_ORIGIN = "https://gatekeeper-dashboard.onrender.com";
+// The dashboard is served from its own domain. The old onrender.com address stays in connect-src
+// only for the rollback window (docs/runbooks/custom-domain.md); no page or script may use it.
+const DASHBOARD_ORIGIN = "https://gatekeeper-app.riddhichavan.com";
+const OLD_DASHBOARD_ORIGIN = "https://gatekeeper-dashboard.onrender.com";
 const CSP = [
   "default-src 'none'",
   "script-src 'self' 'inline-speculation-rules'",
   "style-src 'self'",
   "img-src 'self' data:",
   "media-src 'self'",
-  `connect-src ${API_ORIGIN} ${DASHBOARD_ORIGIN}`,
+  `connect-src ${API_ORIGIN} ${DASHBOARD_ORIGIN} ${OLD_DASHBOARD_ORIGIN}`,
   "base-uri 'none'",
   "form-action 'none'",
 ].join("; ");
@@ -47,6 +51,12 @@ for (const page of pages) {
   if (meta === null) problems.push(`${page}: no Content-Security-Policy meta tag`);
   else if (meta[1] !== CSP)
     problems.push(`${page}: the Content-Security-Policy differs from scripts/check-site.mjs`);
+  if (
+    html
+      .replace(/<meta\s+http-equiv="Content-Security-Policy"[^>]*>/, "")
+      .includes(OLD_DASHBOARD_ORIGIN)
+  )
+    problems.push(`${page}: links to the old dashboard address; use ${DASHBOARD_ORIGIN}`);
   if (/\sstyle="/.test(html))
     problems.push(`${page}: inline style attribute (blocked by the policy)`);
   if (/\son[a-z]+="/i.test(html))
@@ -74,8 +84,10 @@ for (const file of readdirSync(join(siteDir, "assets")).filter((f) => f.endsWith
     problems.push(`assets/${file}: writes HTML from a string; build elements with the DOM instead`);
   if (/style\s*=\s*["'\\]/.test(code) || /setAttribute\(\s*["']style/.test(code))
     problems.push(`assets/${file}: sets an inline style attribute (blocked by the policy)`);
+  if (code.includes(OLD_DASHBOARD_ORIGIN))
+    problems.push(`assets/${file}: uses the old dashboard address; use ${DASHBOARD_ORIGIN}`);
   for (const m of code.matchAll(/https:\/\/[a-z0-9.-]+\.onrender\.com/g))
-    if (![API_ORIGIN, DASHBOARD_ORIGIN].includes(m[0]))
+    if (m[0] !== API_ORIGIN)
       problems.push(`assets/${file}: talks to ${m[0]}, which the policy does not allow`);
 }
 
