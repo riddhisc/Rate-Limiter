@@ -44,3 +44,10 @@ export function canonicalOrigin(origins: readonly string[]): string | undefined 
 export function isAllowedOrigin(origins: readonly string[], origin: string): boolean {
   return origins.includes(origin);
 }
+
+/** One line for the start-up log: which origins may write. They are configuration, never shown to visitors. */
+export function allowedOriginsLine(list: readonly string[]): string {
+  return list.length === 0
+    ? "write origin check: no DASHBOARD_ORIGIN set, accepting only the request's own host"
+    : `write origin check: accepting ${list.join(", ")}`;
+}

@@ -12,7 +12,7 @@ import { createMailer, isProduction } from "./mailer.js";
 import { loadSecretBox } from "./mfa-crypto.js";
 import { migrate, migrationsDir } from "./migrate.js";
 import { toSqlPool } from "./pg-adapter.js";
-import { canonicalOrigin, parseOrigins } from "./origins.js";
+import { allowedOriginsLine, canonicalOrigin, parseOrigins } from "./origins.js";
 
 function requireEnv(name: string): string {
   const v = process.env[name];
@@ -41,6 +41,7 @@ const cp = new ControlPlane({
 // The first entry is the one used in emailed links.
 const origins = parseOrigins(process.env.DASHBOARD_ORIGIN, isProduction(process.env));
 const origin = canonicalOrigin(origins);
+console.log(allowedOriginsLine(origins));
 // Emailed links need the public address; in production the server also needs a real email sender.
 if (isProduction(process.env) && origin === undefined)
   throw new Error("missing required env var DASHBOARD_ORIGIN (used in emailed links)");
@@ -64,6 +65,9 @@ const server = createApp({
   cp,
   auth,
   ...(origins.length === 0 ? {} : { origins }),
+  logLine: (line) => {
+    console.warn(`[dashboard] ${line}`);
+  },
   secureCookies: process.env.COOKIE_SECURE !== "false",
   trustedProxyDepth: Number(process.env.TRUSTED_PROXY_DEPTH ?? 0),
   requireVerifiedEmail: process.env.REQUIRE_VERIFIED_EMAIL !== "false",

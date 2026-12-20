@@ -677,3 +677,28 @@ header.top .links .narrow-only {
     display: none;
   }
 }
+
+/* ---- sign-in and sign-up as full-page forms ---- */
+.auth-page {
+  max-width: 420px;
+  margin: 32px auto 0;
+}
+.auth-page .or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 18px 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.auth-page .or::before,
+.auth-page .or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+a.block {
+  display: block;
+  text-align: center;
+}

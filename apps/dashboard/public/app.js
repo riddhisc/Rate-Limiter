@@ -31,9 +31,16 @@ function go(path, { replace = false } = {}) {
   void router();
 }
 
+/** What a visitor reads when the server refuses a write because of where it came from. No configuration is shown. */
+const NOT_VERIFIED_MESSAGE = `This request could not be verified. Reload the page, or start from ${SITE_URL.replace(/\/$/, "")}.`;
+
 class ApiError extends Error {
   constructor(status, body) {
-    super(body?.error?.message ?? `Request failed (${String(status)})`);
+    super(
+      body?.error?.code === "request_not_verified"
+        ? NOT_VERIFIED_MESSAGE
+        : (body?.error?.message ?? `Request failed (${String(status)})`),
+    );
     this.status = status;
     this.code = body?.error?.code ?? "error";
     this.issues = body?.error?.issues ?? [];
@@ -537,48 +544,88 @@ async function startGuestSession(slot, trigger) {
   } catch (error) {
     const text =
       error instanceof ApiError && error.status === 429
-        ? "You have started a few guest sessions already. Please try again later, or create a free account."
+        ? "You have opened a few demo workspaces already. Please try again later, or create a free account."
         : error instanceof ApiError && error.status === 404
-          ? "Guest sessions are switched off on this server. You can still create a free account."
+          ? "The demo is switched off on this server. You can still create a free account."
           : error instanceof Error
             ? error.message
-            : "Could not start a guest session";
+            : "Could not open the demo workspace";
     slot.append(notice("error", text));
   } finally {
     trigger.disabled = false;
   }
 }
 
-/** The guest start screen. The project site links here, so a click (not a page load) makes the session. */
-function tryPage() {
+/** What the server says a guest session gets (the numbers come from its code, not from this file). */
+async function loadDemoInfo() {
+  try {
+    return await api("GET", "/api/demo", undefined, {}, { quiet: true });
+  } catch {
+    return null; // the page still explains the demo, just without numbers
+  }
+}
+
+const minutesText = (minutes) =>
+  minutes === 60
+    ? "one hour"
+    : minutes % 60 === 0
+      ? `${String(minutes / 60)} hours`
+      : `${String(minutes)} minutes`;
+
+/** The demo screen. The site links here, so a click (not a page load) makes the session. */
+async function tryPage() {
+  const info = await loadDemoInfo();
+  const limits = info?.limits;
   const slot = h("div");
-  const go = h("button", { type: "button", class: "primary big" }, "Start a guest session");
-  go.addEventListener("click", () => startGuestSession(slot, go));
+  const go_ = h("button", { type: "button", class: "primary big" }, "Open the demo workspace");
+  go_.addEventListener("click", () => startGuestSession(slot, go_));
+  const off = info !== null && info.enabled === false;
+  if (off) go_.disabled = true;
+  const rules = limits
+    ? [
+        h(
+          "li",
+          {},
+          `Up to ${String(limits.projects)} projects, ${String(limits.rules)} rules, ${String(limits.keys)} test API keys and ${String(limits.listEntries)} list entries.`,
+        ),
+        h(
+          "li",
+          {},
+          `Rules are limited to windows of at most ${minutesText(limits.maxWindowMinutes)}. Guest traffic shares a small budget.`,
+        ),
+        h("li", {}, "No invites, no live keys, no email, no two-step sign-in."),
+        h(
+          "li",
+          {},
+          `You can open a demo workspace ${String(limits.startsPerHour)} times an hour from one address.`,
+        ),
+      ]
+    : [h("li", {}, "No invites, no live keys, no email, no two-step sign-in.")];
   mount(
     h(
       "section",
       { class: "card auth" },
-      h("h1", {}, "Try the live dashboard"),
+      h("h1", {}, "Try the demo workspace"),
       state.guestEnded
         ? notice(
             "warn",
-            "Your guest session ended and its data was deleted. Start a new one any time.",
+            "Your demo session ended and its data was deleted. Open a new one any time.",
           )
         : null,
       h(
         "p",
         { class: "muted" },
-        "No sign-up and no email. You get a private sample workspace with a project and three rules, for one hour. Then everything in it is deleted.",
+        `No sign-up and no email. You get a private sample workspace with a project and ${limits ? String(limits.sampleRules) : "a few"} rules${limits ? ` for ${minutesText(limits.minutes)}` : ""}. Then everything in it is deleted.`,
       ),
-      h(
-        "ul",
-        { class: "plain" },
-        h("li", {}, "Up to 3 projects, 10 rules, 5 test API keys and 50 list entries."),
-        h("li", {}, "Rules are limited to one-hour windows. Guest traffic shares a small budget."),
-        h("li", {}, "No invites, no live keys, no email, no two-step sign-in."),
-      ),
+      h("ul", { class: "plain" }, rules),
+      off
+        ? notice(
+            "warn",
+            "The demo is switched off on this server. You can still create a free account.",
+          )
+        : null,
       slot,
-      h("div", { class: "actions" }, go),
+      h("div", { class: "actions" }, go_),
       h(
         "p",
         { class: "muted" },
@@ -615,7 +662,7 @@ function welcomePage() {
       h(
         "div",
         { class: "actions" },
-        h("a", { class: "btn-link big", href: "/demo" }, "Try the live dashboard"),
+        h("a", { class: "btn-link big", href: "/demo" }, "Open the demo workspace"),
         h("a", { class: "btn-ghost big", href: "/sign-up" }, "Create a free account"),
         h("a", { class: "btn-ghost big", href: "/sign-in" }, "Sign in"),
       ),
@@ -727,7 +774,7 @@ function authPage(mode) {
   mount(
     h(
       "section",
-      { class: "card auth" },
+      { class: "card auth auth-page" },
       h("h1", {}, signup ? "Create your account" : "Sign in"),
       h(
         "p",
@@ -743,13 +790,12 @@ function authPage(mode) {
         signup ? "Already have an account? " : "New here? ",
         link(signup ? "/sign-in" : "/sign-up", signup ? "Sign in" : "Create an account"),
       ),
-      signup ? null : h("p", { class: "muted" }, link("/forgot-password", "Forgot your password?")),
-      h("p", { class: "muted" }, link("/", "What is Gatekeeper?")),
+      signup ? null : h("p", { class: "muted" }, link("/forgot-password", "Forgot password?")),
+      h("p", { class: "or", "aria-hidden": "true" }, "or"),
       h(
-        "p",
-        {},
-        h("a", { class: "btn-link", href: "/demo" }, "Try the live dashboard"),
-        h("span", { class: "muted" }, " (no account needed, one hour)"),
+        "a",
+        { class: "btn-ghost big block", href: "/demo" },
+        "Try the demo workspace (no sign-up)",
       ),
     ),
   );

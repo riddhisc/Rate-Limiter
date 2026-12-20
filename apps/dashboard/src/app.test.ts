@@ -2,10 +2,11 @@
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
+import { ControlPlane, GUEST_LIMITS, MemoryControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { createApp, COOKIE, SECURE_COOKIE } from "./app.js";
+import { SAMPLE_RULES } from "./guest.js";
 import { MemoryAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 
@@ -51,6 +52,8 @@ async function start(
     secureCookies?: boolean;
     origin?: string;
     origins?: readonly string[];
+    logLine?: (line: string) => void;
+    demo?: { maxGuests?: number; startsPerHour?: number };
     depth?: number;
     guessLimitPerAccount?: number;
     guessDelayMs?: number;
@@ -85,6 +88,8 @@ async function start(
       : { guessLimitPerAccount: options.guessLimitPerAccount }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
     ...(options.origins === undefined ? {} : { origins: options.origins }),
+    ...(options.logLine === undefined ? {} : { logLine: options.logLine }),
+    ...(options.demo === undefined ? {} : { demo: options.demo }),
     ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -472,7 +477,7 @@ describe("request safety", () => {
     const body = { name: "X", slug: "xx" };
     const bare = await call("POST", "/api/orgs", { cookie, body, bare: true });
     expect(bare.status).toBe(403);
-    expect(bare.body.error.code).toBe("forbidden");
+    expect(bare.body.error.code).toBe("request_not_verified");
     // Either header is enough to show it came from a browser page.
     expect(
       (await call("POST", "/api/orgs", { cookie, body, bare: true, headers: { origin: base } }))
@@ -885,5 +890,73 @@ describe("the screens", () => {
       "/index.html",
     ])
       expect([404, 405]).toContain((await fetch(`${base}${path}`)).status);
+  });
+});
+
+describe("a refused write", () => {
+  const refuse = (call: Awaited<ReturnType<typeof start>>["call"], origin: string) =>
+    call("POST", "/api/auth/login", {
+      body: { email: "a@example.com", password: PASSWORD },
+      headers: { origin, cookie: "gk_session=SECRET-COOKIE" },
+    });
+
+  it("is answered in plain words that reveal no configuration", async () => {
+    const { call } = await start({ origin: "https://app.example.com" });
+    const res = await refuse(call, "https://evil.example");
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("request_not_verified");
+    expect(res.body.error.message).toBe("this request could not be verified");
+    expect(JSON.stringify(res.body)).not.toContain("app.example.com");
+    expect(JSON.stringify(res.body)).not.toContain("cross-site");
+  });
+
+  it("is logged at most once a minute for each distinct value, with no cookie in the line", async () => {
+    const lines: string[] = [];
+    const { call, clock } = await start({
+      origin: "https://app.example.com",
+      logLine: (line) => lines.push(line),
+    });
+    for (let i = 0; i < 5; i += 1) await refuse(call, "https://evil.example");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("https://evil.example");
+    await refuse(call, "https://other.example");
+    expect(lines).toHaveLength(2);
+    clock.now += 61_000;
+    await refuse(call, "https://evil.example");
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).not.toContain("SECRET-COOKIE");
+      expect(line).not.toContain("a@example.com");
+    }
+    // An allowed origin is never logged.
+    const ok = await call("POST", "/api/auth/login", {
+      body: { email: "a@example.com", password: PASSWORD },
+      headers: { origin: "https://app.example.com" },
+    });
+    expect(ok.status).not.toBe(403);
+    expect(lines).toHaveLength(3);
+  });
+});
+
+describe("the demo description the /demo screen shows", () => {
+  it("is derived from the guest limits and exposes nothing else", async () => {
+    const off = await start();
+    const a = await off.call("GET", "/api/demo");
+    expect(a.status).toBe(200);
+    expect(a.body.enabled).toBe(false);
+    const on = await start({ demo: { startsPerHour: 7 } });
+    const b = await on.call("GET", "/api/demo");
+    expect(b.body.enabled).toBe(true);
+    expect(b.body.limits).toEqual({
+      projects: GUEST_LIMITS.projects,
+      rules: GUEST_LIMITS.rules,
+      keys: GUEST_LIMITS.keys,
+      listEntries: GUEST_LIMITS.listEntries,
+      minutes: GUEST_LIMITS.sessionMs / 60_000,
+      maxWindowMinutes: GUEST_LIMITS.maxWindowMs / 60_000,
+      startsPerHour: 7,
+      sampleRules: SAMPLE_RULES.length,
+    });
+    expect(Object.keys(b.body).sort()).toEqual(["enabled", "limits"]);
   });
 });

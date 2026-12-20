@@ -20,7 +20,7 @@ import {
 } from "@gatekeeper/control-plane";
 import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
-import { seedGuestWorkspace } from "./guest.js";
+import { SAMPLE_RULES, seedGuestWorkspace } from "./guest.js";
 import { GateFullError, SerialGate } from "./serial-gate.js";
 import {
   InvalidCredentialsError,
@@ -33,6 +33,7 @@ import {
 } from "./auth.js";
 import { clientRouteKind, NOT_FOUND_PAGE } from "./client-routes.js";
 import { isAllowedOrigin } from "./origins.js";
+import { RefusalLog } from "./refusal-log.js";
 
 export interface AppOptions {
   readonly cp: ControlPlane;
@@ -44,6 +45,8 @@ export interface AppOptions {
    * accepted only when its Origin header equals one of them.
    */
   readonly origins?: readonly string[];
+  /** Where operational lines go (refused origins). Default: nowhere, so tests stay quiet. */
+  readonly logLine?: (line: string) => void;
   /** Set the Secure flag on the session cookie. Turn on whenever the site is served over https. */
   readonly secureCookies: boolean;
   /** How many proxies sit in front of this server. 0 trusts only the socket address. */
@@ -333,6 +336,7 @@ export function createApp(options: AppOptions): Server {
     });
 
   const pages = loadPages();
+  const refusals = new RefusalLog(options.logLine ?? (() => undefined), clock);
   const routes: Route[] = [];
   const route = (method: string, path: string, handler: Handler, open = false): void => {
     routes.push({
@@ -581,6 +585,9 @@ export function createApp(options: AppOptions): Server {
             keys: GUEST_LIMITS.keys,
             listEntries: GUEST_LIMITS.listEntries,
             minutes: GUEST_LIMITS.sessionMs / 60_000,
+            maxWindowMinutes: GUEST_LIMITS.maxWindowMs / 60_000,
+            startsPerHour: demo?.startsPerHour ?? 3,
+            sampleRules: SAMPLE_RULES.length,
           },
         }),
       ),
@@ -996,8 +1003,16 @@ export function createApp(options: AppOptions): Server {
       const unsafe = req.method !== "GET" && req.method !== "HEAD";
       const ip = clientIp(req, depth);
       const token = readCookie(req, cookieName);
-      if (unsafe && !sameOrigin(req, token !== ""))
-        throw new HttpProblem(403, "forbidden", "cross-site requests are not allowed");
+      if (unsafe && !sameOrigin(req, token !== "")) {
+        const origin = req.headers.origin;
+        const site = req.headers["sec-fetch-site"];
+        refusals.note(
+          Array.isArray(origin) ? origin.join(",") : origin,
+          Array.isArray(site) ? site.join(",") : site,
+        );
+        // The visitor gets no detail about the configuration, and the page words it for them.
+        throw new HttpProblem(403, "request_not_verified", "this request could not be verified");
+      }
       // Sign in before reading the body, so a client without a session cannot make the server
       // read a large one. Routes that need no session take a much smaller body.
       let user: UserView | null = null;

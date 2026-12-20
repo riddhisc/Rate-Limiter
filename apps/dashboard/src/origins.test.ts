@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { canonicalOrigin, isAllowedOrigin, parseOrigins } from "./origins.js";
+import {
+  allowedOriginsLine,
+  canonicalOrigin,
+  isAllowedOrigin,
+  parseOrigins,
+} from "./origins.js";
 
 const NEW = "https://gatekeeper-app.riddhichavan.com";
 const OLD = "https://gatekeeper-dashboard.onrender.com";
@@ -70,5 +75,14 @@ describe("DASHBOARD_ORIGIN", () => {
       "",
     ])
       expect([other, isAllowedOrigin(list, other)]).toEqual([other, false]);
+  });
+});
+
+describe("the start-up line", () => {
+  it("lists the allowed origins once, or says none are set", () => {
+    expect(allowedOriginsLine(["https://a.example.com", "https://b.example.com"])).toBe(
+      "write origin check: accepting https://a.example.com, https://b.example.com",
+    );
+    expect(allowedOriginsLine([])).toContain("no DASHBOARD_ORIGIN");
   });
 });
