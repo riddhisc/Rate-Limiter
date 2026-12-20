@@ -31,12 +31,18 @@ import {
   type SecondFactor,
   type UserView,
 } from "./auth.js";
+import { isAllowedOrigin } from "./origins.js";
 
 export interface AppOptions {
   readonly cp: ControlPlane;
   readonly auth: AuthService;
   /** Exact origin of the dashboard site, such as https://dashboard.example.com. */
   readonly origin?: string;
+  /**
+   * Several exact origins (see origins.ts), used instead of `origin` when given. A write is
+   * accepted only when its Origin header equals one of them.
+   */
+  readonly origins?: readonly string[];
   /** Set the Secure flag on the session cookie. Turn on whenever the site is served over https. */
   readonly secureCookies: boolean;
   /** How many proxies sit in front of this server. 0 trusts only the socket address. */
@@ -906,7 +912,8 @@ export function createApp(options: AppOptions): Server {
       // Without a cookie there is nothing to abuse, so scripts and tools stay allowed.
       return !(hasSession && site === undefined);
     }
-    if (options.origin !== undefined) return origin === options.origin;
+    const allowed = options.origins ?? (options.origin === undefined ? [] : [options.origin]);
+    if (allowed.length > 0) return isAllowedOrigin(allowed, origin);
     try {
       return new URL(origin).host === req.headers.host;
     } catch {

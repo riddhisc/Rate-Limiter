@@ -48,6 +48,7 @@ async function start(
   options: {
     secureCookies?: boolean;
     origin?: string;
+    origins?: readonly string[];
     depth?: number;
     guessLimitPerAccount?: number;
     guessDelayMs?: number;
@@ -81,6 +82,7 @@ async function start(
       ? {}
       : { guessLimitPerAccount: options.guessLimitPerAccount }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
+    ...(options.origins === undefined ? {} : { origins: options.origins }),
     ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -507,6 +509,25 @@ describe("request safety", () => {
       headers: { origin: "https://dash.example.com" },
     });
     expect(right.status).toBe(201);
+  });
+
+  it("with two configured origins, either may write and nothing else may", async () => {
+    const newest = "https://gatekeeper-app.riddhichavan.com";
+    const oldest = "https://gatekeeper-dashboard.onrender.com";
+    const { call, signUp } = await start({ origins: [newest, oldest] });
+    const cookie = await signUp("ada@example.com");
+    const post = (origin: string, slug: string) =>
+      call("POST", "/api/orgs", { cookie, body: { name: "X", slug }, headers: { origin } });
+    expect((await post(newest, "aa")).status).toBe(201);
+    expect((await post(oldest, "bb")).status).toBe(201);
+    for (const wrong of [
+      `${newest}.evil.example`,
+      "https://riddhichavan.com",
+      "https://riddhisc.github.io",
+      newest.replace("https", "http"),
+      `${oldest}:8443`,
+    ])
+      expect([wrong, (await post(wrong, "cc")).status]).toEqual([wrong, 403]);
   });
 
   it("answers bad requests with clear errors", async () => {

@@ -77,7 +77,9 @@ services:
         generateValue: true
       - key: TRUSTED_PROXY_DEPTH
         value: "1"
-      # The exact public address, for example https://gatekeeper-dashboard.onrender.com
+      # The exact public address, for example https://gatekeeper-dashboard.onrender.com. While the
+      # dashboard answers on two addresses this may be a comma-separated list (at most three, exact
+      # origins, no wildcards); the first entry is used in emailed links.
       - key: DASHBOARD_ORIGIN
         sync: false
       # Guest sessions: "Try the live dashboard" (ADR-022). Remove or set to "false" to switch off.
