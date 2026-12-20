@@ -168,18 +168,7 @@ html[data-theme="dark"] header.top .icon-btn .i-moon {
 header.top .menu-btn {
   display: none;
 }
-header.top .who {
-  color: var(--muted);
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 8px 24px;
-  border-top: 1px solid var(--line);
-  font-size: 14px;
-}
-@media (max-width: 900px) {
+@media (max-width: 1000px) {
   header.top .menu-btn {
     display: grid;
   }
@@ -206,10 +195,6 @@ header.top .who {
   }
   header.top .bar {
     padding: 0 16px;
-  }
-  header.top .who {
-    padding: 8px 16px;
-    justify-content: flex-start;
   }
 }
 main {
@@ -412,9 +397,6 @@ button.reveal {
   cursor: pointer;
 }
 
-header.top .who a {
-  color: var(--accent);
-}
 a.btn-link,
 a.btn-ghost {
   display: inline-block;
@@ -526,4 +508,172 @@ pre.code {
 button.big,
 .big {
   font-size: 16px;
+}
+
+/* ---- the app header (signed out: slim; signed in: switcher, section links, account menu) ---- */
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -48px;
+  z-index: 40;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text, #fff);
+  text-decoration: none;
+  font-weight: 600;
+}
+.skip:focus {
+  top: 8px;
+}
+main:focus {
+  outline: none;
+}
+header.top .bar {
+  gap: 8px;
+}
+header.top .links {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8px;
+}
+header.top .links a {
+  padding: 8px 9px;
+  white-space: nowrap;
+}
+header.top a:focus-visible,
+header.top button:focus-visible,
+header.top select:focus-visible,
+header.top summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+header.top .actions .sign-in-link {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+header.top .actions .sign-in-link:hover {
+  background: var(--bg2);
+}
+header.top .actions .btn-link {
+  padding: 8px 14px;
+}
+header.top .links .narrow-only {
+  display: none;
+}
+.switcher select {
+  max-width: 190px;
+  height: 38px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.user-menu {
+  position: relative;
+}
+.user-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+}
+.user-menu summary::-webkit-details-marker {
+  display: none;
+}
+.user-initial {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--grad);
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+}
+.user-label {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-panel {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  z-index: 30;
+  min-width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.menu-panel a,
+.menu-panel button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-panel a:hover,
+.menu-panel button:hover {
+  background: var(--bg2);
+}
+.not-found {
+  padding-top: 64px;
+}
+@media (max-width: 1000px) {
+  header.top .links {
+    margin-left: 0;
+  }
+  .switcher select {
+    max-width: none;
+    width: 100%;
+    height: 44px;
+  }
+  .user-label {
+    display: none;
+  }
+  .user-menu summary {
+    padding: 0 6px;
+  }
+}
+@media (max-width: 640px) {
+  header.top .actions .wide-only {
+    display: none;
+  }
+  header.top .links .narrow-only {
+    display: block;
+  }
+}
+@media (max-width: 420px) {
+  header.top .brand-name {
+    display: none;
+  }
 }
