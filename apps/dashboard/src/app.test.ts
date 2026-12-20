@@ -880,6 +880,16 @@ describe("the screens", () => {
     expect(script).not.toMatch(/\?token=|&token=|\/\$\{token\}/);
   });
 
+  it("builds the overview only from endpoints that exist, and never contains a real key", async () => {
+    const { base } = await start();
+    const script = await (await fetch(`${base}/app.js`)).text();
+    for (const text of ["Send a request to see activity", "YOUR_API_KEY", "Sample data"])
+      expect(script).toContain(text);
+    // No request counts exist for a project, so nothing may read or invent them.
+    expect(script).not.toMatch(/decisions|allow_count|deny_count|allowCount|denyCount/);
+    expect(script).not.toMatch(/gk_(?:live|test)_[A-Za-z0-9]{8}_/);
+  });
+
   it("serves nothing else from disk", async () => {
     const { base } = await start();
     for (const path of [
@@ -958,5 +968,35 @@ describe("the demo description the /demo screen shows", () => {
       sampleRules: SAMPLE_RULES.length,
     });
     expect(Object.keys(b.body).sort()).toEqual(["enabled", "limits"]);
+  });
+});
+
+describe("what the overview reads", () => {
+  it("rules, keys, lists and the audit log answer with the shapes the screen counts", async () => {
+    const { call, signUp } = await start();
+    const cookie = await signUp("ada@example.com");
+    const org = (await call("POST", "/api/orgs", { cookie, body: { name: "Acme", slug: "acme" } }))
+      .body.org;
+    const base = `/api/orgs/${String(org.id)}`;
+    const pid = (
+      await call("POST", `${base}/projects`, { cookie, body: { slug: "shop", name: "Shop" } })
+    ).body.project.id as string;
+    await call("POST", `${base}/projects/${pid}/rules`, { cookie, body: RULE });
+    await call("POST", `${base}/projects/${pid}/keys`, {
+      cookie,
+      body: { label: "prod", scopes: ["check"] },
+    });
+    const rules = (await call("GET", `${base}/projects/${pid}/rules`, { cookie })).body.rules;
+    const keys = (await call("GET", `${base}/projects/${pid}/keys`, { cookie })).body.keys;
+    const lists = (await call("GET", `${base}/projects/${pid}/lists`, { cookie })).body;
+    const audit = (await call("GET", `${base}/audit?limit=5`, { cookie })).body.entries;
+    expect(rules).toHaveLength(1);
+    expect(rules[0].spec.algorithm).toBe("fixed_window");
+    expect(keys).toHaveLength(1);
+    expect([keys[0].status, typeof keys[0].prefix]).toEqual(["active", "string"]);
+    expect([Array.isArray(lists.allowlist), Array.isArray(lists.denylist)]).toEqual([true, true]);
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit.length).toBeLessThanOrEqual(5);
+    expect(JSON.stringify(keys)).not.toContain("gk_live_");
   });
 });
