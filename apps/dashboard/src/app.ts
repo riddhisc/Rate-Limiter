@@ -31,6 +31,7 @@ import {
   type SecondFactor,
   type UserView,
 } from "./auth.js";
+import { clientRouteKind, NOT_FOUND_PAGE } from "./client-routes.js";
 import { isAllowedOrigin } from "./origins.js";
 
 export interface AppOptions {
@@ -121,6 +122,7 @@ function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
     ["/app.js", "app.js", "text/javascript; charset=utf-8"],
     ["/style.css", "style.css", "text/css; charset=utf-8"],
     ["/theme-init.js", "theme-init.js", "text/javascript; charset=utf-8"],
+    ["/paths.js", "paths.js", "text/javascript; charset=utf-8"],
   ];
   for (const [path, file, type] of files) {
     try {
@@ -936,8 +938,14 @@ export function createApp(options: AppOptions): Server {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const page =
-        req.method === "GET" || req.method === "HEAD" ? pages.get(url.pathname) : undefined;
+      const readOnly = req.method === "GET" || req.method === "HEAD";
+      const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
+      // The static files by exact path, and the one page for each screen the browser app owns.
+      const page = readOnly
+        ? clientRouteKind(url.pathname) === null
+          ? pages.get(url.pathname)
+          : pages.get("/")
+        : undefined;
       if (page !== undefined) {
         res.writeHead(200, { "content-type": page.type, ...PAGE_HEADERS });
         res.end(req.method === "HEAD" ? undefined : page.body);
@@ -970,10 +978,21 @@ export function createApp(options: AppOptions): Server {
           break;
         }
       }
-      if (matched === undefined)
+      if (matched === undefined) {
+        // A page that does not exist gets a small styled 404. API paths, and anything that is not a
+        // GET or HEAD, keep the JSON answer.
+        if (readOnly && !isApi && !pathKnown) {
+          res.writeHead(404, {
+            "content-type": "text/html; charset=utf-8",
+            ...PAGE_HEADERS,
+          });
+          res.end(req.method === "HEAD" ? undefined : NOT_FOUND_PAGE);
+          return;
+        }
         throw pathKnown
           ? new HttpProblem(405, "method_not_allowed", "method not allowed")
           : new HttpProblem(404, "not_found", "not found");
+      }
       const unsafe = req.method !== "GET" && req.method !== "HEAD";
       const ip = clientIp(req, depth);
       const token = readCookie(req, cookieName);

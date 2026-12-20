@@ -200,7 +200,7 @@ export class AuthService {
     await this.sendMail(email, "You already have a Gatekeeper account", [
       "Someone tried to create a Gatekeeper account with this email address, but it already has one.",
       "",
-      `If it was you, sign in here: ${base}/#/login`,
+      `If it was you, sign in here: ${base}/sign-in`,
       `If you forgot your password, choose "Forgot your password?" on that page.`,
       "",
       "If it was not you, you can ignore this email: nothing has changed.",
@@ -498,7 +498,7 @@ export class AuthService {
     await this.sendMail(user.email, "Confirm your email address", [
       "Confirm your email address for Gatekeeper by opening this link:",
       "",
-      this.link("verify", token),
+      this.link("verify-email", token),
       "",
       "The link works once and expires in 24 hours. If you did not create an account, ignore this email.",
     ]);
@@ -515,7 +515,7 @@ export class AuthService {
     await this.sendMail(user.email, "Reset your Gatekeeper password", [
       "Someone asked to reset the password for this account. To choose a new one, open this link:",
       "",
-      this.link("reset", token),
+      this.link("reset-password", token),
       "",
       "The link works once and expires in 30 minutes. If you did not ask for this, ignore this email: your password has not changed.",
     ]);
@@ -578,10 +578,13 @@ export class AuthService {
     return token;
   }
 
-  /** The page is a hash route so the token never reaches server logs or Referer headers. */
-  private link(page: "verify" | "reset", token: string): string {
+  /**
+   * The token goes in the URL fragment (after the #), never in the path or the query: a browser does
+   * not send the fragment to the server or in a Referer header, so it cannot reach a log.
+   */
+  private link(page: "verify-email" | "reset-password", token: string): string {
     const base = (this.options.baseUrl ?? "http://localhost:3002").replace(/\/+$/, "");
-    return `${base}/#/${page}?token=${token}`;
+    return `${base}/${page}#token=${token}`;
   }
 
   private async sendMail(to: string, subject: string, lines: string[]): Promise<void> {

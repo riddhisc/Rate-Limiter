@@ -17,6 +17,8 @@ const RULE = {
   windowMs: 60_000,
 };
 const PASSWORD = "a long enough password";
+const ORG_ID = "11111111-2222-4333-8444-555555555555";
+const PROJECT_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 const publisher: DataPlanePublisher = {
   publishSnapshot: () => Promise.resolve(),
@@ -739,7 +741,8 @@ describe("the screens", () => {
   it("carries the site's brand: title, icon, theme script served from its own origin, no inline code", async () => {
     const { base } = await start();
     const html = await (await fetch(`${base}/`)).text();
-    expect(html).toContain("<title>Dashboard | Gatekeeper</title>");
+    expect(html).toContain("<title>Gatekeeper</title>");
+    expect(html).toContain('<meta name="robots" content="noindex"');
     expect(html).toContain('rel="icon"');
     expect(html).toContain('src="/theme-init.js"');
     expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
@@ -759,7 +762,7 @@ describe("the screens", () => {
       "/api/mfa/enable",
       "/api/mfa/disable",
       "/api/mfa/recovery-codes",
-      "#/security",
+      "/account/security",
     ])
       expect(script).toContain(path);
     // The strict CSP forbids inline script; these are the ways script or markup sneaks in anyway.
@@ -775,6 +778,101 @@ describe("the screens", () => {
     ])
       expect(script).not.toContain(sink);
     expect(script).not.toMatch(/setAttribute\(\s*["']on/);
+  });
+
+  it("serves the one page, with the same headers, at every screen path and not at others", async () => {
+    const { base } = await start();
+    const home = await fetch(`${base}/`);
+    const homeHtml = await home.text();
+    const screens = [
+      "/sign-in",
+      "/sign-up",
+      "/forgot-password",
+      "/reset-password",
+      "/verify-email",
+      "/demo",
+      "/dashboard",
+      "/orgs",
+      "/account/security",
+      `/orgs/${ORG_ID}`,
+      `/orgs/${ORG_ID}/members`,
+      `/orgs/${ORG_ID}/audit`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/rules`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/keys`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/lists`,
+    ];
+    for (const path of screens) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 200]);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      for (const name of [
+        "content-security-policy",
+        "referrer-policy",
+        "x-content-type-options",
+        "cache-control",
+      ])
+        expect([path, name, res.headers.get(name)]).toEqual([path, name, home.headers.get(name)]);
+      expect(await res.text()).toBe(homeHtml);
+    }
+    const head = await fetch(`${base}/sign-in`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+  });
+
+  it("answers an unknown path with a small styled 404 page and a link home", async () => {
+    const { base } = await start();
+    for (const path of ["/nope", "/sign-in/", "/orgs/not-a-uuid", "/index.html", "/src/app.ts"]) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+      const html = await res.text();
+      expect(html).toContain('href="/"');
+      expect(html).toContain('href="/style.css"');
+    }
+    expect(await (await fetch(`${base}/nope`, { method: "HEAD" })).text()).toBe("");
+  });
+
+  it("never falls back for /api or for writes: those keep the real JSON answers", async () => {
+    const { base, call } = await start();
+    for (const path of ["/api", "/api/nothing", "/api/orgs/x/y/z", "/api/sign-in"]) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect((JSON.parse(await res.text()) as any).error.code).toBe("not_found");
+    }
+    // A screen path is not an API route: a write to it is a JSON 404, not the page.
+    const post = await call("POST", "/sign-in", { body: {} });
+    expect(post.status).toBe(404);
+    expect(post.body.error.code).toBe("not_found");
+    expect((await call("GET", "/api/me")).status).toBe(401); // the API, not the page
+    const health = await fetch(`${base}/healthz`);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ status: "ok" });
+  });
+
+  it("serves the shared path rules to the browser from its own origin", async () => {
+    const { base } = await start();
+    const res = await fetch(`${base}/paths.js`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+  });
+
+  it("routes by path: no hash links, and the one-time token is read from the fragment and removed", async () => {
+    const { base } = await start();
+    const script = await (await fetch(`${base}/app.js`)).text();
+    expect(script).not.toMatch(/location\.hash\s*=/);
+    expect(script).not.toMatch(/href:\s*["'`]#\//);
+    expect(script).not.toMatch(/link\(\s*["'`]#\//);
+    expect(script).toContain('from "/paths.js"');
+    expect(script).toContain("tokenFromHash(location.hash)");
+    // The fragment is removed right after it is read, so it is not left in the address bar or history.
+    expect(script).toMatch(
+      /history\.replaceState\(null, "", location\.pathname \+ location\.search\)/,
+    );
+    // A token is never added to a path or a query when the page builds an address.
+    expect(script).not.toMatch(/\?token=|&token=|\/\$\{token\}/);
   });
 
   it("serves nothing else from disk", async () => {

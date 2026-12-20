@@ -1,10 +1,26 @@
 // The dashboard screens. Plain browser JavaScript with no build step: every piece of text is set
 // through text nodes and never parsed as markup, so values from the server cannot inject HTML.
+import {
+  legacyHashToPath,
+  projectPath,
+  routeKind,
+  safeReturnTo,
+  signInPath,
+  tokenFromHash,
+} from "/paths.js";
+
 const root = document.getElementById("app");
 const state = { user: null, orgs: [], roles: new Map(), mfaEnabled: false, guestEnded: false };
 let guestTimer = null;
 const SITE_URL = "https://gatekeeper.riddhichavan.com/";
 const API_URL = "https://gatekeeper-api-f0xw.onrender.com";
+
+/** Opens a screen without reloading the page: History API paths, not #/ routes. */
+function go(path, { replace = false } = {}) {
+  if (replace) history.replaceState(null, "", path);
+  else history.pushState(null, "", path);
+  void router();
+}
 
 class ApiError extends Error {
   constructor(status, body) {
@@ -16,7 +32,7 @@ class ApiError extends Error {
   }
 }
 
-async function api(method, path, body, headers = {}) {
+async function api(method, path, body, headers = {}, { quiet = false } = {}) {
   const res = await fetch(path, {
     method,
     credentials: "same-origin",
@@ -26,11 +42,17 @@ async function api(method, path, body, headers = {}) {
   const text = await res.text();
   const data = text === "" ? null : JSON.parse(text);
   if (!res.ok) {
-    if (res.status === 401 && !path.startsWith("/api/auth/") && !path.startsWith("/api/demo/")) {
+    if (
+      res.status === 401 &&
+      !quiet &&
+      !path.startsWith("/api/auth/") &&
+      !path.startsWith("/api/demo/")
+    ) {
       const wasGuest = state.user?.guest !== undefined;
       state.user = null;
       state.guestEnded = wasGuest;
-      location.hash = wasGuest ? "#/try" : "#/login";
+      if (routeKind(location.pathname) === "app")
+        go(wasGuest ? "/demo" : signInPath(location.pathname), { replace: true });
     }
     throw new ApiError(res.status, data);
   }
@@ -142,7 +164,7 @@ function guestBanner() {
       await api("POST", "/api/auth/logout").catch(() => undefined);
       state.user = null;
       state.roles.clear();
-      location.hash = "#/signup";
+      go("/sign-up");
     }),
   );
 }
@@ -200,7 +222,7 @@ function siteHeader() {
     h("a", { href: SITE_URL }, "Back to the Gatekeeper site"),
     NAV.map(([label, page]) =>
       page === null
-        ? h("a", { href: "#/", "aria-current": "page" }, label)
+        ? h("a", { href: "/dashboard", "aria-current": "page" }, label)
         : h("a", { href: `${SITE_URL}${page}` }, label),
     ),
   );
@@ -241,19 +263,19 @@ function siteHeader() {
         "div",
         { class: "who" },
         h("span", {}, state.user.guest ? "Guest" : state.user.email),
-        state.user.guest ? null : link("#/security", "Account security"),
+        state.user.guest ? null : link("/account/security", "Account security"),
         button("Sign out", async () => {
           await api("POST", "/api/auth/logout").catch(() => undefined);
           state.user = null;
           state.roles.clear();
-          location.hash = "#/welcome";
+          go("/");
         }),
       )
     : h(
         "div",
         { class: "who" },
-        link("#/login", "Sign in"),
-        h("a", { class: "btn-link", href: "#/signup" }, "Create account"),
+        link("/sign-in", "Sign in"),
+        h("a", { class: "btn-link", href: "/sign-up" }, "Create account"),
       );
   header.append(
     h(
@@ -261,7 +283,7 @@ function siteHeader() {
       { class: "bar" },
       h(
         "a",
-        { class: "brand", href: "#/", "aria-label": "Gatekeeper dashboard home" },
+        { class: "brand", href: "/dashboard", "aria-label": "Gatekeeper dashboard home" },
         logo,
         "Gatekeeper",
       ),
@@ -359,7 +381,7 @@ async function startGuestSession(slot, trigger) {
     const out = await api("POST", "/api/demo/start", {});
     await loadMe();
     state.guestEnded = false;
-    location.hash = `#/org/${out.org.id}/p/${out.project.id}`;
+    go(projectPath(out.org.id, out.project.id));
   } catch (error) {
     const text =
       error instanceof ApiError && error.status === 429
@@ -409,9 +431,9 @@ function tryPage() {
         "p",
         { class: "muted" },
         "Want to keep your work? ",
-        link("#/signup", "Create a free account"),
+        link("/sign-up", "Create a free account"),
         " or ",
-        link("#/login", "sign in"),
+        link("/sign-in", "sign in"),
         ".",
       ),
     ),
@@ -441,9 +463,9 @@ function welcomePage() {
       h(
         "div",
         { class: "actions" },
-        h("a", { class: "btn-link big", href: "#/try" }, "Try the live dashboard"),
-        h("a", { class: "btn-ghost big", href: "#/signup" }, "Create a free account"),
-        h("a", { class: "btn-ghost big", href: "#/login" }, "Sign in"),
+        h("a", { class: "btn-link big", href: "/demo" }, "Try the live dashboard"),
+        h("a", { class: "btn-ghost big", href: "/sign-up" }, "Create a free account"),
+        h("a", { class: "btn-ghost big", href: "/sign-in" }, "Sign in"),
       ),
       h(
         "p",
@@ -534,14 +556,14 @@ function authPage(mode) {
               h(
                 "p",
                 {},
-                link("#/login", "Sign in"),
+                link("/sign-in", "Sign in"),
                 " to continue. We also sent a confirmation email to the address you gave; look in your spam folder if you want it.",
               ),
             ),
           );
         } else if (ok) {
           await loadMe();
-          location.hash = "#/";
+          afterSignIn();
         }
       },
     },
@@ -567,14 +589,14 @@ function authPage(mode) {
         "p",
         { class: "muted" },
         signup ? "Already have an account? " : "New here? ",
-        link(signup ? "#/login" : "#/signup", signup ? "Sign in" : "Create an account"),
+        link(signup ? "/sign-in" : "/sign-up", signup ? "Sign in" : "Create an account"),
       ),
-      signup ? null : h("p", { class: "muted" }, link("#/forgot", "Forgot your password?")),
-      h("p", { class: "muted" }, link("#/welcome", "What is Gatekeeper?")),
+      signup ? null : h("p", { class: "muted" }, link("/forgot-password", "Forgot your password?")),
+      h("p", { class: "muted" }, link("/", "What is Gatekeeper?")),
       h(
         "p",
         {},
-        h("a", { class: "btn-link", href: "#/try" }, "Try the live dashboard"),
+        h("a", { class: "btn-link", href: "/demo" }, "Try the live dashboard"),
         h("span", { class: "muted" }, " (no account needed, one hour)"),
       ),
     ),
@@ -621,7 +643,7 @@ function secondStep(challenge) {
         submit.disabled = false;
         if (ok) {
           await loadMe();
-          location.hash = "#/";
+          afterSignIn();
         }
       },
     },
@@ -633,7 +655,7 @@ function secondStep(challenge) {
       "p",
       { class: "muted" },
       "Codes stop working after a few wrong tries or five minutes. ",
-      link("#/login", "Start again"),
+      link("/sign-in", "Start again"),
     ),
   );
 }
@@ -667,7 +689,7 @@ function forgotPage() {
       { class: "card auth" },
       h("h1", {}, "Reset your password"),
       form,
-      h("p", { class: "muted" }, link("#/login", "Back to sign in")),
+      h("p", { class: "muted" }, link("/sign-in", "Back to sign in")),
     ),
   );
 }
@@ -698,7 +720,7 @@ function resetPage(token) {
                 "ok",
                 "Password changed. You were signed out everywhere; sign in with the new one.",
               ),
-              h("p", {}, link("#/login", "Go to sign in")),
+              h("p", {}, link("/sign-in", "Go to sign in")),
             ),
           );
         }
@@ -724,7 +746,7 @@ async function verifyPage(token) {
     "Your email address is confirmed.",
   );
   if (ok) state.user = null; // reload the account on the next screen
-  slot.append(h("p", {}, link("#/", "Continue")));
+  slot.append(h("p", {}, link("/dashboard", "Continue")));
 }
 
 async function loadMe() {
@@ -975,7 +997,7 @@ async function securityPage() {
     );
   };
 
-  mount(h("h1", {}, "Account security"), link("#/", "Back to start"), body);
+  mount(h("h1", {}, "Account security"), link("/dashboard", "Back to start"), body);
   render();
 }
 
@@ -983,7 +1005,7 @@ async function securityPage() {
 async function orgsPage() {
   await loadMe();
   if (state.user.guest && state.orgs[0]) {
-    location.hash = `#/org/${state.orgs[0].id}`;
+    go(`/orgs/${state.orgs[0].id}`, { replace: true });
     return;
   }
   const slot = h("div");
@@ -1003,7 +1025,7 @@ async function orgsPage() {
       sampleButton.disabled = true;
       const to = await attempt(guideSlot, createSample);
       sampleButton.disabled = false;
-      if (to) location.hash = to;
+      if (to) go(to);
     },
     "primary",
   );
@@ -1056,7 +1078,7 @@ async function orgsPage() {
       { class: "card" },
       table(
         ["Name", "Slug"],
-        state.orgs.map((o) => [link(`#/org/${o.id}`, o.name), h("code", {}, o.slug)]),
+        state.orgs.map((o) => [link(`/orgs/${o.id}`, o.name), h("code", {}, o.slug)]),
         "You are not in an organization yet. Create one below.",
       ),
     ),
@@ -1072,7 +1094,7 @@ async function orgsPage() {
             const out = await attempt(slot, () =>
               api("POST", "/api/orgs", { name: name.value, slug: slug.value }),
             );
-            if (out) location.hash = `#/org/${out.org.id}`;
+            if (out) go(`/orgs/${out.org.id}`);
           },
         },
         h(
@@ -1111,7 +1133,7 @@ async function createSample() {
     penalty: PRESETS.repeat,
   });
   await loadMe();
-  return `#/org/${org.id}/p/${project.id}`;
+  return projectPath(org.id, project.id);
 }
 
 async function roleIn(orgId) {
@@ -1130,7 +1152,7 @@ async function roleIn(orgId) {
 async function orgPage(orgId) {
   await loadMe();
   const org = state.orgs.find((o) => o.id === orgId);
-  if (!org) return mount(notice("error", "Organization not found"), link("#/", "Back"));
+  if (!org) return mount(notice("error", "Organization not found"), link("/dashboard", "Back"));
   const role = await roleIn(orgId);
   const canWrite = role !== "viewer";
   const isOwner = role === "owner";
@@ -1149,7 +1171,7 @@ async function orgPage(orgId) {
   });
 
   const sections = [
-    crumbs(link("#/", "Organizations"), org.name),
+    crumbs(link("/orgs", "Organizations"), org.name),
     h("h1", {}, org.name),
     h("p", { class: "muted" }, "Your role: ", h("span", { class: "pill" }, role)),
     h(
@@ -1159,7 +1181,7 @@ async function orgPage(orgId) {
       table(
         ["Name", "Slug", "If Gatekeeper is unreachable"],
         projects.map((p) => [
-          link(`#/org/${orgId}/p/${p.id}`, p.name),
+          link(projectPath(orgId, p.id), p.name),
           h("code", {}, p.slug),
           p.failMode === "open" ? "let requests through" : "block requests",
         ]),
@@ -1174,7 +1196,7 @@ async function orgPage(orgId) {
                 const out = await attempt(createSlot, () =>
                   api("POST", `${base}/projects`, { name: pName.value, slug: pSlug.value }),
                 );
-                if (out) location.hash = `#/org/${orgId}/p/${out.project.id}`;
+                if (out) go(projectPath(orgId, out.project.id));
               },
             },
             h("h2", {}, "New project"),
@@ -1285,23 +1307,62 @@ async function auditSection(orgId) {
 }
 
 // ---- project --------------------------------------------------------------------------------
-async function projectPage(orgId, projectId) {
+async function projectPage(orgId, projectId, section = "") {
   await loadMe();
   const org = state.orgs.find((o) => o.id === orgId);
-  if (!org) return mount(notice("error", "Organization not found"), link("#/", "Back"));
+  if (!org) return mount(notice("error", "Organization not found"), link("/orgs", "Back"));
   const role = await roleIn(orgId);
   const canWrite = role !== "viewer";
   const base = `/api/orgs/${orgId}/projects/${projectId}`;
   const { project } = await api("GET", base);
-  mount(
-    crumbs(link("#/", "Organizations"), link(`#/org/${orgId}`, org.name), project.name),
+  const head = [
+    crumbs(link("/orgs", "Organizations"), link(`/orgs/${orgId}`, org.name), project.name),
     h("h1", {}, project.name),
-    howToCard(),
-    settingsSection(orgId, project, role, base),
-    await keysSection(base, canWrite),
-    await rulesSection(base, canWrite),
-    await listsSection(base, canWrite),
-  );
+  ];
+  if (section === "") {
+    return mount(
+      ...head,
+      howToCard(),
+      settingsSection(orgId, project, role, base),
+      await keysSection(base, canWrite),
+      await rulesSection(base, canWrite),
+      await listsSection(base, canWrite),
+    );
+  }
+  const body =
+    section === "settings"
+      ? settingsSection(orgId, project, role, base)
+      : section === "keys"
+        ? await keysSection(base, canWrite)
+        : section === "rules"
+          ? await rulesSection(base, canWrite)
+          : await listsSection(base, canWrite);
+  mount(...head, body);
+}
+
+/** The members list and the change history of one organization, each on its own address. */
+async function orgSectionPage(orgId, which) {
+  await loadMe();
+  const org = state.orgs.find((o) => o.id === orgId);
+  if (!org) return mount(notice("error", "Organization not found"), link("/orgs", "Back"));
+  if (state.user.guest) return go("/dashboard", { replace: true });
+  const role = await roleIn(orgId);
+  const head = [
+    crumbs(
+      link("/orgs", "Organizations"),
+      link(`/orgs/${orgId}`, org.name),
+      which === "members" ? "Members" : "Audit log",
+    ),
+    h("h1", {}, which === "members" ? "Members" : "Audit log"),
+  ];
+  if (which === "members") {
+    if (role === "viewer")
+      return mount(...head, notice("warn", "Only owners and admins can see members."));
+    return mount(...head, await membersSection(orgId, role === "owner"));
+  }
+  if (role === "viewer")
+    return mount(...head, notice("warn", "Only owners and admins can see the audit log."));
+  mount(...head, await auditSection(orgId));
 }
 
 function howToCard() {
@@ -1425,8 +1486,7 @@ function settingsSection(orgId, project, role, base) {
                 async () => {
                   if (!confirm(`Delete ${project.name}? Its keys stop working immediately.`))
                     return;
-                  if (await attempt(slot, () => api("DELETE", base)))
-                    location.hash = `#/org/${orgId}`;
+                  if (await attempt(slot, () => api("DELETE", base))) go(`/orgs/${orgId}`);
                 },
                 "danger",
               )
@@ -1799,54 +1859,121 @@ async function listsSection(base, canWrite) {
 }
 
 // ---- routing --------------------------------------------------------------------------------
-/** Page titles in the site's "Name | Gatekeeper" style. */
+/** Page titles in the "Name · Gatekeeper" style, one per screen. */
 const TITLES = {
-  welcome: "Dashboard",
-  try: "Try the live dashboard",
-  login: "Sign in",
-  signup: "Create account",
-  forgot: "Reset your password",
-  reset: "Choose a new password",
-  verify: "Confirm your email",
-  security: "Account security",
-  org: "Projects",
+  "/": "Gatekeeper",
+  "/sign-in": "Sign in",
+  "/sign-up": "Create account",
+  "/forgot-password": "Reset your password",
+  "/reset-password": "Choose a new password",
+  "/verify-email": "Confirm your email",
+  "/demo": "Demo workspace",
+  "/dashboard": "Dashboard",
+  "/orgs": "Organizations",
+  "/account/security": "Account security",
 };
-function setTitle(first) {
-  document.title = `${TITLES[first] ?? "Dashboard"} | Gatekeeper`;
+function setTitle(path) {
+  document.title = path === "/" ? "Gatekeeper" : `${TITLES[path] ?? "Dashboard"} · Gatekeeper`;
 }
 
-async function router() {
-  const [path = "", query = ""] = location.hash.replace(/^#\/?/, "").split("?");
-  const parts = path.split("/").filter(Boolean);
-  const token = new URLSearchParams(query).get("token") ?? "";
-  setTitle(parts[0] ?? "");
-  // Keep the one-time token out of the address bar, history and later screenshots.
-  if (token !== "") history.replaceState(null, "", `#/${parts.join("/")}`);
+/** Old #/ links (in emails already sent, in bookmarks) become the new paths. The token moves to the fragment of the new path. */
+function upgradeOldLink() {
+  if (!location.hash.startsWith("#")) return;
+  const to = legacyHashToPath(location.hash);
+  if (to !== null) history.replaceState(null, "", to);
+  else if (location.hash.startsWith("#/"))
+    history.replaceState(null, "", location.pathname + location.search);
+}
+
+/** Reads the one-time token from the fragment and removes it from the address bar and history entry. */
+function takeFragmentToken() {
+  const token = tokenFromHash(location.hash);
+  if (location.hash !== "") history.replaceState(null, "", location.pathname + location.search);
+  return token;
+}
+
+async function sessionOrNull() {
+  if (state.user) return state.user;
   try {
-    if (parts[0] === "welcome") return welcomePage();
-    if (parts[0] === "try") return tryPage();
-    if (parts[0] === "login" || parts[0] === "signup") return authPage(parts[0]);
-    if (parts[0] === "forgot") return forgotPage();
-    if (parts[0] === "reset") return resetPage(token);
-    if (parts[0] === "verify") return await verifyPage(token);
-    if (!state.user) {
-      try {
-        await loadMe();
-      } catch {
-        location.hash = parts.length === 0 ? "#/welcome" : "#/login";
-        return;
-      }
-    }
-    if (parts[0] === "security" && !state.user.guest) return await securityPage();
-    if (parts[0] === "org" && parts[1] && parts[2] === "p" && parts[3])
-      return await projectPage(parts[1], parts[3]);
-    if (parts[0] === "org" && parts[1]) return await orgPage(parts[1]);
-    return await orgsPage();
+    const me = await api("GET", "/api/me", undefined, {}, { quiet: true });
+    state.user = me.user;
+    state.orgs = me.orgs;
+    state.mfaEnabled = me.mfaEnabled === true;
+    return state.user;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401) return;
-    mount(errorNotice(error), link("#/", "Back to start"));
+    if (error instanceof ApiError && error.status === 401) return null;
+    throw error;
   }
 }
 
-window.addEventListener("hashchange", router);
-router();
+/** Where to go after signing in: the safe "return to" value from the address, else the dashboard. */
+function afterSignIn() {
+  const back = safeReturnTo(new URLSearchParams(location.search).get("return_to"));
+  go(back ?? "/dashboard", { replace: true });
+}
+
+function notFoundPage() {
+  mount(
+    h(
+      "section",
+      { class: "card auth" },
+      h("h1", {}, "This page does not exist"),
+      h("p", { class: "muted" }, "The address may be mistyped, or the page may have moved."),
+      h("p", {}, link("/", "Go to the Gatekeeper dashboard")),
+    ),
+  );
+}
+
+async function router() {
+  upgradeOldLink();
+  const path = location.pathname;
+  const kind = routeKind(path);
+  setTitle(path);
+  try {
+    if (kind === null) return notFoundPage();
+    if (kind === "public") {
+      if (path === "/reset-password") return resetPage(takeFragmentToken());
+      if (path === "/verify-email") return await verifyPage(takeFragmentToken());
+      const user = await sessionOrNull();
+      // A real account that is already signed in has nothing to do on these screens.
+      if (user !== null && !user.guest && ["/", "/sign-in", "/sign-up", "/demo"].includes(path))
+        return go("/dashboard", { replace: true });
+      if (path === "/") return user !== null ? go("/dashboard", { replace: true }) : welcomePage();
+      if (path === "/demo") return await tryPage();
+      if (path === "/sign-in" || path === "/sign-up")
+        return authPage(path === "/sign-up" ? "signup" : "login");
+      if (path === "/forgot-password") return forgotPage();
+    }
+    // Everything below needs a session. A visitor without one is sent to sign in and comes back here.
+    if ((await sessionOrNull()) === null) return go(signInPath(path), { replace: true });
+    const parts = path.split("/").filter(Boolean);
+    if (path === "/account/security") {
+      if (state.user.guest) return go("/dashboard", { replace: true });
+      return await securityPage();
+    }
+    if (parts[0] === "orgs" && parts[1] && parts[2] === "projects" && parts[3])
+      return await projectPage(parts[1], parts[3], parts[4] ?? "");
+    if (parts[0] === "orgs" && parts[1] && (parts[2] === "members" || parts[2] === "audit"))
+      return await orgSectionPage(parts[1], parts[2]);
+    if (parts[0] === "orgs" && parts[1]) return await orgPage(parts[1]);
+    return await orgsPage();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return;
+    mount(errorNotice(error), link("/dashboard", "Back to start"));
+  }
+}
+
+// A click on a link to one of the screens stays in the page; anything else (the site, /api, a new tab) is left to the browser.
+document.addEventListener("click", (event) => {
+  if (event.defaultPrevented || event.button !== 0) return;
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+  if (anchor === null || anchor.target !== "" || anchor.hasAttribute("download")) return;
+  const url = new URL(anchor.href, location.href);
+  if (url.origin !== location.origin || routeKind(url.pathname) === null) return;
+  event.preventDefault();
+  go(url.pathname + url.search);
+});
+window.addEventListener("popstate", () => void router());
+window.addEventListener("hashchange", () => void router()); // an old #/ link opened inside the loaded page
+void router();

@@ -168,7 +168,7 @@ export async function startMfa(
     const before = outbox.length;
     await call("POST", "/api/auth/forgot", { body: { email } });
     await settled();
-    const match = /#\/reset\?token=([A-Za-z0-9_-]+)/.exec(outbox[before]?.text ?? "");
+    const match = /\/reset-password#token=([A-Za-z0-9_-]+)/.exec(outbox[before]?.text ?? "");
     expect(match).not.toBeNull();
     return match?.[1] ?? "";
   };
