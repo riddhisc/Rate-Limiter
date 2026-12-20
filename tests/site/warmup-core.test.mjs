@@ -5,6 +5,7 @@ import {
   SERVICES,
   SLOW_AFTER_MS,
   backoffMs,
+  chipView,
   describe,
   probe,
 } from "../../site/assets/warmup-core.js";
@@ -127,4 +128,26 @@ test("the two services are the API and the dashboard, on https", () => {
     ["api", "dashboard"],
   );
   for (const s of SERVICES) assert.match(s.origin, /^https:\/\/[a-z0-9.-]+$/);
+});
+
+test("the header chip is hidden while a service is online or just being checked", () => {
+  assert.equal(chipView("API", "online", 500).visible, false);
+  assert.equal(chipView("API", "online", 60000).visible, false);
+  assert.equal(chipView("Dashboard", "pending", 0).visible, false);
+  assert.equal(chipView("Dashboard", "pending", SLOW_AFTER_MS - 1).visible, false);
+});
+
+test("the header chip appears when a service is waking up, with no running seconds in its text", () => {
+  const early = chipView("API", "pending", SLOW_AFTER_MS);
+  const late = chipView("API", "pending", 41000);
+  assert.deepEqual([early.visible, early.kind, early.text], [true, "waking", "API waking up"]);
+  assert.equal(late.text, early.text, "text must not change every second (it is a live region)");
+  assert.match(late.title, /41 s/);
+  assert.match(late.title, /about a minute/);
+});
+
+test("the header chip names the service that did not answer", () => {
+  const view = chipView("Dashboard", "unreachable", 90000);
+  assert.deepEqual([view.visible, view.kind, view.text], [true, "down", "Dashboard unreachable"]);
+  assert.match(view.title, /Try again in a minute/);
 });

@@ -28,6 +28,29 @@ export function describe(name, state, elapsedMs) {
 }
 
 /**
+ * What the header chip for a service should do. A chip is shown only when a visitor needs to know
+ * something: the server is waking up or it did not answer. While it is online, and during the
+ * first moments of a check, nothing is shown, so a healthy header stays clean.
+ * The visible text never contains the running seconds (a live region would read it out every
+ * second); the seconds go in `title`, which is the hover text.
+ */
+export function chipView(name, state, elapsedMs) {
+  const view = describe(name, state, elapsedMs);
+  if (view.kind === "online" || view.kind === "checking") {
+    return { visible: false, kind: view.kind, text: "", title: view.text };
+  }
+  if (view.kind === "down") {
+    return {
+      visible: true,
+      kind: "down",
+      text: `${name} unreachable`,
+      title: `${name} did not answer. Try again in a minute`,
+    };
+  }
+  return { visible: true, kind: "waking", text: `${name} waking up`, title: view.text };
+}
+
+/**
  * Ask `origin`/healthz until something answers or the budget is spent. The request is no-cors, so
  * the answer is opaque: any HTTP response counts as "reachable", a network failure or a timeout
  * counts as "not yet". Resolves to { state: "online" | "unreachable", elapsedMs }.
