@@ -2,7 +2,7 @@
 
 The website's Dashboard page (`site/dashboard.html`) has six slots. Each shows a placeholder until its file exists, so adding a screenshot is just saving a file with the exact name in `site/assets/dashboard/`. No code change is needed.
 
-Capture from https://gatekeeper-dashboard.onrender.com in a browser window about 1280 pixels wide (16:9 crops best), light theme, zoom 100%.
+Capture from https://gatekeeper-app.riddhichavan.com in a browser window about 1280 pixels wide (16:9 crops best), light theme, zoom 100%.
 
 | File | What to capture |
 | --- | --- |

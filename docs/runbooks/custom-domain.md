@@ -93,9 +93,9 @@ Order matters because each setting checks the address of the one before it.
 1. **API: allow the new site origin, keeping the old one.** Render, API service, Environment:
    `CORS_ORIGINS=https://gatekeeper.riddhichavan.com,https://riddhisc.github.io`
    Both stay listed until the rollback window ends. Check: from the new site, the status chip for the API turns green; a look-alike origin still gets no CORS headers.
-2. **Dashboard: its own address.** Render, dashboard service, Environment:
-   `DASHBOARD_ORIGIN=https://gatekeeper-app.riddhichavan.com`
-   The value is exact: scheme and host, no trailing slash, no path. Writes from any other origin are refused by design, so after this the old onrender address of the dashboard can read but not write. That is expected.
+2. **Dashboard: its own address, as a list of two.** Render, dashboard service, Environment:
+   `DASHBOARD_ORIGIN=https://gatekeeper-app.riddhichavan.com,https://gatekeeper-dashboard.onrender.com`
+   Only set this **after** the dashboard code that reads a list is live (see "Switching the dashboard" below): the older code compares the whole value to the browser's origin and would refuse every write on both addresses. Each entry is exact: scheme and host in lower case, no trailing slash, no path, no spaces, no wildcard, at most three entries. A write is accepted only when its `Origin` equals one entry exactly. The first entry is the one used in emailed links. When the rollback window ends, set it to the new address alone.
 3. **Dashboard: the sender.** Only after Resend says Verified:
    `EMAIL_FROM=Gatekeeper <no-reply@send.riddhichavan.com>`
 4. **Redeploy both services**, then run the checklist below.
@@ -108,15 +108,35 @@ The session cookie is `__Host-gk_session`. A `__Host-` cookie must be Secure, ha
 - The cookie is never sent to `riddhichavan.com`, the portfolio or any other subdomain, and the portfolio can never read it. Do not add a `Domain=riddhichavan.com` attribute, and do not loosen the `__Host-` prefix, to "share" sign-in across subdomains. That would be a security regression (ADR-017, ADR-018).
 - The dashboard never relies on the site for sign-in: the site is static and has no login form.
 
-## Step 6: the code change (a separate pull request, after the checklist passes)
+## Switching the dashboard (the exact order)
 
-These places still name the old addresses. Change them in one pull request, keep the old origins listed alongside the new ones for the rollback window, and run `pnpm lint` and `pnpm test:site`:
+The dashboard part of Step 6 is one pull request (`feat/dashboard-custom-domain`). It does two things: the dashboard accepts a short list of exact origins in `DASHBOARD_ORIGIN`, and every dashboard link on the site, the warm-up chips and the content security policy point at `https://gatekeeper-app.riddhichavan.com`. The old `https://gatekeeper-dashboard.onrender.com` stays in `connect-src` and in `DASHBOARD_ORIGIN` for the rollback window, and nowhere else.
 
-- the content security policy `connect-src` on every page in `site/` (it must list exactly the API and dashboard origins, nothing broader)
-- `site/assets/warmup-core.js`, `api-docs-core.js`, `live-status.js`, `live.js`, `replay.js` (the API and dashboard addresses)
+Before merging:
+
+1. In Render, the dashboard's custom domain shows **Verified** with a certificate, and `https://gatekeeper-app.riddhichavan.com/healthz` answers. If not, wait: the site would otherwise send visitors to an address that does not work yet.
+2. Look at the current `DASHBOARD_ORIGIN` in Render. It must be exactly `https://gatekeeper-dashboard.onrender.com`: lower case, no trailing slash, no spaces. The new code refuses a malformed value at start (the log names the entry), and a failed start leaves the previous deploy running.
+3. The pull request's checks are green.
+
+Then, in this order:
+
+1. **Merge.** Two deploys start: GitHub Pages (the site, about a minute or two) and Render (the dashboard image, a few minutes).
+2. **Wait until Render shows the dashboard deploy of the merge commit as Live.** `DASHBOARD_ORIGIN` is still the old single value, so the old address behaves exactly as before.
+3. **At once, set `DASHBOARD_ORIGIN` to the list** (`https://gatekeeper-app.riddhichavan.com,https://gatekeeper-dashboard.onrender.com`) and save with a deploy. The restart takes a minute or two.
+4. **Check:** open the site in a private window, press "Try the live dashboard", and confirm a guest session starts on `gatekeeper-app.riddhichavan.com`. Sign-up and sign-in on the new address now work, emailed links point at the new address, and the old address still works.
+
+**The broken window.** The site starts sending visitors to the new address as soon as Pages finishes (step 1), but the new address refuses writes (guest start, sign-in, sign-up) until step 3 has restarted the dashboard. With the Render build time and restart that is a few minutes, ten at most. Reading pages on the new address works the whole time, and the old address never breaks. A list in `DASHBOARD_ORIGIN` is what makes the old address safe to keep during the rollback; on its own it cannot close the gap between the site switching and the dashboard accepting the new origin, because the setting can only be changed to a list once the code that reads a list is running. To close the gap completely, merge the dashboard commit first, set the list, and merge the link changes second (two pull requests).
+
+When the rollback window ends, in one later pull request: remove the old address from `connect-src` on every page and in `scripts/check-site.mjs`, then set `DASHBOARD_ORIGIN` to the new address alone.
+
+## Step 6: the rest of the code change (a separate pull request, after the checklist passes)
+
+The dashboard part above is done. These places still name the old addresses; change them in their own pull request, keep the old origins listed alongside the new ones for the rollback window, and run `pnpm lint` and `pnpm test:site`:
+
+- the API address on the site: `connect-src` on every page, `site/assets/warmup-core.js`, `api-docs-core.js`, `live-status.js`, `live.js`, `replay.js`
 - `apps/api/src/cors.ts` default origins and `apps/api/src/openapi.ts` `SITE_URL` default; then regenerate the snapshot (`node scripts/gen-openapi-snapshot.mjs`)
-- `.github/workflows/keep-warm.yml`, `scripts/check-site.mjs`, `render.yaml` comments
-- the links in `README.md`, `docs/` and `apps/dashboard/public/app.js` ("Back to the Gatekeeper site")
+- `.github/workflows/keep-warm.yml`, `render.yaml` comments
+- the links in `README.md` and `docs/`
 - `packages/sdk-js/package.json` and `packages/core/package.json` homepage fields
 
 ## Checklist after the move
@@ -125,7 +145,9 @@ These places still name the old addresses. Change them in one pull request, keep
 - [ ] `https://gatekeeper-api.riddhichavan.com/healthz` and `/readyz` answer
 - [ ] `https://gatekeeper-app.riddhichavan.com` loads the welcome page
 - [ ] From the new site, the API and dashboard chips go from waking up to online, and the live demo, Attack lab and API docs Try it all work
-- [ ] "Try the live dashboard" starts a guest session on the new dashboard address
+- [ ] "Try the live dashboard" starts a guest session on the new dashboard address, and sign-in works there
+- [ ] Every dashboard link on the site goes to `gatekeeper-app.riddhichavan.com`; the header of the dashboard links back to `gatekeeper.riddhichavan.com`
+- [ ] The old dashboard address still loads and still accepts a sign-in (until the rollback window ends)
 - [ ] Sign up, then the verification email arrives from `no-reply@send.riddhichavan.com` and its link opens the new dashboard address
 - [ ] The email headers show SPF and DKIM as pass (open the message source in your mail client)
 - [ ] The session cookie in the browser tools is `__Host-gk_session` on `gatekeeper-app.riddhichavan.com` only
@@ -137,7 +159,7 @@ These places still name the old addresses. Change them in one pull request, keep
 
 Everything was added, so going back is removing what was added, and the old addresses never stopped working.
 
-1. Put the old values back in Render: `DASHBOARD_ORIGIN=https://gatekeeper-dashboard.onrender.com`, `CORS_ORIGINS` back to `https://riddhisc.github.io` only, `EMAIL_FROM` back to `Gatekeeper <onboarding@resend.dev>`. Redeploy.
+1. Put the old values back in Render: `DASHBOARD_ORIGIN=https://gatekeeper-dashboard.onrender.com` (the list can stay as it is: it still accepts the old address), `CORS_ORIGINS` back to `https://riddhisc.github.io` only, `EMAIL_FROM` back to `Gatekeeper <onboarding@resend.dev>`. Redeploy.
 2. In GitHub Pages, clear the custom domain. In Render, remove the two custom domains.
 3. Only then delete the records this runbook added in BigRock (the three CNAMEs, the three Resend records, and the optional GitHub verification TXT). Delete nothing else.
 4. If the code pull request was merged, revert it.

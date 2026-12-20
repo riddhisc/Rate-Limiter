@@ -76,7 +76,7 @@ test("the dashboard navigation is the site navigation, with the dashboard as its
 test("the dashboard links back to the site and to the API docs page on the site", () => {
   assert.match(dashJs, /Back to the Gatekeeper site/);
   assert.match(dashJs, /\$\{SITE_URL\}api-docs\.html/);
-  assert.match(dashJs, /const SITE_URL = "https:\/\/riddhisc\.github\.io\/Rate-Limiter\/"/);
+  assert.match(dashJs, /const SITE_URL = "https:\/\/gatekeeper\.riddhichavan\.com\/"/);
 });
 
 function tokens(css, selector) {
