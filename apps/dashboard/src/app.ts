@@ -32,7 +32,7 @@ import {
   type UserView,
 } from "./auth.js";
 import { clientRouteKind, NOT_FOUND_PAGE } from "./client-routes.js";
-import { isAllowedOrigin } from "./origins.js";
+import { hostnameOf, isAllowedOrigin } from "./origins.js";
 import { RefusalLog } from "./refusal-log.js";
 
 export interface AppOptions {
@@ -45,6 +45,11 @@ export interface AppOptions {
    * accepted only when its Origin header equals one of them.
    */
   readonly origins?: readonly string[];
+  /**
+   * Old host names (see LEGACY_HOSTS in origins.ts). A GET or HEAD for a page on one of them is
+   * answered with 308 to the same path on the first dashboard origin. /api and /healthz never are.
+   */
+  readonly legacyHosts?: readonly string[];
   /** Where operational lines go (refused origins). Default: nowhere, so tests stay quiet. */
   readonly logLine?: (line: string) => void;
   /** Set the Secure flag on the session cookie. Turn on whenever the site is served over https. */
@@ -337,6 +342,8 @@ export function createApp(options: AppOptions): Server {
 
   const pages = loadPages();
   const refusals = new RefusalLog(options.logLine ?? (() => undefined), clock);
+  const legacyHosts = new Set(options.legacyHosts ?? []);
+  const canonicalOrigin = options.origins?.[0] ?? options.origin;
   const routes: Route[] = [];
   const route = (method: string, path: string, handler: Handler, open = false): void => {
     routes.push({
@@ -947,6 +954,24 @@ export function createApp(options: AppOptions): Server {
       const url = new URL(req.url ?? "/", "http://localhost");
       const readOnly = req.method === "GET" || req.method === "HEAD";
       const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
+      // An old host name sends its pages to the canonical address. Only the path and query are
+      // copied (never the request line as written), so the target cannot be steered elsewhere.
+      if (
+        readOnly &&
+        !isApi &&
+        url.pathname !== "/healthz" &&
+        canonicalOrigin !== undefined &&
+        legacyHosts.has(hostnameOf(req.headers.host)) &&
+        hostnameOf(req.headers.host) !== new URL(canonicalOrigin).hostname
+      ) {
+        res.writeHead(308, {
+          location: `${canonicalOrigin}${url.pathname}${url.search}`,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        });
+        res.end();
+        return;
+      }
       // The static files by exact path, and the one page for each screen the browser app owns.
       const page = readOnly
         ? clientRouteKind(url.pathname) === null

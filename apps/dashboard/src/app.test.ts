@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call */
+import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
@@ -52,6 +53,7 @@ async function start(
     secureCookies?: boolean;
     origin?: string;
     origins?: readonly string[];
+    legacyHosts?: readonly string[];
     logLine?: (line: string) => void;
     demo?: { maxGuests?: number; startsPerHour?: number };
     depth?: number;
@@ -88,6 +90,7 @@ async function start(
       : { guessLimitPerAccount: options.guessLimitPerAccount }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
     ...(options.origins === undefined ? {} : { origins: options.origins }),
+    ...(options.legacyHosts === undefined ? {} : { legacyHosts: options.legacyHosts }),
     ...(options.logLine === undefined ? {} : { logLine: options.logLine }),
     ...(options.demo === undefined ? {} : { demo: options.demo }),
     ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
@@ -998,5 +1001,78 @@ describe("what the overview reads", () => {
     expect(audit.length).toBeGreaterThan(0);
     expect(audit.length).toBeLessThanOrEqual(5);
     expect(JSON.stringify(keys)).not.toContain("gk_live_");
+  });
+});
+
+describe("legacy hosts", () => {
+  const get = (
+    base: string,
+    path: string,
+    host: string,
+    method = "GET",
+  ): Promise<{ status: number; location: string | undefined; body: string }> =>
+    new Promise((resolve, reject) => {
+      const url = new URL(base);
+      const req = httpRequest(
+        { host: url.hostname, port: url.port, path, method, headers: { host } },
+        (res) => {
+          let body = "";
+          res.on("data", (c: Buffer) => (body += c.toString()));
+          res.on("end", () =>
+            resolve({ status: res.statusCode ?? 0, location: res.headers.location, body }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  const options = {
+    origins: ["https://new.example.com", "https://old.example.com"],
+    legacyHosts: ["old.example.com"],
+  };
+
+  it("sends page requests on a listed host to the same path on the first origin", async () => {
+    const { base } = await start(options);
+    for (const path of ["/", "/sign-in", "/demo?x=1", `/orgs/${ORG_ID}`, "/app.js", "/nope"]) {
+      const r = await get(base, path, "old.example.com");
+      expect([path, r.status]).toEqual([path, 308]);
+      expect(r.location).toBe(`https://new.example.com${path}`);
+    }
+    const head = await get(base, "/sign-in", "OLD.example.com:443", "HEAD");
+    expect([head.status, head.location]).toEqual([308, "https://new.example.com/sign-in"]);
+  });
+
+  it("leaves the fragment to the browser: the Location carries none", async () => {
+    const { base } = await start(options);
+    const r = await get(base, "/reset-password", "old.example.com");
+    expect(r.location).toBe("https://new.example.com/reset-password");
+    expect(r.location).not.toContain("#");
+  });
+
+  it("never redirects /api, /healthz, writes, the canonical host or hosts that are not listed", async () => {
+    const { base } = await start(options);
+    expect((await get(base, "/healthz", "old.example.com")).status).toBe(200);
+    expect((await get(base, "/api/me", "old.example.com")).status).toBe(401);
+    expect((await get(base, "/api/nothing", "old.example.com")).status).toBe(404);
+    expect((await get(base, "/sign-in", "new.example.com")).status).toBe(200);
+    expect((await get(base, "/sign-in", "another.example.org")).status).toBe(200);
+    expect((await get(base, "/sign-in", "")).status).toBe(200);
+    // A write on the old host still reaches the API (here it answers 400 for its empty body), unchanged.
+    const write = await get(base, "/api/auth/login", "old.example.com", "POST");
+    expect([write.status, write.location]).toEqual([400, undefined]);
+  });
+
+  it("cannot be steered to another host by a crafted path", async () => {
+    const { base } = await start(options);
+    for (const path of ["//evil.com/x", "/\\evil.com", "///evil.com", "/%2f%2fevil.com"]) {
+      const r = await get(base, path, "old.example.com");
+      expect(r.status).toBe(308);
+      expect(new URL(r.location ?? "").origin).toBe("https://new.example.com");
+    }
+  });
+
+  it("does nothing when no legacy host is set (the default)", async () => {
+    const { base } = await start({ origins: options.origins });
+    expect((await get(base, "/sign-in", "old.example.com")).status).toBe(200);
   });
 });
