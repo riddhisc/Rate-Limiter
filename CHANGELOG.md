@@ -22,6 +22,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 - Sign-up failed on a managed Postgres (such as Render) with `permission denied to set role "gatekeeper_auth"`: the migration user created the application roles but could not switch to them. Migration `0007_role_membership.sql` grants that membership. It is safe to run again, and for a superuser it changes nothing.
 
 ### Changed
+- Site header status chips are quiet: a chip for the API or the dashboard appears only while that server is waking up or did not answer, and nothing is shown when both are online or during the first three seconds of a check. The visible text no longer counts seconds (it is a polite live region), the seconds stay in the hover text, and on phones a chip is a dot. The warm-up logic is unchanged; the new pure function `chipView` in `site/assets/warmup-core.js` decides what to show and is covered by `tests/site/warmup-core.test.mjs` and `tests/site/chips-source.test.mjs`.
 - The audit log trigger now lets a row go when its organization is a guest (only `delete_guest_org()` does this); the log stays append-only for every real organization. The account role (`gatekeeper_auth`) may now delete users, but row level security limits that to guests whose hour is up.
 - `GET /api/me` now also returns `mfaEnabled`. A login for an account that has two-step sign-in on answers `200 { mfaRequired, challenge }` with no cookie instead of opening a session; accounts without it are unchanged.
 

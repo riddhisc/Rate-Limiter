@@ -1615,11 +1615,18 @@ footer {
   margin-bottom: 8px;
 }
 
-/* ---- status chips in the header (warmup.js) ---- */
+/* ---- status chips in the header (warmup.js) ----
+   A chip is shown only while a service is waking up or unreachable; an online service shows
+   nothing. The box stays in the page (it is a live region) but takes no room when empty. */
 .chips {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.chip[hidden] {
+  display: none;
+}
+.chips .chip:not([hidden]) {
   margin-right: 4px;
 }
 .chip {
@@ -1655,12 +1662,14 @@ footer {
 }
 @media (max-width: 1180px) {
   .chip-text {
-    max-width: 9ch;
+    max-width: 13ch;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 }
 @media (max-width: 900px) {
+  /* A phone header has no room for words. A chip is rare now, so it is a pulsing or red dot there;
+     the words stay in its hover text and the home page pill explains the wait. */
   .chip-text {
     display: none;
   }

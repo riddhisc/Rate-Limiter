@@ -1,7 +1,8 @@
-/* Wakes the two free Render services (API and dashboard) in the background and shows one status
-   chip for each in the header. It never blocks the page, sets no cookies and stores nothing.
+/* Wakes the two free Render services (API and dashboard) in the background. A header chip appears
+   only while a service is waking up or did not answer, and goes away once it is online, so a
+   healthy header shows nothing. It never blocks the page, sets no cookies and stores nothing.
    Other scripts can read window.gkStatus or listen for the "gk:status" event. */
-import { SERVICES, describe, probe } from "./warmup-core.js";
+import { SERVICES, chipView, describe, probe } from "./warmup-core.js";
 
 const status = {};
 window.gkStatus = status;
@@ -16,6 +17,7 @@ for (const service of SERVICES) {
   status[service.id] = "pending";
   const chip = document.createElement("span");
   chip.className = "chip";
+  chip.hidden = true;
   chip.dataset.service = service.id;
   const dot = document.createElement("span");
   dot.className = "dot";
@@ -32,10 +34,13 @@ if (slot !== null) slot.prepend(chipsBox);
 function paint(service) {
   const entry = chips.get(service.id);
   const state = status[service.id];
-  const view = describe(service.name, state, Date.now() - entry.started);
-  entry.chip.dataset.state = view.kind;
-  entry.chip.title = view.text;
-  entry.text.textContent = view.text;
+  const elapsed = Date.now() - entry.started;
+  const view = describe(service.name, state, elapsed);
+  const chip = chipView(service.name, state, elapsed);
+  entry.chip.hidden = !chip.visible;
+  entry.chip.dataset.state = chip.kind;
+  entry.chip.title = chip.title;
+  entry.text.textContent = chip.text;
   // The home page's headline pill follows the API.
   if (service.id === "api") {
     const pill = document.getElementById("apiStatus");

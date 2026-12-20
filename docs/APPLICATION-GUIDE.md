@@ -431,7 +431,7 @@ The site is a static multi-page site in `site/`, built by `scripts/build-site.mj
 | Replay | Compare today's rule with a draft rule on a request log and see which clients the draft newly blocks |
 | Architecture | A visual explanation of the data plane, control plane and analytics path |
 
-The site supports light and dark themes (remembered per browser), a back-to-top button, smooth page-to-page transitions (cross-document view transitions) and link prefetching. When any page opens, it wakes the API server in the background, because the free Render server sleeps after 15 minutes idle and takes about a minute to start; the status pill reads "Waking the free server, this can take about a minute" and then "Live". The header also shows a chip for the API and one for the dashboard, each checking, waking up (about a minute, with the seconds counted), online or unreachable.
+The site supports light and dark themes (remembered per browser), a back-to-top button, smooth page-to-page transitions (cross-document view transitions) and link prefetching. When any page opens, it wakes the API server in the background, because the free Render server sleeps after 15 minutes idle and takes about a minute to start; the status pill reads "Waking the free server, this can take about a minute" and then "Live". The header shows a chip for the API or the dashboard only while that server is waking up (about a minute; the seconds are in the hover text) or did not answer. When both are online the header shows nothing.
 
 ### The live demo
 
@@ -457,7 +457,7 @@ One link is shared with the world: the project site on GitHub Pages. It is stati
 
 | Piece | Where | What it holds | What to expect |
 | --- | --- | --- | --- |
-| Project site | GitHub Pages | Static pages and scripts, with no login, cookies or secrets | Always up. Its header shows one status chip for the API and one for the dashboard (checking, waking up with the seconds counted, online, unreachable) |
+| Project site | GitHub Pages | Static pages and scripts, with no login, cookies or secrets | Always up. Its header shows a status chip only while the API or the dashboard is waking up or unreachable, and nothing when both are online |
 | API | Render web service (free) | Check decisions, rules in memory, the key cache | Sleeps after 15 minutes idle and takes about a minute to wake. The `keep-warm` workflow pings `/healthz` every 5 minutes, and GitHub may delay a scheduled run by a few minutes |
 | Dashboard | Render web service (free) | Accounts, sessions, projects, keys, rules, audit log and guest sessions | Sleeps when idle and is not kept awake. The first visit after a quiet spell can take about a minute |
 | Redis | Render Key Value (free), shared by both services | Counters, bans, key projections and published rule snapshots | Can lose its data, which resets counters and bans |

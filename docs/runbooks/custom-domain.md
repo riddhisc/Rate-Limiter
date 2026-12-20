@@ -84,7 +84,7 @@ Check:
 nslookup -type=CNAME gatekeeper.riddhichavan.com
 ```
 
-shows `riddhisc.github.io`. In Settings, Pages, wait for the DNS check to pass, then tick Enforce HTTPS (the certificate can take up to an hour). Open `https://gatekeeper.riddhichavan.com`. The pages load, but the live status chips will say unreachable until Step 5 and the code change, because the API does not yet allow this origin.
+shows `riddhisc.github.io`. In Settings, Pages, wait for the DNS check to pass, then tick Enforce HTTPS (the certificate can take up to an hour). Open `https://gatekeeper.riddhichavan.com`. The pages load, but the header will show an "API unreachable" chip until Step 5 and the code change, because the API does not yet allow this origin.
 
 ## Step 5: the settings that must change (in this order)
 
@@ -92,7 +92,7 @@ Order matters because each setting checks the address of the one before it.
 
 1. **API: allow the new site origin, keeping the old one.** Render, API service, Environment:
    `CORS_ORIGINS=https://gatekeeper.riddhichavan.com,https://riddhisc.github.io`
-   Both stay listed until the rollback window ends. Check: from the new site, the status chip for the API turns green; a look-alike origin still gets no CORS headers.
+   Both stay listed until the rollback window ends. Check: from the new site, no "API unreachable" chip appears in the header (an online service shows no chip); a look-alike origin still gets no CORS headers.
 2. **Dashboard: its own address, as a list of two.** Render, dashboard service, Environment:
    `DASHBOARD_ORIGIN=https://gatekeeper-app.riddhichavan.com,https://gatekeeper-dashboard.onrender.com`
    Only set this **after** the dashboard code that reads a list is live (see "Switching the dashboard" below): the older code compares the whole value to the browser's origin and would refuse every write on both addresses. Each entry is exact: scheme and host in lower case, no trailing slash, no path, no spaces, no wildcard, at most three entries. A write is accepted only when its `Origin` equals one entry exactly. The first entry is the one used in emailed links. When the rollback window ends, set it to the new address alone.
@@ -144,7 +144,7 @@ The dashboard part above is done. These places still name the old addresses; cha
 - [ ] `https://gatekeeper.riddhichavan.com` loads, with a valid certificate, and `http://` redirects to `https://`
 - [ ] `https://gatekeeper-api.riddhichavan.com/healthz` and `/readyz` answer
 - [ ] `https://gatekeeper-app.riddhichavan.com` loads the welcome page
-- [ ] From the new site, the API and dashboard chips go from waking up to online, and the live demo, Attack lab and API docs Try it all work
+- [ ] From the new site, any "waking up" chip goes away by itself and no "unreachable" chip stays, and the live demo, Attack lab and API docs Try it all work
 - [ ] "Try the live dashboard" starts a guest session on the new dashboard address, and sign-in works there
 - [ ] Every dashboard link on the site goes to `gatekeeper-app.riddhichavan.com`; the header of the dashboard links back to `gatekeeper.riddhichavan.com`
 - [ ] The old dashboard address still loads and still accepts a sign-in (until the rollback window ends)
