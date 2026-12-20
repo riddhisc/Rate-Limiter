@@ -1905,3 +1905,32 @@ footer {
   font-size: 13px;
   color: var(--muted);
 }
+
+/* ---- sign in and create account in the header ---- */
+.nav-actions .nav-signin {
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 14.5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.nav-actions .nav-signin:hover {
+  background: var(--bg2);
+}
+.nav-actions .nav-create {
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.links a.nav-mobile {
+  display: none;
+}
+@media (max-width: 900px) {
+  .nav-actions .nav-signin,
+  .nav-actions .nav-create {
+    display: none;
+  }
+  .links a.nav-mobile {
+    display: block;
+  }
+}

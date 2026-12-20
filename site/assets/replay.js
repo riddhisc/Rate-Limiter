@@ -1,8 +1,8 @@
 import { simulateRule } from "../core/simulate.js";
+import { API_ORIGIN as API } from "./config.js";
 
 const rp = (id) => document.getElementById(id);
 const MAX_EVENTS = 50000;
-const API = "https://gatekeeper-api-f0xw.onrender.com";
 // Public read-only key: scope decisions:read, demo project only. It cannot call /v1/check.
 const READ_KEY = "gk_test_replay01_pN7LxAyOcCd3X74cjDdr5QEHUtgUr3A-";
 // How many real decisions the current log came from (0 when the log is sample, uploaded or typed).

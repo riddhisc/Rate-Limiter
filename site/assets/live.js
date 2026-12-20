@@ -1,6 +1,8 @@
+import { API_ORIGIN } from "./config.js";
+
 (function () {
   /* live demo */
-  var API = "https://gatekeeper-api-f0xw.onrender.com";
+  var API = API_ORIGIN;
   var DEMO_KEY = "gk_test_demo0001_oQj7AM0Z9OIt6BgcnRE1uTUYWhmf2SCd"; // public demo key: can only call the demo project
   var rows = document.getElementById("resRows");
   var table = document.getElementById("res");

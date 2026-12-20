@@ -25,10 +25,10 @@ const PAGES = [
 
 function siteNav(html) {
   const nav = /<nav class="links"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-  return [...nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a/g)].map((m) => [
-    m[2].trim(),
-    m[1],
-  ]);
+  // The two account links that only show in the mobile menu are not part of the site's own menu.
+  return [...nav.matchAll(/<a\b([^>]*)href="([^"]+)"[^>]*>([^<]+)<\/a/g)]
+    .filter((m) => !m[1].includes("nav-mobile") && !/class="nav-mobile"/.test(m[0]))
+    .map((m) => [m[3].trim(), m[2]]);
 }
 
 test("every site page has the same eight links in the same order", () => {
