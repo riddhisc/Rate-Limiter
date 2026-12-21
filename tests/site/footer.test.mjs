@@ -55,14 +55,16 @@ test("the footer has its own colours for the light and dark themes", () => {
   assert.match(css, /footer \{\s*background: var\(--foot-bg\);/);
 });
 
-test("Back to top is a bar above the footer, not part of it", () => {
+test("there is no Back to top text link: only the small round button, which stays above the footer", () => {
   for (const name of pages) {
     const html = readFileSync(new URL(name, SITE), "utf8");
-    assert.equal(html.split('id="toTopLink"').length, 2, `${name}: exactly one Back to top link`);
-    assert.ok(!footerOf(name).includes("toTopLink"), `${name}: Back to top is inside the footer`);
-    assert.ok(
-      html.indexOf('id="toTopLink"') < html.indexOf("<footer>"),
-      `${name}: Back to top must come before the footer`,
-    );
+    assert.ok(!html.includes("toTopLink"), `${name}: the Back to top text link is back`);
+    assert.ok(!html.includes("to-top-bar"), `${name}: the Back to top bar is back`);
+    assert.equal(html.split('id="totop"').length, 2, `${name}: exactly one Back to top button`);
   }
+  const css = readFileSync(new URL("assets/style.css", SITE), "utf8");
+  assert.match(css, /bottom: calc\(16px \+ var\(--lift, 0px\)\)/);
+  const js = readFileSync(new URL("assets/site.js", SITE), "utf8");
+  assert.match(js, /setProperty\("--lift"/);
+  assert.ok(!js.includes("toTopLink"));
 });
