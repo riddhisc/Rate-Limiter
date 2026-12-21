@@ -51,11 +51,11 @@ test("the dashboard header is an app header: it does not repeat the site menu", 
   assert.doesNotMatch(dashJs, /"Dashboard", null/);
 });
 
-test("signed out, the app header has the logo to the site, Docs, Back to site, Sign in and Create account", () => {
+test("signed out, the app header has the logo to the site, Docs, Sign in and Create account", () => {
   const header = /function appHeader\(\) \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
   assert.match(header, /href: signedIn \? "\/dashboard" : SITE_URL/);
   assert.match(header, /\$\{SITE_URL\}api-docs\.html[^]*?"Docs"/);
-  assert.match(header, /href: SITE_URL \}, "Back to site"/);
+  assert.ok(!header.includes("Back to site"), "the logo already goes to the site");
   assert.match(header, /href: "\/sign-in" \}, "Sign in"/);
   assert.match(header, /"Create account"/);
 });
@@ -69,7 +69,7 @@ test("signed in, the app header has the switcher, the section links and an accou
 });
 
 test("the dashboard links back to the site and to the API docs page on the site", () => {
-  assert.match(dashJs, /Back to site/);
+  assert.match(dashJs, /href: signedIn \? "\/dashboard" : SITE_URL/);
   assert.match(dashJs, /\$\{SITE_URL\}api-docs\.html/);
   assert.match(dashJs, /const SITE_URL = "https:\/\/gatekeeper\.riddhichavan\.com\/"/);
 });

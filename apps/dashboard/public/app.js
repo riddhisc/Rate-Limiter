@@ -374,7 +374,6 @@ function appHeader() {
   } else {
     links.append(
       h("a", { href: `${SITE_URL}api-docs.html` }, "Docs"),
-      h("a", { href: SITE_URL }, "Back to site"),
       // On a narrow screen the right-hand buttons fold into this menu.
       h("a", { class: "narrow-only", href: "/sign-up" }, "Create account"),
     );
@@ -566,6 +565,12 @@ async function loadDemoInfo() {
   }
 }
 
+/** False only when the server says guest sessions are off; if it cannot be asked, the offer stays. */
+async function demoIsOn() {
+  const info = await loadDemoInfo();
+  return info === null || info.enabled !== false;
+}
+
 const minutesText = (minutes) =>
   minutes === 60
     ? "one hour"
@@ -581,7 +586,27 @@ async function tryPage() {
   const go_ = h("button", { type: "button", class: "primary big" }, "Open the demo workspace");
   go_.addEventListener("click", () => startGuestSession(slot, go_));
   const off = info !== null && info.enabled === false;
-  if (off) go_.disabled = true;
+  if (off) {
+    mount(
+      h(
+        "section",
+        { class: "card auth" },
+        h("h1", {}, "The demo workspace is not available"),
+        h(
+          "p",
+          { class: "muted" },
+          "The demo is switched off on this server right now. You can still create a free account or sign in.",
+        ),
+        h(
+          "div",
+          { class: "actions" },
+          h("a", { class: "btn-link big", href: "/sign-up" }, "Create a free account"),
+          h("a", { class: "btn-ghost big", href: "/sign-in" }, "Sign in"),
+        ),
+      ),
+    );
+    return;
+  }
   const rules = limits
     ? [
         h(
@@ -619,12 +644,6 @@ async function tryPage() {
         `No sign-up and no email. You get a private sample workspace with a project and ${limits ? String(limits.sampleRules) : "a few"} rules${limits ? ` for ${minutesText(limits.minutes)}` : ""}. Then everything in it is deleted.`,
       ),
       h("ul", { class: "plain" }, rules),
-      off
-        ? notice(
-            "warn",
-            "The demo is switched off on this server. You can still create a free account.",
-          )
-        : null,
       slot,
       h("div", { class: "actions" }, go_),
       h(
@@ -641,7 +660,7 @@ async function tryPage() {
 }
 
 // ---- welcome --------------------------------------------------------------------------------
-function welcomePage() {
+function welcomePage(demoOn) {
   const step = (n, title, text) =>
     h(
       "li",
@@ -663,8 +682,12 @@ function welcomePage() {
       h(
         "div",
         { class: "actions" },
-        h("a", { class: "btn-link big", href: "/demo" }, "Open the demo workspace"),
-        h("a", { class: "btn-ghost big", href: "/sign-up" }, "Create a free account"),
+        demoOn ? h("a", { class: "btn-link big", href: "/demo" }, "Open the demo workspace") : null,
+        h(
+          "a",
+          { class: demoOn ? "btn-ghost big" : "btn-link big", href: "/sign-up" },
+          "Create a free account",
+        ),
         h("a", { class: "btn-ghost big", href: "/sign-in" }, "Sign in"),
       ),
       h(
@@ -715,10 +738,33 @@ function welcomePage() {
 }
 
 // ---- sign in --------------------------------------------------------------------------------
-function authPage(mode) {
+/** Tries to sign in right after sign-up. True when it worked and the page has moved on. */
+async function signInQuietly(emailValue, passwordValue) {
+  try {
+    const result = await api(
+      "POST",
+      "/api/auth/login",
+      { email: emailValue, password: passwordValue },
+      {},
+      { quiet: true },
+    );
+    if (result.mfaRequired === true) return false;
+    await loadMe();
+    afterSignIn();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The address just used to create an account, so the sign-in form does not ask for it again. */
+let lastEmail = "";
+
+function authPage(mode, demoOn) {
   const signup = mode === "signup";
   const slot = h("div");
   const email = h("input", { type: "email", autocomplete: "email", required: true });
+  if (!signup && lastEmail !== "") email.value = lastEmail;
   const password = h("input", {
     type: "password",
     autocomplete: signup ? "new-password" : "current-password",
@@ -746,8 +792,13 @@ function authPage(mode) {
         if (ok && !signup && ok.mfaRequired === true) {
           form.replaceWith(secondStep(ok.challenge));
         } else if (ok && signup) {
-          // No session yet: the same answer comes back whether or not the address was already
-          // registered, so the next step is the email, not the app.
+          // Sign-up itself opens no session, and answers the same whether or not the address was
+          // already registered. So sign in with the details just typed: for a new account that
+          // works at once, and for an address that was already taken the password is simply wrong,
+          // which looks like any other failed sign-in.
+          lastEmail = email.value;
+          const signedIn = await signInQuietly(email.value, password.value);
+          if (signedIn) return;
           form.replaceWith(
             h(
               "div",
@@ -792,12 +843,14 @@ function authPage(mode) {
         link(signup ? "/sign-in" : "/sign-up", signup ? "Sign in" : "Create an account"),
       ),
       signup ? null : h("p", { class: "muted" }, link("/forgot-password", "Forgot password?")),
-      h("p", { class: "or", "aria-hidden": "true" }, "or"),
-      h(
-        "a",
-        { class: "btn-ghost big block", href: "/demo" },
-        "Try the demo workspace (no sign-up)",
-      ),
+      demoOn ? h("p", { class: "or", "aria-hidden": "true" }, "or") : null,
+      demoOn
+        ? h(
+            "a",
+            { class: "btn-ghost big block", href: "/demo" },
+            "Try the demo workspace (no sign-up)",
+          )
+        : null,
     ),
   );
 }
@@ -2269,10 +2322,13 @@ async function router() {
       // A real account that is already signed in has nothing to do on these screens.
       if (user !== null && !user.guest && ["/", "/sign-in", "/sign-up", "/demo"].includes(path))
         return go("/dashboard", { replace: true });
-      if (path === "/") return user !== null ? go("/dashboard", { replace: true }) : welcomePage();
       if (path === "/demo") return await tryPage();
+      if (path === "/") {
+        if (user !== null) return go("/dashboard", { replace: true });
+        return welcomePage(await demoIsOn());
+      }
       if (path === "/sign-in" || path === "/sign-up")
-        return authPage(path === "/sign-up" ? "signup" : "login");
+        return authPage(path === "/sign-up" ? "signup" : "login", await demoIsOn());
       if (path === "/forgot-password") return forgotPage();
     }
     // Everything below needs a session. A visitor without one is sent to sign in and comes back here.
