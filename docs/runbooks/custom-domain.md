@@ -127,7 +127,35 @@ Then, in this order:
 
 **The broken window.** The site starts sending visitors to the new address as soon as Pages finishes (step 1), but the new address refuses writes (guest start, sign-in, sign-up) until step 3 has restarted the dashboard. With the Render build time and restart that is a few minutes, ten at most. Reading pages on the new address works the whole time, and the old address never breaks. A list in `DASHBOARD_ORIGIN` is what makes the old address safe to keep during the rollback; on its own it cannot close the gap between the site switching and the dashboard accepting the new origin, because the setting can only be changed to a list once the code that reads a list is running. To close the gap completely, merge the dashboard commit first, set the list, and merge the link changes second (two pull requests).
 
+### Old page links, and `LEGACY_HOSTS`
+
+The app now uses plain paths (`/sign-in`, `/sign-up`, `/demo`, `/dashboard`, `/orgs/...`) instead of `#/...` links. Old `#/` links, and old emailed links (`#/verify?token=...`, `#/reset?token=...`), still work for at least one release: the page upgrades them in the browser. New emailed links put the token in the **fragment** (`/verify-email#token=...`, `/reset-password#token=...`), so it is never sent to the server or in a Referer header, and the page removes it from the address bar after reading it.
+
+`LEGACY_HOSTS` is optional and empty by default. It is a comma-separated list of exact host names (no scheme, port, path or wildcard, at most three). A `GET` or `HEAD` page request whose `Host` is listed gets a `308` to the same path on the first `DASHBOARD_ORIGIN` entry. `/api/*`, `/healthz` and every write are never redirected, so sign-in on the old address behaves as before. When the rollback window ends:
+
+1. Set `LEGACY_HOSTS=gatekeeper-dashboard.onrender.com` on the dashboard service and deploy. Open `https://gatekeeper-dashboard.onrender.com/sign-in` and check it lands on the new address.
+2. Later, once nobody needs the old address, set `DASHBOARD_ORIGIN` to the new address alone, and in Render turn off the default `onrender.com` subdomain for the dashboard service.
+
+To undo, clear `LEGACY_HOSTS` and redeploy.
+
 When the rollback window ends, in one later pull request: remove the old address from `connect-src` on every page and in `scripts/check-site.mjs`, then set `DASHBOARD_ORIGIN` to the new address alone.
+
+## Move the API to gatekeeper-api.riddhichavan.com
+
+Do this only after the site and the app are on their own addresses. The API keeps answering on `https://gatekeeper-api-f0xw.onrender.com` the whole time, so nothing here can break the live demo if you stop halfway. The API address now lives in one place on the site: `API_ORIGIN` in `site/assets/config.js`.
+
+`CORS_ORIGINS` on the API does **not** change: it lists the origins of the **site** (`https://gatekeeper.riddhichavan.com,https://riddhisc.github.io`), not of the API itself. The dashboard's `DASHBOARD_ORIGIN` does not change either.
+
+In this order:
+
+1. **BigRock:** add one record. Type CNAME, host `gatekeeper-api`, value `gatekeeper-api-f0xw.onrender.com`. Look first for an existing `gatekeeper-api` record and stop if there is one.
+2. **Render, API service, Settings, Custom Domains:** add `gatekeeper-api.riddhichavan.com`, press Verify, and wait for the certificate.
+3. **Check** `curl https://gatekeeper-api.riddhichavan.com/healthz` answers `ok`, and `curl -s -H "Origin: https://gatekeeper.riddhichavan.com" -D - -o /dev/null https://gatekeeper-api.riddhichavan.com/healthz` shows `access-control-allow-origin: https://gatekeeper.riddhichavan.com`.
+4. **One pull request:** set `API_ORIGIN` in `site/assets/config.js` to the new address and run `node scripts/site-config.mjs`. That rewrites the content security policy `connect-src`, the API-docs link and the curl samples on every page. Then change the `SITE_URL`/API default in `apps/api/src/openapi.ts` if it names the API, run `node scripts/gen-openapi-snapshot.mjs`, and change `.github/workflows/keep-warm.yml`. Run `pnpm lint` and `pnpm test:site` (`scripts/check-site.mjs` fails when a page is out of step with the config).
+5. **Merge**, wait for Pages, and run the checklist: live demo, Attack lab, Replay and API docs "Try it" all work from the site.
+6. The old onrender address keeps working for anyone with it bookmarked, but no page lists it after step 4.
+
+Rollback: set `API_ORIGIN` back to `https://gatekeeper-api-f0xw.onrender.com`, run `node scripts/site-config.mjs`, merge. The old address never stopped working. Remove the Render custom domain and the BigRock record afterwards.
 
 ## Step 6: the rest of the code change (a separate pull request, after the checklist passes)
 
