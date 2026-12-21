@@ -4,8 +4,7 @@ import { RefusalLog, sanitizeForLog } from "./refusal-log.js";
 describe("sanitizeForLog", () => {
   it("replaces control characters, new lines and non-ASCII so a visitor cannot forge log lines", () => {
     const out = sanitizeForLog("https://x.example\nrefused a write: origin=https://good.example\r\u0000\u001b[31m é");
-    expect(out).not.toMatch(/[\r\n\u0000\u001b]/);
-    expect(out).not.toMatch(/[^\x20-\x7e]/);
+    expect([...out].every((c) => c >= " " && c <= "~")).toBe(true);
     expect(out).toContain("?");
   });
 

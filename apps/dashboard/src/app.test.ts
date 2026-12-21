@@ -970,7 +970,7 @@ describe("the demo description the /demo screen shows", () => {
       startsPerHour: 7,
       sampleRules: SAMPLE_RULES.length,
     });
-    expect(Object.keys(b.body).sort()).toEqual(["enabled", "limits"]);
+    expect(Object.keys(b.body as object).sort()).toEqual(["enabled", "limits"]);
   });
 });
 
