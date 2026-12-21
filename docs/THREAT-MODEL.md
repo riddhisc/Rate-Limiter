@@ -61,6 +61,15 @@ The dashboard has its own accounts (ADR-018, ADR-019, ADR-020). What protects th
 
 Accepted limits: an attacker can delay a victim's reset email by up to an hour per mailbox (the mailbox cap); the throttles are in memory per instance, so several instances multiply them; once an account has had 50 failures in an hour from all addresses together, password checks for it run one at a time, each after a 2 second delay, with at most 5 waiting. However many addresses an attacker uses, that is at most about 1800 guesses per account per hour, so a very large distributed attack is still limited, not stopped. The same queue means that during such an attack the real owner can wait a few seconds, and if the queue is full gets `429` with `Retry-After` and must try again; the account is never locked.
 
+## Page routes, links and redirects
+
+- **Tokens in the fragment.** Emailed verification and reset links are `/verify-email#token=...` and `/reset-password#token=...`. A fragment is never sent to a server, so the token stays out of access logs and, with `Referrer-Policy: no-referrer`, out of Referer headers. The page reads it and removes it with `history.replaceState`. Old `#/verify?token=` and `#/reset?token=` links still work for a release and are cleaned the same way.
+- **Server fallback is an allow-list.** Only exact client paths get the page; `/api/*` and unknown paths get the real `404`, so a probe cannot tell the page from the API by a fallback.
+- **Redirect safety.** After sign-in the page follows `return_to` only for a plain app path on its own origin. It rejects scheme-relative (`//host`), absolute, backslash and control-character values and anything over 300 characters, and falls back to `/dashboard`.
+- **Refusal log.** A refused origin is logged at most once a minute per distinct value, printable characters only, cut to 100, with no cookie. A flood of crafted origins cannot fill the log or inject lines.
+- **Legacy host redirect.** Optional `LEGACY_HOSTS`: only `GET`/`HEAD` page requests for a listed host get a `308` to the first `DASHBOARD_ORIGIN` entry with the same path; the target host is never taken from the request path or query. `/api` and `/healthz` are exempt.
+- **The site stays without accounts.** The GitHub Pages site has plain links to Sign in and Create account on the app's address. It has no login form, no session cookie and no script that calls the account routes; `scripts/check-site.mjs` fails on a password field anywhere under `site/`.
+
 ## MFA (TOTP)
 
 Optional second factor for dashboard sign-in, built as described in ADR-021. What is built:

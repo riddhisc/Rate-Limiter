@@ -25,18 +25,10 @@ const PAGES = [
 
 function siteNav(html) {
   const nav = /<nav class="links"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-  return [...nav.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([^<]+)<\/a/g)].map((m) => [
-    m[2].trim(),
-    m[1],
-  ]);
-}
-
-function dashNav() {
-  const block = /const NAV = \[([\s\S]*?)\n\];/.exec(dashJs)?.[1] ?? "";
-  return [...block.matchAll(/\["([^"]+)",\s*(null|"[^"]+")\]/g)].map((m) => [
-    m[1],
-    m[2] === "null" ? null : m[2].slice(1, -1),
-  ]);
+  // The two account links that only show in the mobile menu are not part of the site's own menu.
+  return [...nav.matchAll(/<a\b([^>]*)href="([^"]+)"[^>]*>([^<]+)<\/a/g)]
+    .filter((m) => !m[1].includes("nav-mobile") && !/class="nav-mobile"/.test(m[0]))
+    .map((m) => [m[3].trim(), m[2]]);
 }
 
 test("every site page has the same eight links in the same order", () => {
@@ -47,34 +39,37 @@ test("every site page has the same eight links in the same order", () => {
   }
 });
 
-test("the dashboard navigation is the site navigation, with the dashboard as its own entry", () => {
-  const fromSite = siteNav(siteIndex);
-  const fromDash = dashNav();
-  assert.deepEqual(
-    fromDash.map(([label]) => label),
-    fromSite.map(([label]) => label),
-  );
-  for (const [i, [label, page]] of fromDash.entries()) {
-    if (label === "Dashboard") assert.equal(page, null);
-    else assert.equal(page, fromSite[i][1], label);
-  }
-  assert.deepEqual(
-    fromSite.map(([label]) => label),
-    [
-      "Live demo",
-      "Attack lab",
-      "Simulator",
-      "Replay",
-      "Dashboard",
-      "API docs",
-      "Architecture",
-      "Use it",
-    ],
-  );
+test("the dashboard header is an app header: it does not repeat the site menu", () => {
+  const labels = siteNav(siteIndex).map(([label]) => label);
+  assert.equal(labels.length, 8);
+  assert.doesNotMatch(dashJs, /const NAV = \[/);
+  // None of the site's own menu entries is drawn in the app header, and "Dashboard" is not highlighted.
+  const header = /function appHeader\(\) \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
+  assert.ok(header.length > 500, "appHeader not found");
+  for (const label of ["Live demo", "Attack lab", "Simulator", "Replay", "Architecture", "Use it"])
+    assert.ok(!header.includes(`"${label}"`), label);
+  assert.doesNotMatch(dashJs, /"Dashboard", null/);
+});
+
+test("signed out, the app header has the logo to the site, Docs, Back to site, Sign in and Create account", () => {
+  const header = /function appHeader\(\) \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
+  assert.match(header, /href: signedIn \? "\/dashboard" : SITE_URL/);
+  assert.match(header, /\$\{SITE_URL\}api-docs\.html[^]*?"Docs"/);
+  assert.match(header, /href: SITE_URL \}, "Back to site"/);
+  assert.match(header, /href: "\/sign-in" \}, "Sign in"/);
+  assert.match(header, /"Create account"/);
+});
+
+test("signed in, the app header has the switcher, the section links and an account menu", () => {
+  for (const label of ["Overview", "Rules", "Keys", "Lists", "Audit log", "Members", "Account"])
+    assert.ok(dashJs.includes(`["${label}",`), label);
+  assert.match(dashJs, /aria-label": "Switch project"/);
+  assert.match(dashJs, /h\(\s*"details",\s*\{ class: "user-menu" \}/);
+  assert.match(dashJs, /button\("Sign out"/);
 });
 
 test("the dashboard links back to the site and to the API docs page on the site", () => {
-  assert.match(dashJs, /Back to the Gatekeeper site/);
+  assert.match(dashJs, /Back to site/);
   assert.match(dashJs, /\$\{SITE_URL\}api-docs\.html/);
   assert.match(dashJs, /const SITE_URL = "https:\/\/gatekeeper\.riddhichavan\.com\/"/);
 });

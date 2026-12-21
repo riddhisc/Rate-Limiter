@@ -1,6 +1,8 @@
 // Pure helpers for the API reference page: no DOM, no network, so they can be unit tested.
 
-export const API_ORIGIN = "https://gatekeeper-api-f0xw.onrender.com";
+import { API_ORIGIN } from "./config.js";
+
+export { API_ORIGIN };
 
 // Public keys that already ship in the live demo and the replay page. Each can only reach the demo
 // project. The page never asks for, stores or sends any other key.

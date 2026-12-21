@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { canonicalOrigin, isAllowedOrigin, parseOrigins } from "./origins.js";
+import {
+  allowedOriginsLine,
+  canonicalOrigin,
+  hostnameOf,
+  isAllowedOrigin,
+  parseLegacyHosts,
+  parseOrigins,
+} from "./origins.js";
 
 const NEW = "https://gatekeeper-app.riddhichavan.com";
 const OLD = "https://gatekeeper-dashboard.onrender.com";
@@ -70,5 +77,55 @@ describe("DASHBOARD_ORIGIN", () => {
       "",
     ])
       expect([other, isAllowedOrigin(list, other)]).toEqual([other, false]);
+  });
+});
+
+describe("the start-up line", () => {
+  it("lists the allowed origins once, or says none are set", () => {
+    expect(allowedOriginsLine(["https://a.example.com", "https://b.example.com"])).toBe(
+      "write origin check: accepting https://a.example.com, https://b.example.com",
+    );
+    expect(allowedOriginsLine([])).toContain("no DASHBOARD_ORIGIN");
+  });
+});
+
+describe("LEGACY_HOSTS", () => {
+  const canonical = "https://gatekeeper-app.riddhichavan.com";
+  it("is empty by default and parses exact host names", () => {
+    expect(parseLegacyHosts(undefined, canonical)).toEqual([]);
+    expect(parseLegacyHosts("", undefined)).toEqual([]);
+    expect(parseLegacyHosts(" gatekeeper-dashboard.onrender.com ", canonical)).toEqual([
+      "gatekeeper-dashboard.onrender.com",
+    ]);
+    expect(parseLegacyHosts("a.example.com,b.example.com", canonical)).toEqual([
+      "a.example.com",
+      "b.example.com",
+    ]);
+  });
+
+  it("rejects anything that is not a plain lower-case host name", () => {
+    for (const bad of [
+      "https://old.example.com",
+      "old.example.com:8080",
+      "old.example.com/path",
+      "*.example.com",
+      "Old.Example.com",
+      "old example.com",
+      "-old.example.com",
+      "user@old.example.com",
+      "a.example.com,a.example.com",
+      "a.example.com,b.example.com,c.example.com,d.example.com",
+      "gatekeeper-app.riddhichavan.com",
+    ])
+      expect(() => parseLegacyHosts(bad, canonical)).toThrow();
+    expect(() => parseLegacyHosts("old.example.com", undefined)).toThrow();
+  });
+
+  it("reads the host name of a Host header", () => {
+    expect(hostnameOf("Old.Example.com:8080")).toBe("old.example.com");
+    expect(hostnameOf("old.example.com")).toBe("old.example.com");
+    expect(hostnameOf(undefined)).toBe("");
+    expect(hostnameOf("[::1]:3000")).toBe("");
+    expect(hostnameOf("x".repeat(300))).toBe("");
   });
 });

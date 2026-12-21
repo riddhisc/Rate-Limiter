@@ -279,7 +279,7 @@ A rule says which routes it covers, which algorithm to use, and what the limit i
 | `packages/cli` | 1 | The command line tool |
 | `apps/api` | 11 | Auth, rule matching, lists, check service, challenge flow, ops endpoints, the OpenAPI snapshot and CORS |
 | `apps/worker` | 3 | Rollups and alert evaluation against a real Redis |
-| `apps/dashboard` | 12 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
+| `apps/dashboard` | 15 | Sign-in, passwords, email, abuse controls and the control plane over HTTP; the Postgres tests need `DATABASE_URL` |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and real Redis, including killing the API mid-run |
 

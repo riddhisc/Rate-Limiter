@@ -1,11 +1,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call */
+import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
-import { ControlPlane, MemoryControlStore } from "@gatekeeper/control-plane";
+import { ControlPlane, GUEST_LIMITS, MemoryControlStore } from "@gatekeeper/control-plane";
 import type { DataPlanePublisher } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
 import { createApp, COOKIE, SECURE_COOKIE } from "./app.js";
+import { SAMPLE_RULES } from "./guest.js";
 import { MemoryAuthStore } from "./auth-store.js";
 import { AuthService } from "./auth.js";
 
@@ -17,6 +19,8 @@ const RULE = {
   windowMs: 60_000,
 };
 const PASSWORD = "a long enough password";
+const ORG_ID = "11111111-2222-4333-8444-555555555555";
+const PROJECT_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 
 const publisher: DataPlanePublisher = {
   publishSnapshot: () => Promise.resolve(),
@@ -49,6 +53,9 @@ async function start(
     secureCookies?: boolean;
     origin?: string;
     origins?: readonly string[];
+    legacyHosts?: readonly string[];
+    logLine?: (line: string) => void;
+    demo?: { maxGuests?: number; startsPerHour?: number };
     depth?: number;
     guessLimitPerAccount?: number;
     guessDelayMs?: number;
@@ -83,6 +90,9 @@ async function start(
       : { guessLimitPerAccount: options.guessLimitPerAccount }),
     ...(options.origin === undefined ? {} : { origin: options.origin }),
     ...(options.origins === undefined ? {} : { origins: options.origins }),
+    ...(options.legacyHosts === undefined ? {} : { legacyHosts: options.legacyHosts }),
+    ...(options.logLine === undefined ? {} : { logLine: options.logLine }),
+    ...(options.demo === undefined ? {} : { demo: options.demo }),
     ...(options.depth === undefined ? {} : { trustedProxyDepth: options.depth }),
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -470,7 +480,7 @@ describe("request safety", () => {
     const body = { name: "X", slug: "xx" };
     const bare = await call("POST", "/api/orgs", { cookie, body, bare: true });
     expect(bare.status).toBe(403);
-    expect(bare.body.error.code).toBe("forbidden");
+    expect(bare.body.error.code).toBe("request_not_verified");
     // Either header is enough to show it came from a browser page.
     expect(
       (await call("POST", "/api/orgs", { cookie, body, bare: true, headers: { origin: base } }))
@@ -739,7 +749,8 @@ describe("the screens", () => {
   it("carries the site's brand: title, icon, theme script served from its own origin, no inline code", async () => {
     const { base } = await start();
     const html = await (await fetch(`${base}/`)).text();
-    expect(html).toContain("<title>Dashboard | Gatekeeper</title>");
+    expect(html).toContain("<title>Gatekeeper</title>");
+    expect(html).toContain('<meta name="robots" content="noindex"');
     expect(html).toContain('rel="icon"');
     expect(html).toContain('src="/theme-init.js"');
     expect(html).not.toMatch(/<script(?![^>]*\ssrc=)/);
@@ -759,7 +770,7 @@ describe("the screens", () => {
       "/api/mfa/enable",
       "/api/mfa/disable",
       "/api/mfa/recovery-codes",
-      "#/security",
+      "/account/security",
     ])
       expect(script).toContain(path);
     // The strict CSP forbids inline script; these are the ways script or markup sneaks in anyway.
@@ -777,6 +788,111 @@ describe("the screens", () => {
     expect(script).not.toMatch(/setAttribute\(\s*["']on/);
   });
 
+  it("serves the one page, with the same headers, at every screen path and not at others", async () => {
+    const { base } = await start();
+    const home = await fetch(`${base}/`);
+    const homeHtml = await home.text();
+    const screens = [
+      "/sign-in",
+      "/sign-up",
+      "/forgot-password",
+      "/reset-password",
+      "/verify-email",
+      "/demo",
+      "/dashboard",
+      "/orgs",
+      "/account/security",
+      `/orgs/${ORG_ID}`,
+      `/orgs/${ORG_ID}/members`,
+      `/orgs/${ORG_ID}/audit`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/rules`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/keys`,
+      `/orgs/${ORG_ID}/projects/${PROJECT_ID}/lists`,
+    ];
+    for (const path of screens) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 200]);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      for (const name of [
+        "content-security-policy",
+        "referrer-policy",
+        "x-content-type-options",
+        "cache-control",
+      ])
+        expect([path, name, res.headers.get(name)]).toEqual([path, name, home.headers.get(name)]);
+      expect(await res.text()).toBe(homeHtml);
+    }
+    const head = await fetch(`${base}/sign-in`, { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(await head.text()).toBe("");
+  });
+
+  it("answers an unknown path with a small styled 404 page and a link home", async () => {
+    const { base } = await start();
+    for (const path of ["/nope", "/sign-in/", "/orgs/not-a-uuid", "/index.html", "/src/app.ts"]) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get("content-type")).toContain("text/html");
+      expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+      const html = await res.text();
+      expect(html).toContain('href="/"');
+      expect(html).toContain('href="/style.css"');
+    }
+    expect(await (await fetch(`${base}/nope`, { method: "HEAD" })).text()).toBe("");
+  });
+
+  it("never falls back for /api or for writes: those keep the real JSON answers", async () => {
+    const { base, call } = await start();
+    for (const path of ["/api", "/api/nothing", "/api/orgs/x/y/z", "/api/sign-in"]) {
+      const res = await fetch(`${base}${path}`);
+      expect([path, res.status]).toEqual([path, 404]);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect((JSON.parse(await res.text()) as any).error.code).toBe("not_found");
+    }
+    // A screen path is not an API route: a write to it is a JSON 404, not the page.
+    const post = await call("POST", "/sign-in", { body: {} });
+    expect(post.status).toBe(404);
+    expect(post.body.error.code).toBe("not_found");
+    expect((await call("GET", "/api/me")).status).toBe(401); // the API, not the page
+    const health = await fetch(`${base}/healthz`);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ status: "ok" });
+  });
+
+  it("serves the shared path rules to the browser from its own origin", async () => {
+    const { base } = await start();
+    const res = await fetch(`${base}/paths.js`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+  });
+
+  it("routes by path: no hash links, and the one-time token is read from the fragment and removed", async () => {
+    const { base } = await start();
+    const script = await (await fetch(`${base}/app.js`)).text();
+    expect(script).not.toMatch(/location\.hash\s*=/);
+    expect(script).not.toMatch(/href:\s*["'`]#\//);
+    expect(script).not.toMatch(/link\(\s*["'`]#\//);
+    expect(script).toContain('from "/paths.js"');
+    expect(script).toContain("tokenFromHash(location.hash)");
+    // The fragment is removed right after it is read, so it is not left in the address bar or history.
+    expect(script).toMatch(
+      /history\.replaceState\(null, "", location\.pathname \+ location\.search\)/,
+    );
+    // A token is never added to a path or a query when the page builds an address.
+    expect(script).not.toMatch(/\?token=|&token=|\/\$\{token\}/);
+  });
+
+  it("builds the overview only from endpoints that exist, and never contains a real key", async () => {
+    const { base } = await start();
+    const script = await (await fetch(`${base}/app.js`)).text();
+    for (const text of ["Send a request to see activity", "YOUR_API_KEY", "Sample data"])
+      expect(script).toContain(text);
+    // No request counts exist for a project, so nothing may read or invent them.
+    expect(script).not.toMatch(/decisions|allow_count|deny_count|allowCount|denyCount/);
+    expect(script).not.toMatch(/gk_(?:live|test)_[A-Za-z0-9]{8}_/);
+  });
+
   it("serves nothing else from disk", async () => {
     const { base } = await start();
     for (const path of [
@@ -787,5 +903,176 @@ describe("the screens", () => {
       "/index.html",
     ])
       expect([404, 405]).toContain((await fetch(`${base}${path}`)).status);
+  });
+});
+
+describe("a refused write", () => {
+  const refuse = (call: Awaited<ReturnType<typeof start>>["call"], origin: string) =>
+    call("POST", "/api/auth/login", {
+      body: { email: "a@example.com", password: PASSWORD },
+      headers: { origin, cookie: "gk_session=SECRET-COOKIE" },
+    });
+
+  it("is answered in plain words that reveal no configuration", async () => {
+    const { call } = await start({ origin: "https://app.example.com" });
+    const res = await refuse(call, "https://evil.example");
+    expect(res.status).toBe(403);
+    expect(res.body.error.code).toBe("request_not_verified");
+    expect(res.body.error.message).toBe("this request could not be verified");
+    expect(JSON.stringify(res.body)).not.toContain("app.example.com");
+    expect(JSON.stringify(res.body)).not.toContain("cross-site");
+  });
+
+  it("is logged at most once a minute for each distinct value, with no cookie in the line", async () => {
+    const lines: string[] = [];
+    const { call, clock } = await start({
+      origin: "https://app.example.com",
+      logLine: (line) => lines.push(line),
+    });
+    for (let i = 0; i < 5; i += 1) await refuse(call, "https://evil.example");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("https://evil.example");
+    await refuse(call, "https://other.example");
+    expect(lines).toHaveLength(2);
+    clock.now += 61_000;
+    await refuse(call, "https://evil.example");
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line).not.toContain("SECRET-COOKIE");
+      expect(line).not.toContain("a@example.com");
+    }
+    // An allowed origin is never logged.
+    const ok = await call("POST", "/api/auth/login", {
+      body: { email: "a@example.com", password: PASSWORD },
+      headers: { origin: "https://app.example.com" },
+    });
+    expect(ok.status).not.toBe(403);
+    expect(lines).toHaveLength(3);
+  });
+});
+
+describe("the demo description the /demo screen shows", () => {
+  it("is derived from the guest limits and exposes nothing else", async () => {
+    const off = await start();
+    const a = await off.call("GET", "/api/demo");
+    expect(a.status).toBe(200);
+    expect(a.body.enabled).toBe(false);
+    const on = await start({ demo: { startsPerHour: 7 } });
+    const b = await on.call("GET", "/api/demo");
+    expect(b.body.enabled).toBe(true);
+    expect(b.body.limits).toEqual({
+      projects: GUEST_LIMITS.projects,
+      rules: GUEST_LIMITS.rules,
+      keys: GUEST_LIMITS.keys,
+      listEntries: GUEST_LIMITS.listEntries,
+      minutes: GUEST_LIMITS.sessionMs / 60_000,
+      maxWindowMinutes: GUEST_LIMITS.maxWindowMs / 60_000,
+      startsPerHour: 7,
+      sampleRules: SAMPLE_RULES.length,
+    });
+    expect(Object.keys(b.body as object).sort()).toEqual(["enabled", "limits"]);
+  });
+});
+
+describe("what the overview reads", () => {
+  it("rules, keys, lists and the audit log answer with the shapes the screen counts", async () => {
+    const { call, signUp } = await start();
+    const cookie = await signUp("ada@example.com");
+    const org = (await call("POST", "/api/orgs", { cookie, body: { name: "Acme", slug: "acme" } }))
+      .body.org;
+    const base = `/api/orgs/${String(org.id)}`;
+    const pid = (
+      await call("POST", `${base}/projects`, { cookie, body: { slug: "shop", name: "Shop" } })
+    ).body.project.id as string;
+    await call("POST", `${base}/projects/${pid}/rules`, { cookie, body: RULE });
+    await call("POST", `${base}/projects/${pid}/keys`, {
+      cookie,
+      body: { label: "prod", scopes: ["check"] },
+    });
+    const rules = (await call("GET", `${base}/projects/${pid}/rules`, { cookie })).body.rules;
+    const keys = (await call("GET", `${base}/projects/${pid}/keys`, { cookie })).body.keys;
+    const lists = (await call("GET", `${base}/projects/${pid}/lists`, { cookie })).body;
+    const audit = (await call("GET", `${base}/audit?limit=5`, { cookie })).body.entries;
+    expect(rules).toHaveLength(1);
+    expect(rules[0].spec.algorithm).toBe("fixed_window");
+    expect(keys).toHaveLength(1);
+    expect([keys[0].status, typeof keys[0].prefix]).toEqual(["active", "string"]);
+    expect([Array.isArray(lists.allowlist), Array.isArray(lists.denylist)]).toEqual([true, true]);
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit.length).toBeLessThanOrEqual(5);
+    expect(JSON.stringify(keys)).not.toContain("gk_live_");
+  });
+});
+
+describe("legacy hosts", () => {
+  const get = (
+    base: string,
+    path: string,
+    host: string,
+    method = "GET",
+  ): Promise<{ status: number; location: string | undefined; body: string }> =>
+    new Promise((resolve, reject) => {
+      const url = new URL(base);
+      const req = httpRequest(
+        { host: url.hostname, port: url.port, path, method, headers: { host } },
+        (res) => {
+          let body = "";
+          res.on("data", (c: Buffer) => (body += c.toString()));
+          res.on("end", () =>
+            resolve({ status: res.statusCode ?? 0, location: res.headers.location, body }),
+          );
+        },
+      );
+      req.on("error", reject);
+      req.end();
+    });
+  const options = {
+    origins: ["https://new.example.com", "https://old.example.com"],
+    legacyHosts: ["old.example.com"],
+  };
+
+  it("sends page requests on a listed host to the same path on the first origin", async () => {
+    const { base } = await start(options);
+    for (const path of ["/", "/sign-in", "/demo?x=1", `/orgs/${ORG_ID}`, "/app.js", "/nope"]) {
+      const r = await get(base, path, "old.example.com");
+      expect([path, r.status]).toEqual([path, 308]);
+      expect(r.location).toBe(`https://new.example.com${path}`);
+    }
+    const head = await get(base, "/sign-in", "OLD.example.com:443", "HEAD");
+    expect([head.status, head.location]).toEqual([308, "https://new.example.com/sign-in"]);
+  });
+
+  it("leaves the fragment to the browser: the Location carries none", async () => {
+    const { base } = await start(options);
+    const r = await get(base, "/reset-password", "old.example.com");
+    expect(r.location).toBe("https://new.example.com/reset-password");
+    expect(r.location).not.toContain("#");
+  });
+
+  it("never redirects /api, /healthz, writes, the canonical host or hosts that are not listed", async () => {
+    const { base } = await start(options);
+    expect((await get(base, "/healthz", "old.example.com")).status).toBe(200);
+    expect((await get(base, "/api/me", "old.example.com")).status).toBe(401);
+    expect((await get(base, "/api/nothing", "old.example.com")).status).toBe(404);
+    expect((await get(base, "/sign-in", "new.example.com")).status).toBe(200);
+    expect((await get(base, "/sign-in", "another.example.org")).status).toBe(200);
+    expect((await get(base, "/sign-in", "")).status).toBe(200);
+    // A write on the old host still reaches the API (here it answers 400 for its empty body), unchanged.
+    const write = await get(base, "/api/auth/login", "old.example.com", "POST");
+    expect([write.status, write.location]).toEqual([400, undefined]);
+  });
+
+  it("cannot be steered to another host by a crafted path", async () => {
+    const { base } = await start(options);
+    for (const path of ["//evil.com/x", "/\\evil.com", "///evil.com", "/%2f%2fevil.com"]) {
+      const r = await get(base, path, "old.example.com");
+      expect(r.status).toBe(308);
+      expect(new URL(r.location ?? "").origin).toBe("https://new.example.com");
+    }
+  });
+
+  it("does nothing when no legacy host is set (the default)", async () => {
+    const { base } = await start({ origins: options.origins });
+    expect((await get(base, "/sign-in", "old.example.com")).status).toBe(200);
   });
 });

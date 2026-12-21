@@ -124,10 +124,50 @@ async function start(
 }
 
 const tokenIn = (mail: Mail | undefined): string => {
-  const match = /#\/(?:verify|reset)\?token=([A-Za-z0-9_-]+)/.exec(mail?.text ?? "");
+  const match = /\/(?:verify-email|reset-password)#token=([A-Za-z0-9_-]+)/.exec(mail?.text ?? "");
   if (match?.[1] === undefined) throw new Error("no link in the email");
   return match[1];
 };
+
+describe("emailed links", () => {
+  it("put the token in the fragment only, never in the path or the query", async () => {
+    const { outbox, signUp, forgot } = await start();
+    await signUp("ada@example.com");
+    await forgot("ada@example.com");
+    const links = outbox.sent
+      .map((m) => /https?:\/\/\S+#token=\S+/.exec(m.text)?.[0])
+      .filter((l): l is string => l !== undefined);
+    expect(links).toHaveLength(2);
+    for (const link of links) {
+      const url = new URL(link);
+      const token = url.hash.slice("#token=".length);
+      expect(token).toMatch(/^[A-Za-z0-9_-]{20,}$/);
+      expect(url.search).toBe("");
+      expect(url.pathname).not.toContain(token);
+      expect(link.split("#")[0]).not.toContain(token);
+      expect(["/verify-email", "/reset-password"]).toContain(url.pathname);
+      expect(url.origin).toBe("https://dash.test");
+    }
+  });
+
+  it("build from the first configured origin without doubling a trailing slash", async () => {
+    const sent: string[] = [];
+    const auth = new AuthService({
+      store: new MemoryAuthStore(),
+      baseUrl: "https://app.example.com/",
+      mailer: {
+        send: (m) => {
+          sent.push(m.text);
+          return Promise.resolve();
+        },
+      },
+    });
+    await auth.notifyAlreadyRegistered("someone@example.com");
+    expect(sent[0]).toContain("https://app.example.com/sign-in");
+    expect(sent[0]).not.toContain("//sign-in");
+    expect(sent[0]).not.toContain("#/");
+  });
+});
 
 describe("email confirmation", () => {
   it("signup emails a link, stores only a hash of the token, and the link works once", async () => {
@@ -135,7 +175,7 @@ describe("email confirmation", () => {
     const cookie = await signUp("ada@example.com");
     expect(outbox.sent).toHaveLength(1);
     expect(outbox.sent[0]?.to).toBe("ada@example.com");
-    expect(outbox.sent[0]?.text).toContain("https://dash.test/#/verify?token=");
+    expect(outbox.sent[0]?.text).toContain("https://dash.test/verify-email#token=");
     const token = tokenIn(outbox.sent[0]);
 
     // The raw token is not what is stored; only its hash opens the record.
@@ -252,9 +292,11 @@ describe("sign-up never reveals whether an address has an account", () => {
     // The owner of the taken address is told, and the new password changed nothing.
     const notice = outbox.sent.find((m) => m.to === "ada@example.com");
     expect(notice?.subject).toBe("You already have a Gatekeeper account");
-    expect(notice?.text).toContain("https://dash.test/#/login");
+    expect(notice?.text).toContain("https://dash.test/sign-in");
     expect(notice?.text).not.toContain("token=");
-    expect(outbox.sent.find((m) => m.to === "new@example.com")?.text).toContain("#/verify?token=");
+    expect(outbox.sent.find((m) => m.to === "new@example.com")?.text).toContain(
+      "/verify-email#token=",
+    );
     expect(
       (await call("POST", "/api/auth/login", { email: "ada@example.com", password: NEW_PASSWORD }))
         .status,
@@ -305,7 +347,7 @@ describe("password reset", () => {
     outbox.sent.length = 0;
     await forgot("ada@example.com");
     const token = tokenIn(outbox.sent[0]);
-    expect(outbox.sent[0]?.text).toContain("https://dash.test/#/reset?token=");
+    expect(outbox.sent[0]?.text).toContain("https://dash.test/reset-password#token=");
 
     const done = await call("POST", "/api/auth/reset", { token, password: NEW_PASSWORD });
     expect(done.status).toBe(200);
@@ -572,7 +614,7 @@ describe("the email sender", () => {
     const mail = {
       to: "ada@example.com",
       subject: "Hi",
-      text: "link https://x/#/reset?token=SECRET",
+      text: "link https://x/reset-password#token=SECRET",
     };
     await mailer.send(mail);
     expect(calls[0]?.url).toBe("https://api.resend.com/emails");

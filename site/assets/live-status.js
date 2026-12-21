@@ -1,8 +1,8 @@
 /* The home page's "live from the running API" strip. It shows only numbers the API returned,
    and says "waking up" while the free server sleeps: nothing is ever filled in. */
+import { API_ORIGIN as API } from "./config.js";
 import { agoText, stripView, summarize } from "./live-status-core.js";
 
-const API = "https://gatekeeper-api-f0xw.onrender.com";
 // The same public read-only key the Replay page uses: it can read the masked demo window and nothing else.
 const READ_KEY = "gk_test_replay01_pN7LxAyOcCd3X74cjDdr5QEHUtgUr3A-";
 const REFRESH_MS = 60000;

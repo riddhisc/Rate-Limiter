@@ -1,10 +1,12 @@
+import { API_ORIGIN, APP_ORIGIN } from "./config.js";
+
 /* Warm-up logic with no page code in it, so it can be tested on its own (tests/site).
    The two free Render services sleep when idle. The site asks each one for /healthz as soon as a
    page opens, keeps trying for about a minute and a half, and reports what it finds. */
 
 export const SERVICES = [
-  { id: "api", name: "API", origin: "https://gatekeeper-api-f0xw.onrender.com" },
-  { id: "dashboard", name: "Dashboard", origin: "https://gatekeeper-app.riddhichavan.com" },
+  { id: "api", name: "API", origin: API_ORIGIN },
+  { id: "dashboard", name: "App", origin: APP_ORIGIN },
 ];
 
 export const BUDGET_MS = 90000; // stop trying after this long

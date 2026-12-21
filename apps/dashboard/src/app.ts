@@ -20,7 +20,7 @@ import {
 } from "@gatekeeper/control-plane";
 import { limiterIp, type TrafficPattern } from "@riddhisc/gatekeeper-core";
 import { AttemptLimiter } from "./attempts.js";
-import { seedGuestWorkspace } from "./guest.js";
+import { SAMPLE_RULES, seedGuestWorkspace } from "./guest.js";
 import { GateFullError, SerialGate } from "./serial-gate.js";
 import {
   InvalidCredentialsError,
@@ -31,7 +31,9 @@ import {
   type SecondFactor,
   type UserView,
 } from "./auth.js";
-import { isAllowedOrigin } from "./origins.js";
+import { clientRouteKind, NOT_FOUND_PAGE } from "./client-routes.js";
+import { hostnameOf, isAllowedOrigin } from "./origins.js";
+import { RefusalLog } from "./refusal-log.js";
 
 export interface AppOptions {
   readonly cp: ControlPlane;
@@ -43,6 +45,13 @@ export interface AppOptions {
    * accepted only when its Origin header equals one of them.
    */
   readonly origins?: readonly string[];
+  /**
+   * Old host names (see LEGACY_HOSTS in origins.ts). A GET or HEAD for a page on one of them is
+   * answered with 308 to the same path on the first dashboard origin. /api and /healthz never are.
+   */
+  readonly legacyHosts?: readonly string[];
+  /** Where operational lines go (refused origins). Default: nowhere, so tests stay quiet. */
+  readonly logLine?: (line: string) => void;
   /** Set the Secure flag on the session cookie. Turn on whenever the site is served over https. */
   readonly secureCookies: boolean;
   /** How many proxies sit in front of this server. 0 trusts only the socket address. */
@@ -121,6 +130,7 @@ function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
     ["/app.js", "app.js", "text/javascript; charset=utf-8"],
     ["/style.css", "style.css", "text/css; charset=utf-8"],
     ["/theme-init.js", "theme-init.js", "text/javascript; charset=utf-8"],
+    ["/paths.js", "paths.js", "text/javascript; charset=utf-8"],
   ];
   for (const [path, file, type] of files) {
     try {
@@ -331,6 +341,9 @@ export function createApp(options: AppOptions): Server {
     });
 
   const pages = loadPages();
+  const refusals = new RefusalLog(options.logLine ?? (() => undefined), clock);
+  const legacyHosts = new Set(options.legacyHosts ?? []);
+  const canonicalOrigin = options.origins?.[0] ?? options.origin;
   const routes: Route[] = [];
   const route = (method: string, path: string, handler: Handler, open = false): void => {
     routes.push({
@@ -579,6 +592,9 @@ export function createApp(options: AppOptions): Server {
             keys: GUEST_LIMITS.keys,
             listEntries: GUEST_LIMITS.listEntries,
             minutes: GUEST_LIMITS.sessionMs / 60_000,
+            maxWindowMinutes: GUEST_LIMITS.maxWindowMs / 60_000,
+            startsPerHour: demo?.startsPerHour ?? 3,
+            sampleRules: SAMPLE_RULES.length,
           },
         }),
       ),
@@ -936,8 +952,32 @@ export function createApp(options: AppOptions): Server {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const page =
-        req.method === "GET" || req.method === "HEAD" ? pages.get(url.pathname) : undefined;
+      const readOnly = req.method === "GET" || req.method === "HEAD";
+      const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
+      // An old host name sends its pages to the canonical address. Only the path and query are
+      // copied (never the request line as written), so the target cannot be steered elsewhere.
+      if (
+        readOnly &&
+        !isApi &&
+        url.pathname !== "/healthz" &&
+        canonicalOrigin !== undefined &&
+        legacyHosts.has(hostnameOf(req.headers.host)) &&
+        hostnameOf(req.headers.host) !== new URL(canonicalOrigin).hostname
+      ) {
+        res.writeHead(308, {
+          location: `${canonicalOrigin}${url.pathname}${url.search}`,
+          "cache-control": "no-store",
+          "referrer-policy": "no-referrer",
+        });
+        res.end();
+        return;
+      }
+      // The static files by exact path, and the one page for each screen the browser app owns.
+      const page = readOnly
+        ? clientRouteKind(url.pathname) === null
+          ? pages.get(url.pathname)
+          : pages.get("/")
+        : undefined;
       if (page !== undefined) {
         res.writeHead(200, { "content-type": page.type, ...PAGE_HEADERS });
         res.end(req.method === "HEAD" ? undefined : page.body);
@@ -970,15 +1010,34 @@ export function createApp(options: AppOptions): Server {
           break;
         }
       }
-      if (matched === undefined)
+      if (matched === undefined) {
+        // A page that does not exist gets a small styled 404. API paths, and anything that is not a
+        // GET or HEAD, keep the JSON answer.
+        if (readOnly && !isApi && !pathKnown) {
+          res.writeHead(404, {
+            "content-type": "text/html; charset=utf-8",
+            ...PAGE_HEADERS,
+          });
+          res.end(req.method === "HEAD" ? undefined : NOT_FOUND_PAGE);
+          return;
+        }
         throw pathKnown
           ? new HttpProblem(405, "method_not_allowed", "method not allowed")
           : new HttpProblem(404, "not_found", "not found");
+      }
       const unsafe = req.method !== "GET" && req.method !== "HEAD";
       const ip = clientIp(req, depth);
       const token = readCookie(req, cookieName);
-      if (unsafe && !sameOrigin(req, token !== ""))
-        throw new HttpProblem(403, "forbidden", "cross-site requests are not allowed");
+      if (unsafe && !sameOrigin(req, token !== "")) {
+        const origin = req.headers.origin;
+        const site = req.headers["sec-fetch-site"];
+        refusals.note(
+          Array.isArray(origin) ? origin.join(",") : origin,
+          Array.isArray(site) ? site.join(",") : site,
+        );
+        // The visitor gets no detail about the configuration, and the page words it for them.
+        throw new HttpProblem(403, "request_not_verified", "this request could not be verified");
+      }
       // Sign in before reading the body, so a client without a session cannot make the server
       // read a large one. Routes that need no session take a much smaller body.
       let user: UserView | null = null;

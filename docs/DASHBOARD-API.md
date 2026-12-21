@@ -17,6 +17,7 @@ EMAIL_FROM="Gatekeeper <no-reply@your-domain.com>"     # required with the key; 
 NODE_ENV=production                                    # production never uses console mode
 REQUIRE_VERIFIED_EMAIL=true                            # default; unconfirmed accounts cannot create organizations
 PORT=3002
+LEGACY_HOSTS=                                          # optional: old host names whose page requests get a 308 to the first DASHBOARD_ORIGIN (default empty; see the custom-domain runbook)
 ```
 
 Without `RESEND_API_KEY` (and outside production) emails are printed to the server log instead of sent: handy locally, never used in production. `DASHBOARD_ORIGIN` is also the address used in emailed links.
@@ -30,6 +31,7 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 - The session cookie is `gk_session` over plain http (local development) and `__Host-gk_session` when `COOKIE_SECURE` is on (the default): `Secure`, `HttpOnly`, `SameSite=Lax`, `Path=/`, no `Domain`. Changing the name signs everyone out once.
 - Bodies: 8 KB on routes that need no session (sign-up, login, forgot, reset, verify), 256 KB elsewhere. Sessions are checked before a body is read, so a client without one gets 401 whatever it sends.
 - Limits (per process, in memory). Addresses are counted by IPv6 /64, and an IPv4-mapped address counts as its IPv4 address. Sign-up and login: 30 attempts per address per 10 minutes. Failed logins: 10 per account *and* address per 10 minutes, so a stranger's failures cannot lock the owner out; a success clears only that pair. After 50 failures per hour against one account from anywhere, logins to it wait 2 seconds each (they are never refused for this). Emails: 10 requests per address per hour, 3 emails per mailbox per hour, shared by sign-up, forgot and resend; over the mailbox limit the answer stays the same and nothing is sent. An attacker can therefore delay a victim's reset email by up to an hour; this is accepted.
+- A write refused because of its `Origin` answers `403 request_not_verified` ("this request could not be verified"); the screens show a plain message that points back to the site. The server logs a refused origin at most once a minute per distinct value (printable characters only, cut to 100), never a cookie, and logs the allowed origins once at start.
 - Errors look like `{ "error": { "code": "...", "message": "..." } }`. Validation errors add `issues: [{ path, message }]`.
 - Status codes: 400 invalid, 401 not signed in, 403 not allowed, 404 not found (also for another organization's ids), 409 conflict, 412 someone changed it, 422 reused Idempotency-Key, 428 If-Match missing, 429 slow down (with `Retry-After`).
 - Rules carry an `ETag` with their version. Updating needs `If-Match: "<version>"`. `Idempotency-Key` makes a rule write safe to retry.
@@ -42,7 +44,7 @@ Apply `packages/db/migrations` first (`pnpm --filter @gatekeeper/db migrate`), o
 | `POST /api/auth/signup` | Create an account with `{ email, password }`. Always answers 202 "check your email" and opens no session, whether or not the address is already registered (an existing owner gets an "already registered" email instead). Bad input is still 400 | none |
 | `POST /api/auth/login` | Sign in with `{ email, password }`. An account without two-step sign-in gets `{ user }` and the session cookie. With it on, a correct password gets `200 { mfaRequired: true, challenge }` and **no cookie** (see "Two-step sign-in") | none |
 | `POST /api/auth/login/mfa` | Second step: `{ challenge, code }` or `{ challenge, recoveryCode }`. On success `{ user }` and the session cookie. Every failure is `401 invalid_code` | none |
-| `GET /api/demo` | Whether guest sessions are on, and their fixed limits (see "Guest sessions") | none |
+| `GET /api/demo` | Whether guest sessions are on, and their fixed limits: `{ enabled, limits: { projects, rules, keys, listEntries, minutes, maxWindowMinutes, startsPerHour, sampleRules } }` (see "Guest sessions") | none |
 | `POST /api/demo/start` | Start a one-hour guest session: creates a guest account, one organization, one project and three sample rules, and sets the session cookie. `201 { user, org, project, expiresAt }`. `429` after 3 starts an hour from one address, `503 demo_full` when too many guests exist, `404` when guest mode is off. Body is ignored and limited to 8 KB | none |
 | `POST /api/auth/logout` | Sign out | none |
 | `POST /api/auth/forgot` | Email a reset link (always answers 202, for any address) | none |
@@ -90,7 +92,29 @@ Nothing is listed here at the moment. The dashboard runs on Render as `gatekeepe
 
 ## The screens
 
-The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): a welcome page for visitors who are not signed in (what it does, create account or sign in, a link back to the project site), then sign in (with the second step), Account security (set up, turn off, new recovery codes), organizations (with a one-click sample project: an organization, a project and a login rule), projects (with a "what to do next" guide), members, audit, API keys, rules with a test button, and allow and deny lists. Only `/`, `/app.js` and `/style.css` are served, each read at startup, with a strict Content Security Policy.
+The server also serves a small single page app from `apps/dashboard/public` (no build step, no framework): a welcome page for visitors who are not signed in (what it does, create account or sign in, a link back to the project site), then sign in (with the second step), Account security (set up, turn off, new recovery codes), organizations (with a one-click sample project: an organization, a project and a login rule), projects (with a "what to do next" guide), members, audit, API keys, rules with a test button, and allow and deny lists. Every page is the same HTML file, read at startup, served with a strict Content Security Policy; the script `/app.js`, `/paths.js` and `/style.css` come from the same origin.
+
+### Page paths
+
+The app uses the browser History API. The server answers `GET` and `HEAD` with the page only for an allow-list of client paths; every other path gets a small styled `404` page, and `/api/*` and unknown paths never fall back to the page (an unknown `/api` path is the JSON `404`). `/healthz` is unchanged. Matching is exact: no trailing slash, fixed segments in lower case, ids must be UUIDs.
+
+| Path | Screen |
+| --- | --- |
+| `/`, `/sign-in`, `/sign-up`, `/forgot-password`, `/demo` | public |
+| `/reset-password`, `/verify-email` | public; the token is in the fragment (`#token=...`) |
+| `/dashboard`, `/orgs`, `/account/security` | signed in |
+| `/orgs/:org`, `/orgs/:org/members`, `/orgs/:org/audit` | signed in |
+| `/orgs/:org/projects/:project` and `.../rules`, `.../keys`, `.../lists`, `.../settings` | signed in |
+
+A signed-out visitor on an app path is sent to `/sign-in?return_to=<path>`. After sign-in the page returns to that path only if it is a plain app path (no scheme, no `//`, no backslash, no control characters, at most 300 characters); anything else goes to `/dashboard`.
+
+### Old links
+
+These old `#/` links keep working for at least one release; the page rewrites them to the paths above in the browser: `#/try`, `#/login`, `#/signup`, `#/forgot`, `#/welcome`, `#/`, `#/security`, `#/org/ID`, `#/org/ID/p/PID`, `#/verify?token=...` and `#/reset?token=...`.
+
+### Optional legacy host redirect
+
+With `LEGACY_HOSTS` set, a `GET` or `HEAD` page request whose `Host` is listed gets `308` to the same path and query on the first `DASHBOARD_ORIGIN` entry. `/api/*`, `/healthz` and writes are never redirected. A crafted path such as `//evil.example` cannot change the target host.
 
 To try it with no Docker, Redis or Postgres:
 
