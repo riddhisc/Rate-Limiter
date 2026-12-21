@@ -505,6 +505,7 @@ The CI steps are install with a frozen lockfile, build, lint (ESLint and the Pre
 | `DECISIONS_CLIENT_IP_HEADER` | A platform header carrying the real client IP, if one exists | none |
 | `CORS_ORIGINS` | Comma-separated origins allowed to call the API from a browser | the public site |
 | `GUEST_CEILING_PER_MINUTE` | API: shared budget of checks per minute for all guest projects together (ADR-022) | 600 |
+| `LEGACY_HOSTS` | Dashboard: optional comma-separated old host names whose page requests get a 308 to the first `DASHBOARD_ORIGIN` | empty |
 | `DEMO_ENABLED` | Dashboard: set to `true` to allow "Try the live dashboard" guest sessions (ADR-022) | off |
 | `DEMO_MAX_GUESTS` | Dashboard: most guest organizations that may exist at once | 40 |
 | `SITE_URL` | Where `/` redirects and where the docs page links back | the public site |
@@ -558,7 +559,7 @@ Tests run against a real Redis 7 and a real Postgres 16, not mocks. In CI they a
 | `packages/cli` | 1 | The command line tool |
 | `apps/api` | 11 | Auth, rule matching, lists, check service, challenge tokens, handlers, ops endpoints, and the decisions endpoint, the OpenAPI snapshot and CORS |
 | `apps/worker` | 3 | Rollups (no loss, no double count), alert evaluation, signed webhooks |
-| `apps/dashboard` | 12 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
+| `apps/dashboard` | 15 | Sign-in, password hashing and upgrades, email confirmation and reset, abuse controls, the control plane over HTTP, and (with `DATABASE_URL`) the database roles |
 | `packages/db` | 1 | Migrations and row-level security on a real Postgres |
 | `tests/integration` | 2 | Real HTTP and Redis, including killing the API mid-run and rule changes reaching enforcement |
 
