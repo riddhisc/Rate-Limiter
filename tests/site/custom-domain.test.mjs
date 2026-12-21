@@ -73,7 +73,7 @@ test("the warm-up script probes the addresses from the config", () => {
       ["dashboard", APP_ORIGIN],
     ],
   );
-  assert.ok(!read("site/assets/warmup-core.js").includes("onrender.com"));
+  assert.ok(!read("site/assets/warmup-core.js").includes("onrender"));
 });
 
 test("the dashboard links back to the site on the custom domain", () => {

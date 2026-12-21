@@ -20,6 +20,9 @@ function walk(dir) {
   });
 }
 
+/** Escapes a literal for use inside a regular expression. */
+const esc = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 test("every page matches the config exactly: rewriting it from the config changes nothing", () => {
   assert.equal(pages.length, 9);
   for (const page of pages) assert.equal(applyConfig(read(page), config), read(page), page);
@@ -62,7 +65,7 @@ test("every page has Sign in and Create account in the header, before the theme 
     const create = actions.indexOf('data-app="/sign-up"');
     const theme = actions.indexOf('id="themeBtn"');
     assert.ok(signIn >= 0 && create > signIn && theme > create, `${page}: header actions order`);
-    assert.match(actions, new RegExp(`href="${APP_ORIGIN}/sign-in"[^>]*>Sign in</a`), page);
+    assert.match(actions, new RegExp(`href="${esc(APP_ORIGIN)}/sign-in"[^>]*>Sign in</a`), page);
     assert.match(
       actions,
       /class="btn primary small nav-create"/,
@@ -84,7 +87,7 @@ test("the account links are plain links: no password field and no inline script 
       path,
     );
     if (path.endsWith(".html")) {
-      for (const m of text.matchAll(/<script\b([^>]*)>/g))
+      for (const m of text.matchAll(/<script\b([^>]*)>/gi))
         assert.ok(
           /\bsrc="/.test(m[1]) || /type="speculationrules"/.test(m[1]),
           `${path}: inline script`,
@@ -95,8 +98,11 @@ test("the account links are plain links: no password field and no inline script 
 
 test("the dashboard page's two main buttons are the demo workspace and sign in", () => {
   const html = read("dashboard.html");
-  assert.match(html, new RegExp(`href="${APP_ORIGIN}/demo"[\\s\\S]{0,120}Open the demo workspace`));
-  assert.match(html, new RegExp(`href="${APP_ORIGIN}/sign-in"[\\s\\S]{0,120}>Sign in</a`));
+  assert.match(
+    html,
+    new RegExp(`href="${esc(APP_ORIGIN)}/demo"[\\s\\S]{0,120}Open the demo workspace`),
+  );
+  assert.match(html, new RegExp(`href="${esc(APP_ORIGIN)}/sign-in"[\\s\\S]{0,120}>Sign in</a`));
 });
 
 test("no script types an address in: they import it from config.js", () => {
@@ -105,7 +111,18 @@ test("no script types an address in: they import it from config.js", () => {
     const code = read(`assets/${file}`);
     for (const origin of [API_ORIGIN, APP_ORIGIN, OLD_APP_ORIGIN])
       assert.ok(!code.includes(origin), `${file}: ${origin}`);
-    assert.doesNotMatch(code, /https:\/\/[a-z0-9.-]+\.(?:onrender\.com|riddhichavan\.com)/, file);
+    for (const m of code.matchAll(/https:\/\/[^\s"'`)\\]+/g)) {
+      let host = "";
+      try {
+        host = new URL(m[0]).hostname;
+      } catch {
+        continue;
+      }
+      assert.ok(
+        !host.endsWith(".onrender.com") && !host.endsWith(".riddhichavan.com"),
+        `${file}: ${m[0]}`,
+      );
+    }
   }
   for (const file of [
     "live.js",
