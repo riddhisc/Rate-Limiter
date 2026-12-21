@@ -47,8 +47,12 @@ for (const page of pages) {
     problems.push(`${page}: the top navigation must not link to an onrender.com address`);
   if (!nav.includes('href="api-docs.html"'))
     problems.push(`${page}: no API docs link in the top navigation`);
-  if (!foot.includes('href="dashboard.html"'))
-    problems.push(`${page}: no Dashboard link in the footer`);
+  for (const target of pages.filter((name) => name !== "index.html"))
+    if (!foot.includes(`href="${target}"`))
+      problems.push(`${page}: no ${target} link in the footer`);
+  for (const path of ["/demo", "/sign-in", "/sign-up"])
+    if (!foot.includes(`data-app="${path}"`))
+      problems.push(`${page}: no ${path} link to the app in the footer`);
 
   const meta = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"/.exec(html);
   if (meta === null) problems.push(`${page}: no Content-Security-Policy meta tag`);
