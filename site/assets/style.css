@@ -1154,12 +1154,13 @@ footer a {
 }
 .totop {
   position: fixed;
-  right: 20px;
-  bottom: 20px;
+  right: 16px;
+  /* --lift is set by site.js so the button stops above the footer instead of covering it */
+  bottom: calc(16px + var(--lift, 0px));
   z-index: 30;
-  width: 48px;
-  height: 48px;
-  border-radius: 14px;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
@@ -1185,8 +1186,8 @@ footer a {
   border-color: transparent;
 }
 .totop svg {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
 }
 
 /* reveal on scroll (only when JS is running) */
@@ -1267,44 +1268,6 @@ h1.page-title {
   font-weight: 800;
   max-width: none;
 }
-.nextwrap {
-  padding: 8px 20px 72px;
-}
-.nextlink {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 20px 22px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--surface);
-  text-decoration: none;
-  color: var(--text);
-  transition:
-    transform 0.2s,
-    box-shadow 0.2s;
-}
-.nextlink:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow);
-}
-.nextlink small {
-  display: block;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-.nextlink b {
-  font-size: 19px;
-  letter-spacing: -0.01em;
-}
-.nextlink span.arrow {
-  font-size: 24px;
-  color: var(--accent);
-}
 a.feat {
   display: block;
   color: inherit;
@@ -1320,11 +1283,6 @@ a.feat .go {
 footer {
   padding: 24px 0 36px;
   border-top: 1px solid var(--line);
-}
-.foot-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
 }
 
 /* ---- smooth page-to-page transitions (cross-document view transitions) ---- */
@@ -1933,4 +1891,116 @@ footer {
   .links a.nav-mobile {
     display: block;
   }
+}
+
+/* ---- the footer: brand, four columns of links, and the note ---- */
+footer .foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 3fr);
+  gap: 28px 40px;
+  align-items: start;
+}
+.foot-logo {
+  color: var(--text);
+  font-weight: 750;
+  font-size: 18px;
+  text-decoration: none;
+}
+footer .foot-logo {
+  color: var(--text);
+}
+.foot-brand p {
+  margin: 8px 0 0;
+  max-width: 34ch;
+}
+.foot-links {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+}
+.foot-title {
+  margin: 0 0 10px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.foot-col ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+footer .foot-col a:hover,
+footer .foot-bottom a:hover {
+  color: var(--text);
+}
+.foot-bottom {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.foot-bottom .foot-note {
+  flex: 1 1 360px;
+}
+@media (max-width: 860px) {
+  footer .foot {
+    grid-template-columns: 1fr;
+  }
+  .foot-links {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- footer colours: a deep navy from the same palette as the terminals, soft on the eyes ---- */
+:root {
+  --foot-bg: #131b33;
+  --foot-text: #c4cee8;
+  --foot-muted: #93a0c2;
+  --foot-title: #eef2ff;
+  --foot-line: rgba(196, 206, 232, 0.16);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --foot-bg: #0d1119;
+    --foot-line: rgba(196, 206, 232, 0.1);
+  }
+}
+:root[data-theme="dark"] {
+  --foot-bg: #0d1119;
+  --foot-line: rgba(196, 206, 232, 0.1);
+}
+footer {
+  background: var(--foot-bg);
+  color: var(--foot-muted);
+  border-top: 3px solid transparent;
+  border-image: var(--grad) 1;
+}
+footer a,
+footer .foot-logo {
+  color: var(--foot-text);
+}
+footer .foot-brand p {
+  color: var(--foot-muted);
+}
+footer .foot-title {
+  color: var(--foot-title);
+}
+footer .foot-col a:hover,
+footer .foot-bottom a:hover,
+footer .foot-logo:hover {
+  color: #fff;
+}
+footer .foot-bottom {
+  border-top-color: var(--foot-line);
+}
+footer .foot-note {
+  color: var(--foot-muted);
 }
