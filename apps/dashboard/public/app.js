@@ -374,7 +374,6 @@ function appHeader() {
   } else {
     links.append(
       h("a", { href: `${SITE_URL}api-docs.html` }, "Docs"),
-      h("a", { href: SITE_URL }, "Back to site"),
       // On a narrow screen the right-hand buttons fold into this menu.
       h("a", { class: "narrow-only", href: "/sign-up" }, "Create account"),
     );
@@ -739,10 +738,33 @@ function welcomePage(demoOn) {
 }
 
 // ---- sign in --------------------------------------------------------------------------------
+/** Tries to sign in right after sign-up. True when it worked and the page has moved on. */
+async function signInQuietly(emailValue, passwordValue) {
+  try {
+    const result = await api(
+      "POST",
+      "/api/auth/login",
+      { email: emailValue, password: passwordValue },
+      {},
+      { quiet: true },
+    );
+    if (result.mfaRequired === true) return false;
+    await loadMe();
+    afterSignIn();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The address just used to create an account, so the sign-in form does not ask for it again. */
+let lastEmail = "";
+
 function authPage(mode, demoOn) {
   const signup = mode === "signup";
   const slot = h("div");
   const email = h("input", { type: "email", autocomplete: "email", required: true });
+  if (!signup && lastEmail !== "") email.value = lastEmail;
   const password = h("input", {
     type: "password",
     autocomplete: signup ? "new-password" : "current-password",
@@ -770,8 +792,13 @@ function authPage(mode, demoOn) {
         if (ok && !signup && ok.mfaRequired === true) {
           form.replaceWith(secondStep(ok.challenge));
         } else if (ok && signup) {
-          // No session yet: the same answer comes back whether or not the address was already
-          // registered, so the next step is the email, not the app.
+          // Sign-up itself opens no session, and answers the same whether or not the address was
+          // already registered. So sign in with the details just typed: for a new account that
+          // works at once, and for an address that was already taken the password is simply wrong,
+          // which looks like any other failed sign-in.
+          lastEmail = email.value;
+          const signedIn = await signInQuietly(email.value, password.value);
+          if (signedIn) return;
           form.replaceWith(
             h(
               "div",
