@@ -21,6 +21,13 @@ export interface Project {
   name: string;
 }
 
+/** The body of GET /api/me. */
+export interface Me {
+  user: User;
+  orgs: Org[];
+  mfaEnabled?: boolean;
+}
+
 interface State {
   user: User | null;
   orgs: Org[];

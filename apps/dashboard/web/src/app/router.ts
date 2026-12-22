@@ -8,7 +8,7 @@ import { currentProject, loadProjects, mount, where } from "./layout.js";
 import { orgPage, orgsPage } from "./orgs.js";
 import { orgSectionPage, projectPage } from "./overview.js";
 import { securityPage } from "./security.js";
-import { state, ui, type Org, type User } from "./state.js";
+import { state, ui, type Me, type User } from "./state.js";
 
 /** Opens a screen without reloading the page: History API paths, not #/ routes. */
 export function go(path: string, { replace = false }: { replace?: boolean } = {}): void {
@@ -73,13 +73,6 @@ function takeFragmentToken(): string {
   const token = tokenFromHash(location.hash);
   if (location.hash !== "") history.replaceState(null, "", location.pathname + location.search);
   return token;
-}
-
-/** The body of GET /api/me. */
-interface Me {
-  user: User;
-  orgs: Org[];
-  mfaEnabled?: boolean;
 }
 
 async function sessionOrNull(): Promise<User | null> {
