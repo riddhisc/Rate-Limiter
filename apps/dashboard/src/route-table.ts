@@ -29,6 +29,7 @@ export const ROUTE_TABLE: readonly (readonly [string, "public" | "app" | null])[
   ["/api/orgs", null],
   ["/healthz", null],
   ["/app.js", null],
+  ["/app/router.js", null],
   ["/index.html", null],
   ["/sign-in/", null],
   ["/Sign-In", null],

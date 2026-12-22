@@ -144,6 +144,31 @@ async function start(
   return { clock, call, signUp, base, sleeps };
 }
 
+/** Names of the files an entry script imports from ./app/, followed through the imports of those files. */
+async function moduleNames(base: string): Promise<string[]> {
+  const seen = new Set<string>();
+  const queue = [`${base}/app.js`];
+  while (queue.length > 0) {
+    const text = await (await fetch(queue.pop() ?? "")).text();
+    for (const m of text.matchAll(/from "\.\/(?:app\/)?([a-z-]+\.js)"/g)) {
+      const name = m[1];
+      if (name !== undefined && !seen.has(name)) {
+        seen.add(name);
+        queue.push(`${base}/app/${name}`);
+      }
+    }
+  }
+  return [...seen].sort();
+}
+
+/** The dashboard's whole script: the entry file and every module it imports, as one string. */
+async function fetchScripts(base: string): Promise<string> {
+  const parts = [await (await fetch(`${base}/app.js`)).text()];
+  for (const name of await moduleNames(base))
+    parts.push(await (await fetch(`${base}/app/${name}`)).text());
+  return parts.join("\n");
+}
+
 describe("sign-in", () => {
   it("login sets an HttpOnly session cookie and /api/me recognises it", async () => {
     const { call } = await start();
@@ -746,6 +771,34 @@ describe("the screens", () => {
     expect((await fetch(`${base}/style.css`)).status).toBe(200);
   });
 
+  it("serves the screens' modules from /app/ with the same strict headers, and nothing else under it", async () => {
+    const { base } = await start();
+    const entry = await (await fetch(`${base}/app.js`)).text();
+    const first = /from "\.\/app\/([a-z-]+\.js)"/.exec(entry);
+    expect(first).not.toBeNull();
+    const module = await fetch(`${base}/app/${first?.[1] ?? ""}`);
+    expect(module.status).toBe(200);
+    expect(module.headers.get("content-type")).toContain("javascript");
+    expect(module.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(module.headers.get("x-content-type-options")).toBe("nosniff");
+    for (const path of [
+      "/app/",
+      "/app/nothing.js",
+      "/app/../package.json",
+      "/app/%2e%2e/package.json",
+    ]) {
+      const res = await fetch(`${base}${path}`);
+      expect([404, 400]).toContain(res.status);
+    }
+    // Every module: no markup-parsing sink, and none grows past a size a reader can hold in their head.
+    const all = await fetchScripts(base);
+    expect(all).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    for (const name of await moduleNames(base)) {
+      const text = await (await fetch(`${base}/app/${name}`)).text();
+      expect(text.split("\n").length).toBeLessThan(350);
+    }
+  });
+
   it("carries the site's brand: title, icon, theme script served from its own origin, no inline code", async () => {
     const { base } = await start();
     const html = await (await fetch(`${base}/`)).text();
@@ -763,7 +816,7 @@ describe("the screens", () => {
 
   it("has the two-step screens, built without any markup-parsing sink", async () => {
     const { base } = await start();
-    const script = await (await fetch(`${base}/app.js`)).text();
+    const script = await fetchScripts(base);
     for (const path of [
       "/api/auth/login/mfa",
       "/api/mfa/setup",
@@ -869,7 +922,7 @@ describe("the screens", () => {
 
   it("routes by path: no hash links, and the one-time token is read from the fragment and removed", async () => {
     const { base } = await start();
-    const script = await (await fetch(`${base}/app.js`)).text();
+    const script = await fetchScripts(base);
     expect(script).not.toMatch(/location\.hash\s*=/);
     expect(script).not.toMatch(/href:\s*["'`]#\//);
     expect(script).not.toMatch(/link\(\s*["'`]#\//);
@@ -885,7 +938,7 @@ describe("the screens", () => {
 
   it("builds the overview only from endpoints that exist, and never contains a real key", async () => {
     const { base } = await start();
-    const script = await (await fetch(`${base}/app.js`)).text();
+    const script = await fetchScripts(base);
     for (const text of ["Send a request to see activity", "YOUR_API_KEY", "Sample data"])
       expect(script).toContain(text);
     // No request counts exist for a project, so nothing may read or invent them.

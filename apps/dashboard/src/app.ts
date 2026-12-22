@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
 import {
@@ -132,6 +132,18 @@ function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
     ["/theme-init.js", "theme-init.js", "text/javascript; charset=utf-8"],
     ["/paths.js", "paths.js", "text/javascript; charset=utf-8"],
   ];
+  // The screens' modules: every .js file found in public/app/ at start-up, served at /app/<name>.js.
+  // The list comes from the directory at start-up, never from the request, so no other path is reachable.
+  try {
+    const dir = new URL("../public/app/", import.meta.url);
+    for (const file of readdirSync(dir)) {
+      if (/^[a-z][a-z-]*\.js$/.test(file)) {
+        files.push([`/app/${file}`, `app/${file}`, "text/javascript; charset=utf-8"]);
+      }
+    }
+  } catch {
+    // no modules directory: nothing extra to serve
+  }
   for (const [path, file, type] of files) {
     try {
       pages.set(path, { type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
