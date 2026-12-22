@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { isIP } from "node:net";
@@ -122,9 +123,16 @@ const PAGE_HEADERS = {
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 
+/** A static file, read once at start-up, with a tag of its content so a browser can ask "has it changed?" and get a 304. */
+interface StaticPage {
+  type: string;
+  body: Buffer;
+  etag: string;
+}
+
 /** The screens (apps/dashboard/public), read once at start-up. Only these exact paths are served. */
-function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
-  const pages = new Map<string, { type: string; body: Buffer }>();
+function loadPages(): ReadonlyMap<string, StaticPage> {
+  const pages = new Map<string, StaticPage>();
   const files: [string, string, string][] = [
     ["/", "index.html", "text/html; charset=utf-8"],
     ["/app.js", "app.js", "text/javascript; charset=utf-8"],
@@ -146,7 +154,9 @@ function loadPages(): ReadonlyMap<string, { type: string; body: Buffer }> {
   }
   for (const [path, file, type] of files) {
     try {
-      pages.set(path, { type, body: readFileSync(new URL(`../public/${file}`, import.meta.url)) });
+      const body = readFileSync(new URL(`../public/${file}`, import.meta.url));
+      const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 20)}"`;
+      pages.set(path, { type, body, etag });
     } catch {
       // running without the screens (for example in a stripped-down test setup): the API still works
     }
@@ -991,7 +1001,14 @@ export function createApp(options: AppOptions): Server {
           : pages.get("/")
         : undefined;
       if (page !== undefined) {
-        res.writeHead(200, { "content-type": page.type, ...PAGE_HEADERS });
+        // Revalidate on every visit, but answer 304 with no body while the file is unchanged.
+        const headers = { ...PAGE_HEADERS, etag: page.etag };
+        if (req.headers["if-none-match"]?.split(",").some((t) => t.trim() === page.etag) === true) {
+          res.writeHead(304, headers);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { "content-type": page.type, ...headers });
         res.end(req.method === "HEAD" ? undefined : page.body);
         return;
       }
