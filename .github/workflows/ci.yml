@@ -97,6 +97,7 @@ jobs:
             test -f dist/web/app/orgs.js
             test -f dist/web/app/overview.js
             test -f dist/web/app/settings.js
+            test -f dist/web/app/rules.js
             test -f data/common-passwords.txt
             test -d migrations
             test ! -e src
