@@ -5,15 +5,27 @@ import { attempt, button, field, h, link, notice } from "./dom.js";
 import { mount } from "./layout.js";
 import { state } from "./state.js";
 
-export async function securityPage() {
+interface Setup {
+  secret: string;
+  otpauthUri: string;
+}
+
+interface Codes {
+  recoveryCodes: string[];
+}
+
+export async function securityPage(): Promise<void> {
   await loadMe();
   const body = h("div");
-  const show = (...nodes) => {
+  const show = (...nodes: HTMLElement[]): void => {
     body.replaceChildren(...nodes.flat());
   };
-  const render = () => (state.mfaEnabled ? showOn() : showOff());
+  const render = (): void => {
+    if (state.mfaEnabled) showOn();
+    else showOff();
+  };
 
-  const recoveryView = (codes, intro) => {
+  const recoveryView = (codes: string[], intro: string): void => {
     const copied = h("span", { class: "muted" });
     show(
       h(
@@ -58,7 +70,7 @@ export async function securityPage() {
     );
   };
 
-  const showOff = () => {
+  const showOff = (): void => {
     const slot = h("div");
     show(
       h(
@@ -77,7 +89,9 @@ export async function securityPage() {
           button(
             "Set up two-step sign-in",
             async () => {
-              const setup = await attempt(slot, () => api("POST", "/api/mfa/setup", {}));
+              const setup = await attempt(slot, async () => {
+                return (await api("POST", "/api/mfa/setup", {})) as Setup;
+              });
               if (setup) showSetup(setup);
             },
             "primary",
@@ -87,7 +101,7 @@ export async function securityPage() {
     );
   };
 
-  const showSetup = (setup) => {
+  const showSetup = (setup: Setup): void => {
     const slot = h("div");
     const password = h("input", {
       type: "password",
@@ -117,12 +131,13 @@ export async function securityPage() {
         h(
           "form",
           {
-            onsubmit: async (event) => {
+            onsubmit: async (event: Event) => {
               event.preventDefault();
               submit.disabled = true;
-              const done = await attempt(slot, () =>
-                api("POST", "/api/mfa/enable", { password: password.value, code: code.value }),
-              );
+              const done = await attempt(slot, async () => {
+                const body = { password: password.value, code: code.value };
+                return (await api("POST", "/api/mfa/enable", body)) as Codes;
+              });
               submit.disabled = false;
               if (done) {
                 state.mfaEnabled = true;
@@ -139,7 +154,7 @@ export async function securityPage() {
     );
   };
 
-  const showOn = () => {
+  const showOn = (): void => {
     const offSlot = h("div");
     const offPassword = h("input", {
       type: "password",
@@ -190,14 +205,12 @@ export async function securityPage() {
         h(
           "form",
           {
-            onsubmit: async (event) => {
+            onsubmit: async (event: Event) => {
               event.preventDefault();
-              const done = await attempt(newSlot, () =>
-                api("POST", "/api/mfa/recovery-codes", {
-                  password: newPassword.value,
-                  code: newCode.value,
-                }),
-              );
+              const done = await attempt(newSlot, async () => {
+                const body = { password: newPassword.value, code: newCode.value };
+                return (await api("POST", "/api/mfa/recovery-codes", body)) as Codes;
+              });
               if (done) recoveryView(done.recoveryCodes, "These are your new recovery codes.");
             },
           },
@@ -214,7 +227,7 @@ export async function securityPage() {
         h(
           "form",
           {
-            onsubmit: async (event) => {
+            onsubmit: async (event: Event) => {
               event.preventDefault();
               const done = await attempt(offSlot, () =>
                 api(
