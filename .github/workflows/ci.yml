@@ -90,6 +90,9 @@ jobs:
             set -e
             test -f dist/main.js
             test -f public/index.html
+            test -f dist/web/app/state.js
+            test -f dist/web/app/api.js
+            test -f dist/web/app/router.js
             test -f data/common-passwords.txt
             test -d migrations
             test ! -e src

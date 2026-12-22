@@ -1,6 +1,7 @@
-// The dashboard. Plain browser JavaScript with no build step: the screens live in /app/*.js and load as
-// ES modules, and every piece of text is set through text nodes and never parsed as markup, so values
-// from the server cannot inject HTML.
+// The dashboard's entry file. The screens live in /app/*.js and load as ES modules: some are written
+// in public/app/, the others are compiled from TypeScript in web/src/ at build time. Every piece of
+// text is set through text nodes and never parsed as markup, so values from the server cannot inject
+// HTML.
 import { routeKind } from "/paths.js";
 import { go, router } from "./app/router.js";
 
