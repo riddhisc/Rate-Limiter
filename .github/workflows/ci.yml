@@ -94,6 +94,7 @@ jobs:
             test -f dist/web/app/api.js
             test -f dist/web/app/router.js
             test -f dist/web/app/auth.js
+            test -f dist/web/app/orgs.js
             test -f data/common-passwords.txt
             test -d migrations
             test ! -e src

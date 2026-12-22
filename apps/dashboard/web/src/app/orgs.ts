@@ -6,11 +6,38 @@ import { attempt, button, crumbs, field, h, link, notice, slugify, table, when }
 import { mount } from "./layout.js";
 import { go, router } from "./router.js";
 import { PRESETS } from "./rules.js";
-import { state } from "./state.js";
+import { state, type Org, type User } from "./state.js";
 
-export async function orgsPage() {
+/** A project as the API lists it under an organization. */
+interface OrgProject {
+  id: string;
+  name: string;
+  slug: string;
+  failMode: "open" | "closed";
+}
+
+interface Member {
+  userId: string;
+  role: string;
+}
+
+interface AuditEntry {
+  at: number;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+}
+
+/** These screens are only reached through the router once a session is known to exist. */
+function signedIn(): User {
+  if (state.user === null) throw new Error("no session");
+  return state.user;
+}
+
+export async function orgsPage(): Promise<void> {
   await loadMe();
-  if (state.user.guest && state.orgs[0]) {
+  if (signedIn().guest && state.orgs[0]) {
     go(`/orgs/${state.orgs[0].id}`, { replace: true });
     return;
   }
@@ -95,11 +122,12 @@ export async function orgsPage() {
       h(
         "form",
         {
-          onsubmit: async (event) => {
+          onsubmit: async (event: Event) => {
             event.preventDefault();
-            const out = await attempt(slot, () =>
-              api("POST", "/api/orgs", { name: name.value, slug: slug.value }),
-            );
+            const out = await attempt(slot, async () => {
+              const body = { name: name.value, slug: slug.value };
+              return (await api("POST", "/api/orgs", body)) as { org: Org };
+            });
             if (out) go(`/orgs/${out.org.id}`);
           },
         },
@@ -117,16 +145,16 @@ export async function orgsPage() {
 }
 
 /** One click: an organization, a project and a login rule, then open the project. */
-async function createSample() {
+async function createSample(): Promise<string> {
   const suffix = Math.random().toString(36).slice(2, 7);
-  const { org } = await api("POST", "/api/orgs", {
+  const { org } = (await api("POST", "/api/orgs", {
     name: "Sample organization",
     slug: `sample-${suffix}`,
-  });
-  const { project } = await api("POST", `/api/orgs/${org.id}/projects`, {
+  })) as { org: Org };
+  const { project } = (await api("POST", `/api/orgs/${org.id}/projects`, {
     name: "Sample app",
     slug: "sample-app",
-  });
+  })) as { project: OrgProject };
   await api("POST", `/api/orgs/${org.id}/projects/${project.id}/rules`, {
     id: "login-limit",
     routes: ["/api/login"],
@@ -142,12 +170,13 @@ async function createSample() {
   return projectPath(org.id, project.id);
 }
 
-export async function roleIn(orgId) {
-  if (state.roles.has(orgId)) return state.roles.get(orgId);
+export async function roleIn(orgId: string): Promise<string> {
+  const known = state.roles.get(orgId);
+  if (known !== undefined) return known;
   let role = "viewer";
   try {
-    const { members } = await api("GET", `/api/orgs/${orgId}/members`);
-    role = members.find((m) => m.userId === state.user.id)?.role ?? "viewer";
+    const { members } = (await api("GET", `/api/orgs/${orgId}/members`)) as { members: Member[] };
+    role = members.find((m) => m.userId === signedIn().id)?.role ?? "viewer";
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 403) throw error;
   }
@@ -155,15 +184,18 @@ export async function roleIn(orgId) {
   return role;
 }
 
-export async function orgPage(orgId) {
+export async function orgPage(orgId: string): Promise<void> {
   await loadMe();
   const org = state.orgs.find((o) => o.id === orgId);
-  if (!org) return mount(notice("error", "Organization not found"), link("/dashboard", "Back"));
+  if (!org) {
+    mount(notice("error", "Organization not found"), link("/dashboard", "Back"));
+    return;
+  }
   const role = await roleIn(orgId);
   const canWrite = role !== "viewer";
   const isOwner = role === "owner";
   const base = `/api/orgs/${orgId}`;
-  const { projects } = await api("GET", `${base}/projects`);
+  const { projects } = (await api("GET", `${base}/projects`)) as { projects: OrgProject[] };
 
   const createSlot = h("div");
   const pName = h("input", { required: true, maxLength: 120 });
@@ -197,11 +229,12 @@ export async function orgPage(orgId) {
         ? h(
             "form",
             {
-              onsubmit: async (event) => {
+              onsubmit: async (event: Event) => {
                 event.preventDefault();
-                const out = await attempt(createSlot, () =>
-                  api("POST", `${base}/projects`, { name: pName.value, slug: pSlug.value }),
-                );
+                const out = await attempt(createSlot, async () => {
+                  const body = { name: pName.value, slug: pSlug.value };
+                  return (await api("POST", `${base}/projects`, body)) as { project: OrgProject };
+                });
                 if (out) go(projectPath(orgId, out.project.id));
               },
             },
@@ -218,23 +251,23 @@ export async function orgPage(orgId) {
     ),
   ];
   // Guests have no members to manage and nobody to invite (ADR-022).
-  if (canWrite && state.user.guest) sections.push(await auditSection(orgId));
+  if (canWrite && signedIn().guest) sections.push(await auditSection(orgId));
   else if (canWrite) sections.push(await membersSection(orgId, isOwner), await auditSection(orgId));
-  if (!state.user.guest)
+  if (!signedIn().guest)
     sections.push(
       h(
         "p",
         { class: "muted" },
         "Your user ID (share it so an owner can add you): ",
-        h("code", {}, state.user.id),
+        h("code", {}, signedIn().id),
       ),
     );
   mount(sections);
 }
 
-export async function membersSection(orgId, isOwner) {
+export async function membersSection(orgId: string, isOwner: boolean): Promise<HTMLElement> {
   const base = `/api/orgs/${orgId}/members`;
-  const { members } = await api("GET", base);
+  const { members } = (await api("GET", base)) as { members: Member[] };
   const slot = h("div");
   const userId = h("input", { placeholder: "User ID", required: true });
   const role = h(
@@ -242,7 +275,9 @@ export async function membersSection(orgId, isOwner) {
     {},
     ["viewer", "admin", "owner"].map((r) => h("option", { value: r }, r)),
   );
-  const reload = () => router();
+  const reload = (): void => {
+    void router();
+  };
   return h(
     "section",
     { class: "card" },
@@ -252,7 +287,7 @@ export async function membersSection(orgId, isOwner) {
       members.map((m) => [
         h("code", {}, m.userId),
         m.role,
-        isOwner && m.userId !== state.user.id
+        isOwner && m.userId !== signedIn().id
           ? button(
               "Remove",
               async () => {
@@ -274,7 +309,7 @@ export async function membersSection(orgId, isOwner) {
       ? h(
           "form",
           {
-            onsubmit: async (event) => {
+            onsubmit: async (event: Event) => {
               event.preventDefault();
               if (
                 await attempt(slot, () =>
@@ -293,8 +328,10 @@ export async function membersSection(orgId, isOwner) {
   );
 }
 
-export async function auditSection(orgId) {
-  const { entries } = await api("GET", `/api/orgs/${orgId}/audit?limit=25`);
+export async function auditSection(orgId: string): Promise<HTMLElement> {
+  const { entries } = (await api("GET", `/api/orgs/${orgId}/audit?limit=25`)) as {
+    entries: AuditEntry[];
+  };
   return h(
     "section",
     { class: "card" },
