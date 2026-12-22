@@ -2,12 +2,20 @@
 // the navigation, the shared colours or the way back to the site drift apart.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const siteIndex = read("site/index.html");
 const siteCss = read("site/assets/style.css");
-const dashJs = read("apps/dashboard/public/app.js");
+/** The dashboard script: app.js plus every module in public/app/, as one string. */
+function readDashboardScript() {
+  const dir = new URL("../../apps/dashboard/public/", import.meta.url);
+  const parts = [readFileSync(new URL("app.js", dir), "utf8")];
+  for (const file of readdirSync(new URL("app/", dir)).sort())
+    if (file.endsWith(".js")) parts.push(readFileSync(new URL(`app/${file}`, dir), "utf8"));
+  return parts.join("\n");
+}
+const dashJs = readDashboardScript();
 const dashCss = read("apps/dashboard/public/style.css");
 const dashHtml = read("apps/dashboard/public/index.html");
 

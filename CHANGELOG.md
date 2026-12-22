@@ -4,6 +4,9 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 
 ## [Unreleased]
 
+### Changed
+- The dashboard script is split from one 2,400-line `app.js` into a short entry file and small ES modules in `public/app/` (api, dom, layout, auth, guest, orgs, rules, and so on). No build step, no new dependency, and the strict content security policy is unchanged. The server serves the module files from a list read at startup. Behaviour is the same; a test now fails when a module passes 350 lines or uses a markup-parsing sink.
+
 ### Added
 - Dashboard paths and screens: the app uses clean History-API paths (`/sign-in`, `/sign-up`, `/demo`, `/dashboard`, `/orgs/...`) instead of `#/` links. The server serves the page only for an allow-list of client paths, a small styled 404 for the rest, and the JSON 404 for `/api`. Old `#/` links and old emailed links keep working for at least one release. Verification and reset links now carry the token in the fragment (`/verify-email#token=`, `/reset-password#token=`), which the page removes after reading. A `return_to` after sign-in is accepted only for a plain app path.
 - Dashboard header with a project switcher, section links, an account menu and the guest banner when signed in, and a slim header (logo that links to the site, Docs, Sign in, Create account) when signed out. Page titles read "X | Gatekeeper"; the app pages are `noindex`.
