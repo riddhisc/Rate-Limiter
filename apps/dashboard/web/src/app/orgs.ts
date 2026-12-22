@@ -6,10 +6,10 @@ import { attempt, button, crumbs, field, h, link, notice, slugify, table, when }
 import { mount } from "./layout.js";
 import { go, router } from "./router.js";
 import { PRESETS } from "./rules.js";
-import { state, type Org, type User } from "./state.js";
+import { signedIn, state, type Org } from "./state.js";
 
 /** A project as the API lists it under an organization. */
-interface OrgProject {
+export interface OrgProject {
   id: string;
   name: string;
   slug: string;
@@ -21,18 +21,12 @@ interface Member {
   role: string;
 }
 
-interface AuditEntry {
+export interface AuditEntry {
   at: number;
   actorId: string;
   action: string;
   targetType: string;
   targetId: string;
-}
-
-/** These screens are only reached through the router once a session is known to exist. */
-function signedIn(): User {
-  if (state.user === null) throw new Error("no session");
-  return state.user;
 }
 
 export async function orgsPage(): Promise<void> {

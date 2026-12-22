@@ -64,3 +64,9 @@ export const ui: {
   guestTimer: null,
   lastEmail: "",
 };
+
+/** For screens the router only opens once a session is known to exist. */
+export function signedIn(): User {
+  if (state.user === null) throw new Error("no session");
+  return state.user;
+}
