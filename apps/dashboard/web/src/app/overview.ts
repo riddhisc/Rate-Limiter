@@ -6,25 +6,46 @@ import { API_URL } from "./config.js";
 import { button, crumbs, h, link, notice, table, when } from "./dom.js";
 import { mount } from "./layout.js";
 import { listsSection } from "./lists.js";
-import { auditSection, membersSection, roleIn } from "./orgs.js";
+import { auditSection, membersSection, roleIn, type AuditEntry, type OrgProject } from "./orgs.js";
 import { go } from "./router.js";
-import { describeRule, rulesSection } from "./rules.js";
+import { describeRule, rulesSection, type RuleSpec } from "./rules.js";
 import { keysSection, settingsSection } from "./settings.js";
-import { state } from "./state.js";
+import { signedIn, state, type Org } from "./state.js";
 
-export async function projectPage(orgId, projectId, section = "") {
+interface Rule {
+  key: string;
+  spec: RuleSpec;
+}
+
+interface ApiKey {
+  prefix: string;
+  status: string;
+}
+
+interface Lists {
+  allowlist: unknown[];
+  denylist: unknown[];
+}
+
+export async function projectPage(orgId: string, projectId: string, section = ""): Promise<void> {
   await loadMe();
   const org = state.orgs.find((o) => o.id === orgId);
-  if (!org) return mount(notice("error", "Organization not found"), link("/orgs", "Back"));
+  if (!org) {
+    mount(notice("error", "Organization not found"), link("/orgs", "Back"));
+    return;
+  }
   const role = await roleIn(orgId);
   const canWrite = role !== "viewer";
   const base = `/api/orgs/${orgId}/projects/${projectId}`;
-  const { project } = await api("GET", base);
+  const { project } = (await api("GET", base)) as { project: OrgProject };
   const head = [
     crumbs(link("/orgs", "Organizations"), link(`/orgs/${orgId}`, org.name), project.name),
     h("h1", {}, project.name),
   ];
-  if (section === "") return await overviewPage(orgId, org, project, role, base);
+  if (section === "") {
+    await overviewPage(orgId, org, project, role, base);
+    return;
+  }
   const body =
     section === "settings"
       ? settingsSection(orgId, project, role, base)
@@ -37,11 +58,17 @@ export async function projectPage(orgId, projectId, section = "") {
 }
 
 /** The members list and the change history of one organization, each on its own address. */
-export async function orgSectionPage(orgId, which) {
+export async function orgSectionPage(orgId: string, which: "members" | "audit"): Promise<void> {
   await loadMe();
   const org = state.orgs.find((o) => o.id === orgId);
-  if (!org) return mount(notice("error", "Organization not found"), link("/orgs", "Back"));
-  if (state.user.guest) return go("/dashboard", { replace: true });
+  if (!org) {
+    mount(notice("error", "Organization not found"), link("/orgs", "Back"));
+    return;
+  }
+  if (signedIn().guest) {
+    go("/dashboard", { replace: true });
+    return;
+  }
   const role = await roleIn(orgId);
   const head = [
     crumbs(
@@ -53,16 +80,17 @@ export async function orgSectionPage(orgId, which) {
   ];
   if (which === "members") {
     if (role === "viewer")
-      return mount(...head, notice("warn", "Only owners and admins can see members."));
-    return mount(...head, await membersSection(orgId, role === "owner"));
+      mount(...head, notice("warn", "Only owners and admins can see members."));
+    else mount(...head, await membersSection(orgId, role === "owner"));
+    return;
   }
   if (role === "viewer")
-    return mount(...head, notice("warn", "Only owners and admins can see the audit log."));
-  mount(...head, await auditSection(orgId));
+    mount(...head, notice("warn", "Only owners and admins can see the audit log."));
+  else mount(...head, await auditSection(orgId));
 }
 
 /** The command a person runs to ask Gatekeeper about one request. The key is a placeholder, never a real key. */
-function curlCommand() {
+function curlCommand(): string {
   return [
     `curl -X POST ${API_URL}/v1/check \\`,
     '  -H "Authorization: Bearer YOUR_API_KEY" \\',
@@ -75,10 +103,10 @@ function curlCommand() {
  * Says plainly that this screen shows no request counts, and how to make some. The dashboard has no
  * per-project allow and deny numbers to read, so nothing here is estimated or filled in.
  */
-function activityCard(keys) {
+function activityCard(keys: ApiKey[]): HTMLElement {
   const command = curlCommand();
   const copied = h("span", { class: "muted", role: "status" });
-  const active = keys.filter((k) => k.status === "active");
+  const active = keys.find((k) => k.status === "active");
   return h(
     "section",
     { class: "card" },
@@ -94,12 +122,12 @@ function activityCard(keys) {
       h("code", {}, "challenge"),
       ". Run it more often than a rule allows and it turns to deny.",
     ),
-    active.length > 0
+    active !== undefined
       ? h(
           "p",
           { class: "muted" },
           "Put one of this project's keys in place of YOUR_API_KEY. It starts with ",
-          h("code", {}, `${active[0].prefix}…`),
+          h("code", {}, `${active.prefix}…`),
           " and was shown once when you made it.",
         )
       : h(
@@ -129,7 +157,7 @@ function activityCard(keys) {
   );
 }
 
-const stat = (label, value, detail, href) =>
+const stat = (label: string, value: number, detail: string, href: string): HTMLAnchorElement =>
   h(
     "a",
     { class: "stat", href },
@@ -139,15 +167,21 @@ const stat = (label, value, detail, href) =>
   );
 
 /** The project's home: what is set up, what changed lately and how to try it. Everything comes from the server. */
-async function overviewPage(orgId, org, project, role, base) {
-  const [{ rules }, { keys }, lists, audit] = await Promise.all([
+async function overviewPage(
+  orgId: string,
+  org: Org,
+  project: OrgProject,
+  role: string,
+  base: string,
+): Promise<void> {
+  const [{ rules }, { keys }, lists, audit] = (await Promise.all([
     api("GET", `${base}/rules`),
     api("GET", `${base}/keys`),
     api("GET", `${base}/lists`),
     // A person who may not read the audit log still gets the rest of the screen.
     api("GET", `/api/orgs/${orgId}/audit?limit=5`).catch(() => ({ entries: null })),
-  ]);
-  const guest = state.user.guest !== undefined;
+  ])) as [{ rules: Rule[] }, { keys: ApiKey[] }, Lists, { entries: AuditEntry[] | null }];
+  const guest = signedIn().guest !== undefined;
   const here = projectPath(orgId, project.id);
   const activeKeys = keys.filter((k) => k.status === "active").length;
   const entries = lists.allowlist.length + lists.denylist.length;

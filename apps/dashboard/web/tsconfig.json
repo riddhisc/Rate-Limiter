@@ -1,0 +1,23 @@
+{
+  // The browser code. Compiled by plain tsc, one file in and one file out, into dist/web, which the
+  // dashboard server reads next to the screens in public/ that are still JavaScript.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": [],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "rootDir": "src",
+    "outDir": "../dist/web",
+    // /paths.js is served from public/ by its address; src/paths.d.ts describes it.
+    "paths": { "/paths.js": ["./src/paths.d.ts"] }
+  },
+  "include": ["src"]
+}

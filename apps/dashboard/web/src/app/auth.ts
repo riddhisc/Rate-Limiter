@@ -3,18 +3,21 @@ import { api } from "./api.js";
 import { attempt, button, field, h, link, notice } from "./dom.js";
 import { mount } from "./layout.js";
 import { afterSignIn } from "./router.js";
-import { state, ui } from "./state.js";
+import { state, ui, type Me } from "./state.js";
+
+/** The answer to POST /api/auth/login: signed in, or a second step is wanted. */
+type LoginResult = { mfaRequired: true; challenge: string } | { mfaRequired?: false };
 
 /** Tries to sign in right after sign-up. True when it worked and the page has moved on. */
-async function signInQuietly(emailValue, passwordValue) {
+async function signInQuietly(emailValue: string, passwordValue: string): Promise<boolean> {
   try {
-    const result = await api(
+    const result = (await api(
       "POST",
       "/api/auth/login",
       { email: emailValue, password: passwordValue },
       {},
       { quiet: true },
-    );
+    )) as LoginResult;
     if (result.mfaRequired === true) return false;
     await loadMe();
     afterSignIn();
@@ -24,7 +27,7 @@ async function signInQuietly(emailValue, passwordValue) {
   }
 }
 
-export function authPage(mode, demoOn) {
+export function authPage(mode: "login" | "signup", demoOn: boolean): void {
   const signup = mode === "signup";
   const slot = h("div");
   const email = h("input", { type: "email", autocomplete: "email", required: true });
@@ -43,15 +46,18 @@ export function authPage(mode, demoOn) {
   const form = h(
     "form",
     {
-      onsubmit: async (event) => {
+      onsubmit: async (event: Event) => {
         event.preventDefault();
         submit.disabled = true;
-        const ok = await attempt(slot, () =>
-          api("POST", signup ? "/api/auth/signup" : "/api/auth/login", {
-            email: email.value,
-            password: password.value,
-          }),
-        );
+        const ok = await attempt(slot, async () => {
+          const body = { email: email.value, password: password.value };
+          // Sign-up answers with no second step, so one type describes both.
+          return (await api(
+            "POST",
+            signup ? "/api/auth/signup" : "/api/auth/login",
+            body,
+          )) as LoginResult;
+        });
         submit.disabled = false;
         if (ok && !signup && ok.mfaRequired === true) {
           form.replaceWith(secondStep(ok.challenge));
@@ -120,7 +126,7 @@ export function authPage(mode, demoOn) {
 }
 
 /** The second sign-in step: a code from the authenticator app, or one of the saved recovery codes. */
-function secondStep(challenge) {
+function secondStep(challenge: string): HTMLFormElement {
   const slot = h("div");
   let useRecovery = false;
   const input = h("input", {
@@ -144,7 +150,7 @@ function secondStep(challenge) {
   return h(
     "form",
     {
-      onsubmit: async (event) => {
+      onsubmit: async (event: Event) => {
         event.preventDefault();
         submit.disabled = true;
         const ok = await attempt(slot, () =>
@@ -176,13 +182,13 @@ function secondStep(challenge) {
   );
 }
 
-export function forgotPage() {
+export function forgotPage(): void {
   const slot = h("div");
   const email = h("input", { type: "email", autocomplete: "email", required: true });
   const form = h(
     "form",
     {
-      onsubmit: async (event) => {
+      onsubmit: async (event: Event) => {
         event.preventDefault();
         await attempt(
           slot,
@@ -210,7 +216,7 @@ export function forgotPage() {
   );
 }
 
-export function resetPage(token) {
+export function resetPage(token: string): void {
   const slot = h("div");
   const password = h("input", {
     type: "password",
@@ -221,7 +227,7 @@ export function resetPage(token) {
   const form = h(
     "form",
     {
-      onsubmit: async (event) => {
+      onsubmit: async (event: Event) => {
         event.preventDefault();
         const ok = await attempt(slot, () =>
           api("POST", "/api/auth/reset", { token, password: password.value }),
@@ -253,7 +259,7 @@ export function resetPage(token) {
   mount(h("section", { class: "card auth" }, h("h1", {}, "Choose a new password"), form));
 }
 
-export async function verifyPage(token) {
+export async function verifyPage(token: string): Promise<void> {
   const slot = h("div");
   mount(h("section", { class: "card auth" }, h("h1", {}, "Confirming your email"), slot));
   const ok = await attempt(
@@ -265,8 +271,8 @@ export async function verifyPage(token) {
   slot.append(h("p", {}, link("/dashboard", "Continue")));
 }
 
-export async function loadMe() {
-  const me = await api("GET", "/api/me");
+export async function loadMe(): Promise<void> {
+  const me = (await api("GET", "/api/me")) as Me;
   state.user = me.user;
   state.orgs = me.orgs;
   state.mfaEnabled = me.mfaEnabled === true;

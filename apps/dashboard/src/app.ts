@@ -130,31 +130,33 @@ interface StaticPage {
   etag: string;
 }
 
-/** The screens (apps/dashboard/public), read once at start-up. Only these exact paths are served. */
+/** The screens (apps/dashboard/public and the compiled dist/web), read once at start-up. Only these exact paths are served. */
 function loadPages(): ReadonlyMap<string, StaticPage> {
   const pages = new Map<string, StaticPage>();
   const files: [string, string, string][] = [
-    ["/", "index.html", "text/html; charset=utf-8"],
-    ["/app.js", "app.js", "text/javascript; charset=utf-8"],
-    ["/style.css", "style.css", "text/css; charset=utf-8"],
-    ["/theme-init.js", "theme-init.js", "text/javascript; charset=utf-8"],
-    ["/paths.js", "paths.js", "text/javascript; charset=utf-8"],
+    ["/", "public/index.html", "text/html; charset=utf-8"],
+    ["/app.js", "public/app.js", "text/javascript; charset=utf-8"],
+    ["/style.css", "public/style.css", "text/css; charset=utf-8"],
+    ["/theme-init.js", "public/theme-init.js", "text/javascript; charset=utf-8"],
+    ["/paths.js", "public/paths.js", "text/javascript; charset=utf-8"],
   ];
-  // The screens' modules: every .js file found in public/app/ at start-up, served at /app/<name>.js.
-  // The list comes from the directory at start-up, never from the request, so no other path is reachable.
-  try {
-    const dir = new URL("../public/app/", import.meta.url);
-    for (const file of readdirSync(dir)) {
-      if (/^[a-z][a-z-]*\.js$/.test(file)) {
-        files.push([`/app/${file}`, `app/${file}`, "text/javascript; charset=utf-8"]);
+  // The screens' modules, served at /app/<name>.js. Those still written in JavaScript are in
+  // public/app/; those moved to TypeScript are compiled from web/src into dist/web/app/. Both lists
+  // come from the directories at start-up, never from the request, so no other path is reachable.
+  for (const from of ["public/app", "dist/web/app"]) {
+    try {
+      for (const file of readdirSync(new URL(`../${from}/`, import.meta.url))) {
+        if (/^[a-z][a-z-]*\.js$/.test(file)) {
+          files.push([`/app/${file}`, `${from}/${file}`, "text/javascript; charset=utf-8"]);
+        }
       }
+    } catch {
+      // no such directory: nothing extra to serve
     }
-  } catch {
-    // no modules directory: nothing extra to serve
   }
   for (const [path, file, type] of files) {
     try {
-      const body = readFileSync(new URL(`../public/${file}`, import.meta.url));
+      const body = readFileSync(new URL(`../${file}`, import.meta.url));
       const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 20)}"`;
       pages.set(path, { type, body, etag });
     } catch {
