@@ -5,6 +5,7 @@ All notable changes are documented here. Format: Keep a Changelog; versioning: S
 ## [Unreleased]
 
 ### Changed
+- Dashboard files carry an `ETag` and answer `If-None-Match` with a `304` and no body while unchanged, still with `no-cache` so a new release shows at once. `index.html` preloads every module so the browser fetches them in parallel instead of one import at a time. A test fails if a module is missing from the preload list.
 - The dashboard script is split from one 2,400-line `app.js` into a short entry file and small ES modules in `public/app/` (api, dom, layout, auth, guest, orgs, rules, and so on). No build step, no new dependency, and the strict content security policy is unchanged. The server serves the module files from a list read at startup. Behaviour is the same; a test now fails when a module passes 350 lines or uses a markup-parsing sink.
 
 ### Added

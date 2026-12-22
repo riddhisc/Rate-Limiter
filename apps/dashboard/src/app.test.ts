@@ -799,6 +799,30 @@ describe("the screens", () => {
     }
   });
 
+  it("lets browsers revalidate: an ETag, a 304 with no body when unchanged, and the strict headers on both", async () => {
+    const { base } = await start();
+    const first = await fetch(`${base}/app.js`);
+    const etag = first.headers.get("etag") ?? "";
+    expect(etag).toMatch(/^"[0-9a-f]{20}"$/);
+    expect(first.headers.get("cache-control")).toBe("no-cache");
+    const same = await fetch(`${base}/app.js`, { headers: { "if-none-match": etag } });
+    expect(same.status).toBe(304);
+    expect(await same.text()).toBe("");
+    expect(same.headers.get("content-security-policy")).toContain("script-src 'self'");
+    const other = await fetch(`${base}/app.js`, { headers: { "if-none-match": '"stale"' } });
+    expect(other.status).toBe(200);
+    // Each file has its own tag.
+    expect((await fetch(`${base}/style.css`)).headers.get("etag")).not.toBe(etag);
+  });
+
+  it("preloads every module the page imports, and each preloaded address exists", async () => {
+    const { base } = await start();
+    const html = await (await fetch(`${base}/`)).text();
+    const hrefs = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]);
+    for (const name of await moduleNames(base)) expect(hrefs).toContain(`/app/${name}`);
+    for (const href of hrefs) expect((await fetch(`${base}${href ?? ""}`)).status).toBe(200);
+  });
+
   it("carries the site's brand: title, icon, theme script served from its own origin, no inline code", async () => {
     const { base } = await start();
     const html = await (await fetch(`${base}/`)).text();
