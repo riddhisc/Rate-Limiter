@@ -110,9 +110,8 @@ export async function keysSection(base: string, canWrite: boolean): Promise<HTML
   const reload = (): void => {
     void router();
   };
-  // Missing outside a secure context (a self-hosted dashboard on plain http), whatever the types say.
-  const nav: { clipboard?: Clipboard } = navigator;
   const showSecret = (title: string, key: string): void => {
+    const copied = h("span", { class: "muted", role: "status" });
     secret.replaceChildren(
       notice("warn", [
         h("strong", {}, title),
@@ -121,7 +120,17 @@ export async function keysSection(base: string, canWrite: boolean): Promise<HTML
         h(
           "div",
           { class: "actions" },
-          button("Copy", () => nav.clipboard?.writeText(key)),
+          button("Copy", async () => {
+            // Refused by the browser, or no clipboard at all (plain http): say so, because the key
+            // cannot be shown again.
+            try {
+              await navigator.clipboard.writeText(key);
+              copied.textContent = " Copied.";
+            } catch {
+              copied.textContent = " Could not copy: select the key and copy it by hand.";
+            }
+          }),
+          copied,
         ),
       ]),
     );
