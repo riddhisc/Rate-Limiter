@@ -1,7 +1,6 @@
 // Organizations: the list, one organization, its members and its audit log.
 import { projectPath } from "/paths.js";
-import { ApiError, api } from "./api.js";
-import { loadMe } from "./auth.js";
+import { ApiError, api, loadMe } from "./api.js";
 import { attempt, button, crumbs, field, h, link, notice, slugify, table, when } from "./dom.js";
 import { mount } from "./layout.js";
 import { go, router } from "./router.js";

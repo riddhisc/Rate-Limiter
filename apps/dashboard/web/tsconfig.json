@@ -17,7 +17,11 @@
     "rootDir": "src",
     "outDir": "../dist/web",
     // /paths.js is served from public/ by its address; src/paths.d.ts describes it.
-    "paths": { "/paths.js": ["./src/paths.d.ts"] }
+    // /preact.js is built by Vite into dist/web/preact/preact.js; src/preact.d.ts describes it.
+    "paths": {
+      "/paths.js": ["./src/paths.d.ts"],
+      "/preact.js": ["./src/preact.d.ts"]
+    }
   },
   "include": ["src"]
 }

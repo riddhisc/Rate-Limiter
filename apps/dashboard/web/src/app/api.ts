@@ -2,7 +2,7 @@
 import { routeKind, signInPath } from "/paths.js";
 import { SITE_URL } from "./config.js";
 import { go } from "./router.js";
-import { state } from "./state.js";
+import { state, type Me } from "./state.js";
 
 /** What a visitor reads when the server refuses a write because of where it came from. No configuration is shown. */
 const NOT_VERIFIED_MESSAGE = `This request could not be verified. Reload the page, or start from ${SITE_URL.replace(/\/$/, "")}.`;
@@ -72,4 +72,11 @@ export async function api(
     throw new ApiError(res.status, data as ErrorBody | null);
   }
   return data;
+}
+
+export async function loadMe(): Promise<void> {
+  const me = (await api("GET", "/api/me")) as Me;
+  state.user = me.user;
+  state.orgs = me.orgs;
+  state.mfaEnabled = me.mfaEnabled === true;
 }

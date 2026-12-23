@@ -1,6 +1,5 @@
 // The security screen: password, authenticator app and recovery codes.
-import { api } from "./api.js";
-import { loadMe } from "./auth.js";
+import { api, loadMe } from "./api.js";
 import { attempt, button, field, h, link, notice } from "./dom.js";
 import { mount } from "./layout.js";
 import { state } from "./state.js";

@@ -1,7 +1,6 @@
 // Guest sessions (ADR-022) and the screens that offer them.
 import { projectPath } from "/paths.js";
-import { ApiError, api } from "./api.js";
-import { loadMe } from "./auth.js";
+import { ApiError, api, loadMe } from "./api.js";
 import { SITE_URL } from "./config.js";
 import { external, h, link, minutesText, notice } from "./dom.js";
 import { mount } from "./layout.js";

@@ -1,7 +1,7 @@
 // Opening screens, page titles, and choosing which screen a path shows.
 import { legacyHashToPath, routeKind, safeReturnTo, signInPath, tokenFromHash } from "/paths.js";
+import { authPage, forgotPage, resetPage, verifyPage } from "/preact.js";
 import { ApiError, api } from "./api.js";
-import { authPage, forgotPage, resetPage, verifyPage } from "./auth.js";
 import { errorNotice, h, link } from "./dom.js";
 import { demoIsOn, tryPage, welcomePage } from "./guest.js";
 import { currentProject, loadProjects, mount, where } from "./layout.js";
@@ -123,7 +123,7 @@ export async function router(): Promise<void> {
         return;
       }
       if (path === "/verify-email") {
-        await verifyPage(takeFragmentToken());
+        verifyPage(takeFragmentToken());
         return;
       }
       const user = await sessionOrNull();
