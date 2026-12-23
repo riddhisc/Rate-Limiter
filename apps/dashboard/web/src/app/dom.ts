@@ -1,30 +1,38 @@
 // Small helpers that build elements. Text always goes in as text nodes, never as markup.
 import { ApiError } from "./api.js";
 
-export function h(tag, props = {}, ...kids) {
+/** Anything that can go inside an element. Nested lists are flattened; null, undefined and false are left out. */
+export type Child = Node | string | null | undefined | false | Child[];
+
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Record<string, unknown> = {},
+  ...kids: Child[]
+): HTMLElementTagNameMap[K] {
   const el = document.createElement(tag);
   for (const [key, value] of Object.entries(props)) {
     if (value === false || value === null || value === undefined) continue;
-    if (key.startsWith("on")) el.addEventListener(key.slice(2), value);
-    else if (key === "class") el.className = value;
-    else if (key in el) el[key] = value;
-    else el.setAttribute(key, String(value));
+    if (key.startsWith("on")) el.addEventListener(key.slice(2), value as EventListener);
+    else if (key === "class") el.className = value as string;
+    else if (key in el) Object.assign(el, { [key]: value });
+    else el.setAttribute(key, value as string); // the browser turns numbers into text itself
   }
-  for (const kid of kids.flat(Infinity)) {
+  // Callers without types could still pass a number, so anything that is not a node becomes text.
+  for (const kid of (kids as unknown[]).flat(Infinity)) {
     if (kid === null || kid === undefined || kid === false) continue;
-    el.append(typeof kid === "object" ? kid : document.createTextNode(String(kid)));
+    el.append(typeof kid === "object" ? (kid as Node) : document.createTextNode(kid as string));
   }
   return el;
 }
 
-export const link = (href, text) => h("a", { href }, text);
+export const link = (href: string, text: string): HTMLAnchorElement => h("a", { href }, text);
 
-export const button = (text, onclick, cls = "") =>
+export const button = (text: string, onclick: () => unknown, cls = ""): HTMLButtonElement =>
   h("button", { type: "button", class: cls, onclick }, text);
 
-export const when = (ms) => new Date(ms).toLocaleString();
+export const when = (ms: number): string => new Date(ms).toLocaleString();
 
-export function notice(kind, content) {
+export function notice(kind: "ok" | "warn" | "error", content: Child): HTMLDivElement {
   return h(
     "div",
     { class: `notice ${kind}`, role: kind === "error" ? "alert" : "status" },
@@ -32,10 +40,10 @@ export function notice(kind, content) {
   );
 }
 
-export function errorNotice(error) {
+export function errorNotice(error: unknown): HTMLDivElement {
   if (!(error instanceof ApiError))
     return notice("error", error instanceof Error ? error.message : "Something went wrong");
-  const parts = [error.message];
+  const parts: Child[] = [error.message];
   if (error.issues.length > 0)
     parts.push(
       h(
@@ -48,7 +56,11 @@ export function errorNotice(error) {
 }
 
 /** Runs an action, showing its error (or a success note) in `slot`. */
-export async function attempt(slot, action, success) {
+export async function attempt<T>(
+  slot: HTMLElement,
+  action: () => Promise<T>,
+  success?: string,
+): Promise<T | undefined> {
   slot.replaceChildren();
   try {
     const result = await action();
@@ -61,7 +73,7 @@ export async function attempt(slot, action, success) {
 }
 
 /** A password box with a Show/Hide button, so a typo can be seen and fixed. */
-function withReveal(input) {
+function withReveal(input: HTMLInputElement): HTMLDivElement {
   const toggle = h("button", { type: "button", class: "reveal", "aria-pressed": "false" }, "Show");
   toggle.addEventListener("click", () => {
     const show = input.type === "password";
@@ -72,19 +84,20 @@ function withReveal(input) {
   return h("div", { class: "pw" }, input, toggle);
 }
 
-export function field(label, input, hint) {
+export function field(label: string, input: HTMLElement, hint?: string): HTMLDivElement {
   return h(
     "div",
     {},
     h("label", {}, label, hint ? h("span", { class: "hint" }, ` ${hint}`) : null),
-    input.type === "password" ? withReveal(input) : input,
+    input instanceof HTMLInputElement && input.type === "password" ? withReveal(input) : input,
   );
 }
 
-export const external = (href, text) => h("a", { href, target: "_blank", rel: "noopener" }, text);
+export const external = (href: string, text: string): HTMLAnchorElement =>
+  h("a", { href, target: "_blank", rel: "noopener" }, text);
 
 /** "47 minutes", "3 minutes", "under a minute": how long a guest session has left. */
-export function timeLeft(expiresAt) {
+export function timeLeft(expiresAt: number): string {
   const minutes = Math.ceil((expiresAt - Date.now()) / 60000);
   if (minutes <= 0) return "ended";
   if (minutes === 1) return "under a minute left";
@@ -94,7 +107,7 @@ export function timeLeft(expiresAt) {
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** A small icon built with DOM calls (no markup parsing). */
-export function icon(className, paths, fill) {
+export function icon(className: string, paths: string[], fill?: string): SVGSVGElement {
   const svg = document.createElementNS(SVG_NS, "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("fill", fill ?? "none");
@@ -112,7 +125,7 @@ export function icon(className, paths, fill) {
   return svg;
 }
 
-export function setTheme(next) {
+export function setTheme(next: string): void {
   document.documentElement.setAttribute("data-theme", next);
   try {
     localStorage.setItem("gk-theme", next);
@@ -121,7 +134,7 @@ export function setTheme(next) {
   }
 }
 
-export function crumbs(...items) {
+export function crumbs(...items: Child[]): HTMLDivElement {
   return h(
     "div",
     { class: "crumbs" },
@@ -129,7 +142,7 @@ export function crumbs(...items) {
   );
 }
 
-export function table(headers, rows, emptyText) {
+export function table(headers: string[], rows: Child[][], emptyText: string): HTMLElement {
   if (rows.length === 0) return h("p", { class: "empty" }, emptyText);
   return h(
     "table",
@@ -157,14 +170,14 @@ export function table(headers, rows, emptyText) {
   );
 }
 
-export const slugify = (s) =>
+export const slugify = (s: string): string =>
   s
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 60);
 
-export const minutesText = (minutes) =>
+export const minutesText = (minutes: number): string =>
   minutes === 60
     ? "one hour"
     : minutes % 60 === 0

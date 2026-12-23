@@ -3,7 +3,39 @@ import { api } from "./api.js";
 import { attempt, button, field, h, notice, table } from "./dom.js";
 import { router } from "./router.js";
 
-export const PRESETS = {
+export interface Penalty {
+  challengeAfter: number;
+  banAfter: number;
+  decayMs: number;
+  banLadderMs: number[];
+}
+
+/** A rule as the server stores it. Fields the editor has no box for are sent back unchanged. */
+export interface RuleSpec {
+  id: string;
+  routes: string[];
+  methods?: string[];
+  algorithm: string;
+  limit: number;
+  windowMs: number;
+  burst?: number;
+  monthlyQuota?: number;
+  leaseTtlMs?: number;
+  mode: string;
+  penalty?: Penalty;
+}
+
+export interface Rule {
+  key: string;
+  version: number;
+  spec: RuleSpec;
+}
+
+interface Simulation {
+  summary: { total: number; allowed: number; blocked: number; firstBlockAtMs: number | null };
+}
+
+export const PRESETS: { none: undefined; repeat: Penalty } = {
   none: undefined,
   repeat: {
     challengeAfter: 2,
@@ -13,13 +45,13 @@ export const PRESETS = {
   },
 };
 
-export const describeRule = (r) =>
+export const describeRule = (r: RuleSpec): string =>
   `${String(r.limit)} per ${String(r.windowMs / 1000)}s${r.burst ? `, burst ${String(r.burst)}` : ""}`;
 
-export async function rulesSection(base, canWrite) {
-  const { rules } = await api("GET", `${base}/rules`);
+export async function rulesSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const { rules } = (await api("GET", `${base}/rules`)) as { rules: Rule[] };
   const editor = h("div");
-  const open = (rule) => {
+  const open = (rule: Rule | null): void => {
     editor.replaceChildren(ruleEditor(base, rule));
     editor.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
@@ -35,7 +67,15 @@ export async function rulesSection(base, canWrite) {
         `${r.spec.algorithm.replaceAll("_", " ")}: ${describeRule(r.spec)}`,
         r.spec.mode === "dry_run" ? h("span", { class: "pill" }, "trial") : "enforcing",
         String(r.version),
-        canWrite ? button(canWrite ? "Edit" : "View", () => open(r), "link") : null,
+        canWrite
+          ? button(
+              "Edit",
+              () => {
+                open(r);
+              },
+              "link",
+            )
+          : null,
       ]),
       "No rules yet. Without a rule nothing is limited.",
     ),
@@ -43,14 +83,20 @@ export async function rulesSection(base, canWrite) {
       ? h(
           "div",
           { class: "actions" },
-          button("New rule", () => open(null), "primary"),
+          button(
+            "New rule",
+            () => {
+              open(null);
+            },
+            "primary",
+          ),
         )
       : null,
     editor,
   );
 }
 
-function ruleEditor(base, existing) {
+function ruleEditor(base: string, existing: Rule | null): HTMLElement {
   const spec = existing?.spec;
   const slot = h("div");
   const result = h("div");
@@ -111,9 +157,9 @@ function ruleEditor(base, existing) {
     ["attack", "steady", "burst"].map((p) => h("option", { value: p }, p)),
   );
 
-  const build = () => {
-    const out = {
-      ...(spec ?? {}),
+  const build = (): RuleSpec => {
+    const out: RuleSpec = {
+      ...spec,
       id: id.value.trim(),
       routes: routes.value
         .split("\n")
@@ -133,21 +179,22 @@ function ruleEditor(base, existing) {
     else delete out.methods;
     if (quota.value !== "") out.monthlyQuota = Number(quota.value);
     else delete out.monthlyQuota;
-    if (!spec && PRESETS[preset.value]) out.penalty = PRESETS[preset.value];
+    if (!spec && preset.value === "repeat") out.penalty = PRESETS.repeat;
     return out;
   };
 
-  const test = async () => {
+  const test = async (): Promise<void> => {
     result.replaceChildren();
-    const out = await attempt(slot, () =>
-      api("POST", `${base}/simulate`, {
+    const out = await attempt(slot, async () => {
+      const body = {
         rule: build(),
         pattern: pattern.value,
         subjects: 3,
         ratePerSecond: 1,
         durationMs: 60000,
-      }),
-    );
+      };
+      return (await api("POST", `${base}/simulate`, body)) as Simulation;
+    });
     if (!out) return;
     const s = out.summary;
     result.replaceChildren(
@@ -158,7 +205,7 @@ function ruleEditor(base, existing) {
     );
   };
 
-  const save = async () => {
+  const save = async (): Promise<void> => {
     result.replaceChildren();
     const rule = build();
     const out = await attempt(
@@ -171,13 +218,17 @@ function ruleEditor(base, existing) {
           : api("POST", `${base}/rules`, rule),
       "Saved. The change reaches the API within seconds.",
     );
-    if (out) setTimeout(() => router(), 800);
+    if (out) {
+      setTimeout(() => {
+        void router();
+      }, 800);
+    }
   };
 
   return h(
     "div",
     { class: "card" },
-    h("h2", {}, existing ? `Edit rule ${spec.id}` : "New rule"),
+    h("h2", {}, existing ? `Edit rule ${existing.spec.id}` : "New rule"),
     h("div", { class: "row" }, field("Name", id), field("Algorithm", algorithm)),
     field("Routes", routes, "(one per line; * at the end matches everything below)"),
     h("div", { class: "row" }, field("Methods", methods, "(comma separated)"), field("Mode", mode)),

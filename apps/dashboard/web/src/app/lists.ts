@@ -2,21 +2,27 @@
 import { api } from "./api.js";
 import { attempt, button, field, h } from "./dom.js";
 
-const toLines = (entries) => entries.map((e) => `${e.type} ${e.value}`).join("\n");
+/** `type` is not checked here: the server refuses the ones it does not know, naming the line. */
+interface Entry {
+  type: string;
+  value: string;
+}
 
-function fromLines(text) {
+const toLines = (entries: Entry[]): string => entries.map((e) => `${e.type} ${e.value}`).join("\n");
+
+function fromLines(text: string): Entry[] {
   return text
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
     .map((line) => {
-      const [type, ...rest] = line.split(/\s+/);
+      const [type = "", ...rest] = line.split(/\s+/);
       return { type, value: rest.join(" ") };
     });
 }
 
-export async function listsSection(base, canWrite) {
-  const lists = await api("GET", `${base}/lists`);
+export async function listsSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const lists = (await api("GET", `${base}/lists`)) as { allowlist: Entry[]; denylist: Entry[] };
   const slot = h("div");
   const allow = h("textarea", {
     value: toLines(lists.allowlist),

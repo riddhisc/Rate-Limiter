@@ -1,9 +1,28 @@
 // Project settings and API keys.
 import { api } from "./api.js";
 import { attempt, button, field, h, notice, table, when } from "./dom.js";
+import type { OrgProject } from "./orgs.js";
 import { go, router } from "./router.js";
 
-export function settingsSection(orgId, project, role, base) {
+interface ApiKey {
+  id: string;
+  prefix: string;
+  label: string;
+  status: string;
+  rotatingUntil?: number;
+}
+
+/** A new key: the only time the server sends the secret itself. */
+interface IssuedKey {
+  key: string;
+}
+
+export function settingsSection(
+  orgId: string,
+  project: OrgProject,
+  role: string,
+  base: string,
+): HTMLElement {
   const slot = h("div");
   const name = h("input", { value: project.name, disabled: role === "viewer" });
   const failMode = h(
@@ -83,13 +102,16 @@ export function settingsSection(orgId, project, role, base) {
   );
 }
 
-export async function keysSection(base, canWrite) {
-  const { keys } = await api("GET", `${base}/keys`);
+export async function keysSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const { keys } = (await api("GET", `${base}/keys`)) as { keys: ApiKey[] };
   const slot = h("div");
   const secret = h("div");
   const label = h("input", { placeholder: "for example: production" });
-  const reload = () => router();
-  const showSecret = (title, key) => {
+  const reload = (): void => {
+    void router();
+  };
+  const showSecret = (title: string, key: string): void => {
+    const copied = h("span", { class: "muted", role: "status" });
     secret.replaceChildren(
       notice("warn", [
         h("strong", {}, title),
@@ -98,7 +120,17 @@ export async function keysSection(base, canWrite) {
         h(
           "div",
           { class: "actions" },
-          button("Copy", () => navigator.clipboard?.writeText(key)),
+          button("Copy", async () => {
+            // Refused by the browser, or no clipboard at all (plain http): say so, because the key
+            // cannot be shown again.
+            try {
+              await navigator.clipboard.writeText(key);
+              copied.textContent = " Copied.";
+            } catch {
+              copied.textContent = " Could not copy: select the key and copy it by hand.";
+            }
+          }),
+          copied,
         ),
       ]),
     );
@@ -123,7 +155,10 @@ export async function keysSection(base, canWrite) {
               button(
                 "Rotate",
                 async () => {
-                  const out = await attempt(slot, () => api("POST", `${base}/keys/${k.id}/rotate`));
+                  const out = await attempt(slot, async () => {
+                    const path = `${base}/keys/${k.id}/rotate`;
+                    return (await api("POST", path)) as IssuedKey & { oldKeyValidUntil: number };
+                  });
                   if (out) {
                     showSecret("New key", out.key);
                     slot.append(
@@ -162,9 +197,10 @@ export async function keysSection(base, canWrite) {
             button(
               "Create key",
               async () => {
-                const out = await attempt(slot, () =>
-                  api("POST", `${base}/keys`, { label: label.value, scopes: ["check"] }),
-                );
+                const out = await attempt(slot, async () => {
+                  const body = { label: label.value, scopes: ["check"] };
+                  return (await api("POST", `${base}/keys`, body)) as IssuedKey;
+                });
                 if (out) {
                   showSecret("Your new key", out.key);
                   label.value = "";

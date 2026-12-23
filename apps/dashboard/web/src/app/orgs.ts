@@ -14,6 +14,8 @@ export interface OrgProject {
   name: string;
   slug: string;
   failMode: "open" | "closed";
+  trustedProxyDepth: number;
+  configVersion: number;
 }
 
 interface Member {

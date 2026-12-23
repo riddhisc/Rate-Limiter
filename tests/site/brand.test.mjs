@@ -7,12 +7,12 @@ import { readFileSync, readdirSync } from "node:fs";
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const siteIndex = read("site/index.html");
 const siteCss = read("site/assets/style.css");
-/** The dashboard script: app.js plus every module in public/app/, as one string. */
+/** The dashboard script: app.js plus every module's source in web/src/app/, as one string. */
 function readDashboardScript() {
-  const dir = new URL("../../apps/dashboard/public/", import.meta.url);
-  const parts = [readFileSync(new URL("app.js", dir), "utf8")];
-  for (const file of readdirSync(new URL("app/", dir)).sort())
-    if (file.endsWith(".js")) parts.push(readFileSync(new URL(`app/${file}`, dir), "utf8"));
+  const dir = new URL("../../apps/dashboard/web/src/app/", import.meta.url);
+  const parts = [read("apps/dashboard/public/app.js")];
+  for (const file of readdirSync(dir).sort())
+    if (file.endsWith(".ts")) parts.push(readFileSync(new URL(file, dir), "utf8"));
   return parts.join("\n");
 }
 const dashJs = readDashboardScript();
@@ -52,7 +52,7 @@ test("the dashboard header is an app header: it does not repeat the site menu", 
   assert.equal(labels.length, 8);
   assert.doesNotMatch(dashJs, /const NAV = \[/);
   // None of the site's own menu entries is drawn in the app header, and "Dashboard" is not highlighted.
-  const header = /function appHeader\(\) \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
+  const header = /function appHeader\(\): HTMLElement \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
   assert.ok(header.length > 500, "appHeader not found");
   for (const label of ["Live demo", "Attack lab", "Simulator", "Replay", "Architecture", "Use it"])
     assert.ok(!header.includes(`"${label}"`), label);
@@ -60,7 +60,7 @@ test("the dashboard header is an app header: it does not repeat the site menu", 
 });
 
 test("signed out, the app header has the logo to the site, Docs, Sign in and Create account", () => {
-  const header = /function appHeader\(\) \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
+  const header = /function appHeader\(\): HTMLElement \{[\s\S]*?\n\}\n/.exec(dashJs)?.[0] ?? "";
   assert.match(header, /href: signedIn \? "\/dashboard" : SITE_URL/);
   assert.match(header, /\$\{SITE_URL\}api-docs\.html[^]*?"Docs"/);
   assert.ok(!header.includes("Back to site"), "the logo already goes to the site");

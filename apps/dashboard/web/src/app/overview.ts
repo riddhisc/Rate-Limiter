@@ -8,14 +8,9 @@ import { mount } from "./layout.js";
 import { listsSection } from "./lists.js";
 import { auditSection, membersSection, roleIn, type AuditEntry, type OrgProject } from "./orgs.js";
 import { go } from "./router.js";
-import { describeRule, rulesSection, type RuleSpec } from "./rules.js";
+import { describeRule, rulesSection, type Rule } from "./rules.js";
 import { keysSection, settingsSection } from "./settings.js";
 import { signedIn, state, type Org } from "./state.js";
-
-interface Rule {
-  key: string;
-  spec: RuleSpec;
-}
 
 interface ApiKey {
   prefix: string;
