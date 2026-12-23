@@ -191,7 +191,9 @@ function appHeader(): HTMLElement {
   const links = h("nav", { class: "links", id: "navLinks", "aria-label": "Main" });
   if (signedIn) {
     const here = location.pathname;
-    links.append(switcher() as Node);
+    // append() would write a null out as the word "null", and there is no switcher without a project
+    const projects = switcher();
+    if (projects !== null) links.append(projects);
     for (const [label, href] of sectionLinks()) {
       const current = href === here || (here === "/dashboard" && label === "Overview");
       links.append(h("a", { href, ...(current ? { "aria-current": "page" } : {}) }, label));
