@@ -93,7 +93,6 @@ jobs:
             test -f dist/web/app/state.js
             test -f dist/web/app/api.js
             test -f dist/web/app/router.js
-            test -f dist/web/app/orgs.js
             test -f dist/web/app/overview.js
             test -f dist/web/app/settings.js
             test -f dist/web/app/rules.js

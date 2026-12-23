@@ -1,7 +1,6 @@
 // Project settings and API keys.
-import { api } from "./api.js";
+import { api, type OrgProject } from "./api.js";
 import { attempt, button, field, h, notice, table, when } from "./dom.js";
-import type { OrgProject } from "./orgs.js";
 import { go, router } from "./router.js";
 
 interface ApiKey {

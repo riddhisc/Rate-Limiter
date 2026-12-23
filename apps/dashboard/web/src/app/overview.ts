@@ -1,11 +1,11 @@
 // A project's overview page and its activity card.
 import { projectPath } from "/paths.js";
-import { api, loadMe } from "./api.js";
+import { auditSection, membersSection } from "/preact.js";
+import { api, loadMe, roleIn, type AuditEntry, type OrgProject } from "./api.js";
 import { API_URL } from "./config.js";
 import { button, crumbs, h, link, notice, table, when } from "./dom.js";
 import { mount } from "./layout.js";
 import { listsSection } from "./lists.js";
-import { auditSection, membersSection, roleIn, type AuditEntry, type OrgProject } from "./orgs.js";
 import { go } from "./router.js";
 import { describeRule, rulesSection, type Rule } from "./rules.js";
 import { keysSection, settingsSection } from "./settings.js";

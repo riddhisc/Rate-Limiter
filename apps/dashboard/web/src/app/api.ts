@@ -2,7 +2,7 @@
 import { routeKind, signInPath } from "/paths.js";
 import { SITE_URL } from "./config.js";
 import { go } from "./router.js";
-import { state, type Me } from "./state.js";
+import { signedIn, state, type Me } from "./state.js";
 
 /** What a visitor reads when the server refuses a write because of where it came from. No configuration is shown. */
 const NOT_VERIFIED_MESSAGE = `This request could not be verified. Reload the page, or start from ${SITE_URL.replace(/\/$/, "")}.`;
@@ -79,4 +79,41 @@ export async function loadMe(): Promise<void> {
   state.user = me.user;
   state.orgs = me.orgs;
   state.mfaEnabled = me.mfaEnabled === true;
+}
+
+/** A project as the API lists it under an organization. */
+export interface OrgProject {
+  id: string;
+  name: string;
+  slug: string;
+  failMode: "open" | "closed";
+  trustedProxyDepth: number;
+  configVersion: number;
+}
+
+export interface Member {
+  userId: string;
+  role: string;
+}
+
+export interface AuditEntry {
+  at: number;
+  actorId: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+}
+
+export async function roleIn(orgId: string): Promise<string> {
+  const known = state.roles.get(orgId);
+  if (known !== undefined) return known;
+  let role = "viewer";
+  try {
+    const { members } = (await api("GET", `/api/orgs/${orgId}/members`)) as { members: Member[] };
+    role = members.find((m) => m.userId === signedIn().id)?.role ?? "viewer";
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 403) throw error;
+  }
+  state.roles.set(orgId, role);
+  return role;
 }
