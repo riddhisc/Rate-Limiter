@@ -15,16 +15,12 @@ export function h<K extends keyof HTMLElementTagNameMap>(
     if (key.startsWith("on")) el.addEventListener(key.slice(2), value as EventListener);
     else if (key === "class") el.className = value as string;
     else if (key in el) Object.assign(el, { [key]: value });
-    else el.setAttribute(key, String(value as string | number | boolean));
+    else el.setAttribute(key, value as string); // the browser turns numbers into text itself
   }
   // Callers without types could still pass a number, so anything that is not a node becomes text.
   for (const kid of (kids as unknown[]).flat(Infinity)) {
     if (kid === null || kid === undefined || kid === false) continue;
-    el.append(
-      typeof kid === "object"
-        ? (kid as Node)
-        : document.createTextNode(String(kid as string | number | boolean)),
-    );
+    el.append(typeof kid === "object" ? (kid as Node) : document.createTextNode(kid as string));
   }
   return el;
 }
