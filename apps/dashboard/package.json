@@ -10,11 +10,12 @@
     "data"
   ],
   "scripts": {
-    "dev": "tsc -p web/tsconfig.json && tsx watch src/main.ts",
-    "build": "tsc -p tsconfig.build.json && tsc -p web/tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json",
-    "test": "tsc -p web/tsconfig.json && vitest run",
-    "dev:memory": "tsc -p web/tsconfig.json && tsx src/dev.ts"
+    "build:web": "node --input-type=module -e \"import { rmSync } from 'node:fs'; rmSync('dist/web', { recursive: true, force: true });\" && tsc -p web/tsconfig.json && vite build --config vite.config.mjs",
+    "dev": "pnpm run build:web && tsx watch src/main.ts",
+    "build": "tsc -p tsconfig.build.json && pnpm run build:web",
+    "typecheck": "tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p web/preact/tsconfig.json",
+    "test": "pnpm run build:web && vitest run",
+    "dev:memory": "pnpm run build:web && tsx src/dev.ts"
   },
   "dependencies": {
     "@gatekeeper/control-plane": "workspace:*",
@@ -23,10 +24,13 @@
     "pg": "^8.23.1"
   },
   "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
     "@types/node": "^22.10.2",
     "@types/pg": "^8.23.1",
+    "preact": "^11.3.0",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
+    "vite": "^8.4.5",
     "vitest": "^2.1.8"
   }
 }

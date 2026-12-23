@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call */
+import { readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
@@ -836,6 +837,64 @@ describe("the screens", () => {
     expect(init.status).toBe(200);
     expect(init.headers.get("content-type")).toContain("javascript");
     expect(init.headers.get("content-security-policy")).toContain("script-src 'self'");
+  });
+
+  it("serves the Preact bundle at a fixed exact path with strict headers, ETag/304, and clean output", async () => {
+    const outDir = new URL("../dist/web/preact/", import.meta.url);
+    expect(readdirSync(outDir).sort()).toEqual(["preact.js"]);
+
+    const { base } = await start();
+    const res = await fetch(`${base}/preact.js`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("javascript");
+    expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+    expect(res.headers.get("content-security-policy")).not.toContain("unsafe-inline");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("cache-control")).toBe("no-cache");
+    const etag = res.headers.get("etag") ?? "";
+    expect(etag).toMatch(/^"[0-9a-f]{20}"$/);
+    const same = await fetch(`${base}/preact.js`, { headers: { "if-none-match": etag } });
+    expect(same.status).toBe(304);
+    expect(await same.text()).toBe("");
+    expect((await fetch(`${base}/preact/preact.js`)).status).toBe(404);
+
+    // Our Preact source must stay free of markup-parsing sinks and dangerous APIs.
+    const srcDir = new URL("../web/preact/src/", import.meta.url);
+    const sources: string[] = [];
+    const walk = (dir: URL): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const next = new URL(`${entry.name}${entry.isDirectory() ? "/" : ""}`, dir);
+        if (entry.isDirectory()) walk(next);
+        else if (/\.(?:ts|tsx)$/.test(entry.name)) sources.push(readFileSync(next, "utf8"));
+      }
+    };
+    walk(srcDir);
+    const preactSource = sources.join("\n");
+    for (const sink of [
+      "innerHTML",
+      "outerHTML",
+      "insertAdjacentHTML",
+      "document.write",
+      "dangerouslySetInnerHTML",
+      "eval(",
+      "new Function",
+      "javascript:",
+      "srcdoc",
+    ]) {
+      expect(preactSource).not.toContain(sink);
+    }
+    expect(preactSource).not.toMatch(/setAttribute\(\s*["']on/);
+
+    // Preact's own runtime references innerHTML and dangerouslySetInnerHTML, so only check the
+    // built bundle for dynamic code execution, document.write, and unexpected external URLs.
+    const bundle = await res.text();
+    for (const sink of ["eval(", "new Function", "document.write"]) {
+      expect(bundle).not.toContain(sink);
+    }
+    const urls = [...bundle.matchAll(/https?:\/\/[^\s"'`)<>]+/g)].map((m) => m[0]);
+    for (const url of urls) {
+      expect(url.startsWith("http://www.w3.org/")).toBe(true);
+    }
   });
 
   it("has the two-step screens, built without any markup-parsing sink", async () => {

@@ -139,6 +139,7 @@ function loadPages(): ReadonlyMap<string, StaticPage> {
     ["/style.css", "public/style.css", "text/css; charset=utf-8"],
     ["/theme-init.js", "public/theme-init.js", "text/javascript; charset=utf-8"],
     ["/paths.js", "public/paths.js", "text/javascript; charset=utf-8"],
+    ["/preact.js", "dist/web/preact/preact.js", "text/javascript; charset=utf-8"],
   ];
   // The screens' modules, served at /app/<name>.js, compiled from web/src/app/ into dist/web/app/.
   // The list comes from the directory at start-up, never from the request, so no other path is
