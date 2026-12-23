@@ -140,19 +140,17 @@ function loadPages(): ReadonlyMap<string, StaticPage> {
     ["/theme-init.js", "public/theme-init.js", "text/javascript; charset=utf-8"],
     ["/paths.js", "public/paths.js", "text/javascript; charset=utf-8"],
   ];
-  // The screens' modules, served at /app/<name>.js. Those still written in JavaScript are in
-  // public/app/; those moved to TypeScript are compiled from web/src into dist/web/app/. Both lists
-  // come from the directories at start-up, never from the request, so no other path is reachable.
-  for (const from of ["public/app", "dist/web/app"]) {
-    try {
-      for (const file of readdirSync(new URL(`../${from}/`, import.meta.url))) {
-        if (/^[a-z][a-z-]*\.js$/.test(file)) {
-          files.push([`/app/${file}`, `${from}/${file}`, "text/javascript; charset=utf-8"]);
-        }
+  // The screens' modules, served at /app/<name>.js, compiled from web/src/app/ into dist/web/app/.
+  // The list comes from the directory at start-up, never from the request, so no other path is
+  // reachable.
+  try {
+    for (const file of readdirSync(new URL("../dist/web/app/", import.meta.url))) {
+      if (/^[a-z][a-z-]*\.js$/.test(file)) {
+        files.push([`/app/${file}`, `dist/web/app/${file}`, "text/javascript; charset=utf-8"]);
       }
-    } catch {
-      // no such directory: nothing extra to serve
     }
+  } catch {
+    // not built yet: the API still works
   }
   for (const [path, file, type] of files) {
     try {

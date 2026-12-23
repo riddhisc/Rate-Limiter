@@ -2,12 +2,19 @@
 import { projectPath } from "/paths.js";
 import { api } from "./api.js";
 import { SITE_URL } from "./config.js";
-import { button, h, icon, link, setTheme, timeLeft } from "./dom.js";
+import { button, h, icon, link, setTheme, timeLeft, type Child } from "./dom.js";
 import { go } from "./router.js";
-import { root, state, ui } from "./state.js";
+import { root, signedIn as currentUser, state, ui, type Project } from "./state.js";
+
+/** Which organization, project and screen an address names; "" where it names none. */
+export interface Place {
+  org: string;
+  project: string;
+  section: string;
+}
 
 /** The banner every guest screen carries, with a live countdown and the way to a real account. */
-function guestBanner() {
+function guestBanner(): HTMLDivElement | null {
   if (!state.user?.guest) return null;
   const left = h("b", {}, timeLeft(state.user.guest.expiresAt));
   ui.guestTimer = setInterval(() => {
@@ -29,7 +36,7 @@ function guestBanner() {
 }
 
 /** Where the person is: which organization and project the address names, and which screen. */
-export function where(pathname = location.pathname) {
+export function where(pathname = location.pathname): Place {
   const parts = pathname.split("/").filter(Boolean);
   const org = parts[0] === "orgs" ? (parts[1] ?? "") : "";
   const project = org !== "" && parts[2] === "projects" ? (parts[3] ?? "") : "";
@@ -38,11 +45,13 @@ export function where(pathname = location.pathname) {
 }
 
 /** Every project of every organization the person belongs to, for the switcher. */
-export async function loadProjects() {
+export async function loadProjects(): Promise<void> {
   const lists = await Promise.all(
     state.orgs.slice(0, 10).map(async (org) => {
       try {
-        const { projects } = await api("GET", `/api/orgs/${org.id}/projects`);
+        const { projects } = (await api("GET", `/api/orgs/${org.id}/projects`)) as {
+          projects: { id: string; name: string }[];
+        };
         return projects.map((p) => ({ orgId: org.id, orgName: org.name, id: p.id, name: p.name }));
       } catch {
         return []; // an organization the person cannot list projects for simply adds none
@@ -55,7 +64,7 @@ export async function loadProjects() {
 const REMEMBER_KEY = "gk-project";
 
 /** The project the header's links point at: the one in the address, else the last one used, else the first. */
-export function currentProject() {
+export function currentProject(): Project | undefined {
   const here = where();
   let pick = state.projects.find((p) => p.orgId === here.org && p.id === here.project);
   if (pick === undefined) {
@@ -77,11 +86,11 @@ export function currentProject() {
 }
 
 /** The section links of the signed-in header: label, address and the screen name used for the current-page mark. */
-function sectionLinks() {
+function sectionLinks(): [string, string][] {
   const pick = currentProject();
   const org = pick?.orgId ?? state.orgs[0]?.id;
-  const guest = state.user.guest !== undefined;
-  const items = [
+  const guest = currentUser().guest !== undefined;
+  const items: [string, string][] = [
     ["Overview", pick === undefined ? "/dashboard" : projectPath(pick.orgId, pick.id)],
   ];
   if (pick !== undefined) {
@@ -99,20 +108,21 @@ function sectionLinks() {
   return items;
 }
 
-function switcher() {
+function switcher(): HTMLDivElement | null {
   if (state.projects.length === 0) return null;
   const pick = currentProject();
   const select = h("select", { id: "projectSwitch", "aria-label": "Switch project" });
-  const orgs = new Map();
+  const orgs = new Map<string, Project[]>();
   for (const p of state.projects) {
-    if (!orgs.has(p.orgId)) orgs.set(p.orgId, []);
-    orgs.get(p.orgId).push(p);
+    const list = orgs.get(p.orgId);
+    if (list === undefined) orgs.set(p.orgId, [p]);
+    else list.push(p);
   }
   for (const [orgId, list] of orgs) {
     select.append(
       h(
         "optgroup",
-        { label: list[0].orgName },
+        { label: list[0]?.orgName },
         list.map((p) => {
           const option = h("option", { value: `${orgId}/${p.id}` }, p.name);
           option.selected = p === pick;
@@ -122,7 +132,8 @@ function switcher() {
     );
   }
   select.addEventListener("change", () => {
-    const [orgId, projectId] = select.value.split("/");
+    // every option's value is "<organization>/<project>"
+    const [orgId = "", projectId = ""] = select.value.split("/");
     const section = where().project === "" ? "" : where().section;
     go(projectPath(orgId, projectId, ["rules", "keys", "lists"].includes(section) ? section : ""));
   });
@@ -130,9 +141,9 @@ function switcher() {
 }
 
 /** The account menu: who is signed in, account security and sign out. A plain details element, so it works from the keyboard. */
-function userMenu() {
-  const guest = state.user.guest !== undefined;
-  const label = guest ? "Guest" : state.user.email;
+function userMenu(): HTMLDetailsElement {
+  const guest = currentUser().guest !== undefined;
+  const label = guest ? "Guest" : currentUser().email;
   const menu = h(
     "details",
     { class: "user-menu" },
@@ -155,7 +166,7 @@ function userMenu() {
       }),
     ),
   );
-  const close = () => {
+  const close = (): void => {
     menu.open = false;
   };
   menu.addEventListener("keydown", (event) => {
@@ -170,7 +181,7 @@ function userMenu() {
   return menu;
 }
 
-function appHeader() {
+function appHeader(): HTMLElement {
   const header = h("header", { class: "top app-bar" });
   const signedIn = state.user !== null;
   const logo = h("span", { class: "logo" });
@@ -180,7 +191,7 @@ function appHeader() {
   const links = h("nav", { class: "links", id: "navLinks", "aria-label": "Main" });
   if (signedIn) {
     const here = location.pathname;
-    links.append(switcher());
+    links.append(switcher() as Node);
     for (const [label, href] of sectionLinks()) {
       const current = href === here || (here === "/dashboard" && label === "Overview");
       links.append(h("a", { href, ...(current ? { "aria-current": "page" } : {}) }, label));
@@ -263,7 +274,7 @@ function appHeader() {
   return header;
 }
 
-export function mount(...nodes) {
+export function mount(...nodes: Child[]): void {
   if (ui.guestTimer !== null) clearInterval(ui.guestTimer);
   ui.guestTimer = null;
   const header = appHeader();
@@ -282,7 +293,7 @@ export function mount(...nodes) {
 }
 
 /** Shown to a signed-in user whose email address is not confirmed yet. */
-function verifyBanner() {
+function verifyBanner(): HTMLDivElement | null {
   if (!state.user || state.user.emailVerified || state.user.guest) return null;
   const slot = h("span");
   return h(

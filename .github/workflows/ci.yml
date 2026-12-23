@@ -100,6 +100,10 @@ jobs:
             test -f dist/web/app/rules.js
             test -f dist/web/app/lists.js
             test -f dist/web/app/security.js
+            test -f dist/web/app/config.js
+            test -f dist/web/app/dom.js
+            test -f dist/web/app/guest.js
+            test -f dist/web/app/layout.js
             test -f data/common-passwords.txt
             test -d migrations
             test ! -e src

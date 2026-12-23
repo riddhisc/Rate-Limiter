@@ -8,12 +8,30 @@ import { mount } from "./layout.js";
 import { go } from "./router.js";
 import { state } from "./state.js";
 
+/** GET /api/demo: whether guest sessions are on, and what one gets. */
+interface DemoInfo {
+  enabled?: boolean;
+  limits?: {
+    projects: number;
+    rules: number;
+    keys: number;
+    listEntries: number;
+    maxWindowMinutes: number;
+    startsPerHour: number;
+    sampleRules: number;
+    minutes: number;
+  };
+}
+
 /** Starts a guest session and opens the sample project. Shows why, when it cannot. */
-async function startGuestSession(slot, trigger) {
+async function startGuestSession(slot: HTMLElement, trigger: HTMLButtonElement): Promise<void> {
   trigger.disabled = true;
   slot.replaceChildren();
   try {
-    const out = await api("POST", "/api/demo/start", {});
+    const out = (await api("POST", "/api/demo/start", {})) as {
+      org: { id: string };
+      project: { id: string };
+    };
     await loadMe();
     state.guestEnded = false;
     go(projectPath(out.org.id, out.project.id));
@@ -33,27 +51,29 @@ async function startGuestSession(slot, trigger) {
 }
 
 /** What the server says a guest session gets (the numbers come from its code, not from this file). */
-async function loadDemoInfo() {
+async function loadDemoInfo(): Promise<DemoInfo | null> {
   try {
-    return await api("GET", "/api/demo", undefined, {}, { quiet: true });
+    return (await api("GET", "/api/demo", undefined, {}, { quiet: true })) as DemoInfo;
   } catch {
     return null; // the page still explains the demo, just without numbers
   }
 }
 
 /** False only when the server says guest sessions are off; if it cannot be asked, the offer stays. */
-export async function demoIsOn() {
+export async function demoIsOn(): Promise<boolean> {
   const info = await loadDemoInfo();
   return info === null || info.enabled !== false;
 }
 
 /** The demo screen. The site links here, so a click (not a page load) makes the session. */
-export async function tryPage() {
+export async function tryPage(): Promise<void> {
   const info = await loadDemoInfo();
   const limits = info?.limits;
   const slot = h("div");
   const go_ = h("button", { type: "button", class: "primary big" }, "Open the demo workspace");
-  go_.addEventListener("click", () => startGuestSession(slot, go_));
+  go_.addEventListener("click", () => {
+    void startGuestSession(slot, go_);
+  });
   const off = info !== null && info.enabled === false;
   if (off) {
     mount(
@@ -128,8 +148,8 @@ export async function tryPage() {
   );
 }
 
-export function welcomePage(demoOn) {
-  const step = (n, title, text) =>
+export function welcomePage(demoOn: boolean): void {
+  const step = (n: number, title: string, text: string): HTMLLIElement =>
     h(
       "li",
       {},

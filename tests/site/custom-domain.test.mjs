@@ -77,7 +77,7 @@ test("the warm-up script probes the addresses from the config", () => {
 });
 
 test("the dashboard links back to the site on the custom domain", () => {
-  const code = read("apps/dashboard/public/app/config.js");
+  const code = read("apps/dashboard/web/src/app/config.ts");
   assert.ok(code.includes(`const SITE_URL = "${SITE_ORIGIN}/"`));
   assert.ok(!code.includes("github.io"));
 });
