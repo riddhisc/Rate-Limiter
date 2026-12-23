@@ -276,17 +276,17 @@ function appHeader(): HTMLElement {
   return header;
 }
 
-let activeUnmount: (() => void) | null = null;
+const preactHosts = new Map<HTMLElement, () => void>();
 
-/** Registers a cleanup function (such as unmounting a Preact tree) to run before the next mount(). */
-export function setUnmount(fn: (() => void) | null): void {
-  activeUnmount = fn;
+/** Tracks a Preact host so mount() unmounts it once it leaves #app. */
+export function registerPreactHost(host: HTMLElement, unmount: () => void): void {
+  preactHosts.set(host, unmount);
 }
 
 export function mount(...nodes: Child[]): void {
-  if (activeUnmount !== null) {
-    activeUnmount();
-    activeUnmount = null;
+  const before: HTMLElement[] = [];
+  for (const host of preactHosts.keys()) {
+    if (root.contains(host)) before.push(host);
   }
   if (ui.guestTimer !== null) clearInterval(ui.guestTimer);
   ui.guestTimer = null;
@@ -299,6 +299,13 @@ export function mount(...nodes: Child[]): void {
     h("main", { id: "main", tabindex: "-1" }, state.user ? [verifyBanner(), nodes] : nodes),
   ];
   root.replaceChildren(...screen.filter((node) => node !== null));
+  for (const host of before) {
+    if (!root.contains(host)) {
+      const unmount = preactHosts.get(host);
+      preactHosts.delete(host);
+      unmount?.();
+    }
+  }
   if (ui.moveFocus) {
     ui.moveFocus = false;
     document.getElementById("main")?.focus({ preventScroll: true });

@@ -901,7 +901,14 @@ describe("the screens", () => {
     }
 
     // Shared modules (/app/* and /paths.js) must stay external so state, ApiError and router are singletons.
-    for (const spec of ["/app/api.js", "/app/router.js", "/app/state.js", "/app/layout.js"]) {
+    for (const spec of [
+      "/app/api.js",
+      "/app/dom.js",
+      "/app/router.js",
+      "/app/rules.js",
+      "/app/state.js",
+      "/app/layout.js",
+    ]) {
       expect(bundle).toContain(`"${spec}"`);
     }
     // Never leave filesystem/source paths external (e.g. /app/node_modules/... when built in Docker WORKDIR /app).
@@ -929,6 +936,10 @@ describe("the screens", () => {
       "/api/auth/forgot",
       "/api/auth/reset",
       "/api/auth/verify",
+      "/api/orgs",
+      "/projects",
+      "/members",
+      "/audit?limit=25",
     ])
       expect(preact).toContain(path);
     for (const path of [
