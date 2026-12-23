@@ -104,6 +104,7 @@ jobs:
             test -f dist/web/app/dom.js
             test -f dist/web/app/guest.js
             test -f dist/web/app/layout.js
+            test -f dist/web/preact/preact.js
             test -f data/common-passwords.txt
             test -d migrations
             test ! -e src
