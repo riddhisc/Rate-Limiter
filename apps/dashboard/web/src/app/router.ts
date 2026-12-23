@@ -1,11 +1,19 @@
 // Opening screens, page titles, and choosing which screen a path shows.
 import { legacyHashToPath, routeKind, safeReturnTo, signInPath, tokenFromHash } from "/paths.js";
-import { authPage, forgotPage, orgPage, orgsPage, resetPage, verifyPage } from "/preact.js";
+import {
+  authPage,
+  forgotPage,
+  orgPage,
+  orgSectionPage,
+  orgsPage,
+  resetPage,
+  verifyPage,
+} from "/preact.js";
 import { ApiError, api } from "./api.js";
 import { errorNotice, h, link } from "./dom.js";
 import { demoIsOn, tryPage, welcomePage } from "./guest.js";
 import { currentProject, loadProjects, mount, where } from "./layout.js";
-import { orgSectionPage, projectPage } from "./overview.js";
+import { projectPage } from "./overview.js";
 import { securityPage } from "./security.js";
 import { state, ui, type Me, type User } from "./state.js";
 

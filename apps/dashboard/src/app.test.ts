@@ -903,6 +903,7 @@ describe("the screens", () => {
     // Shared modules (/app/* and /paths.js) must stay external so state, ApiError and router are singletons.
     for (const spec of [
       "/app/api.js",
+      "/app/config.js",
       "/app/dom.js",
       "/app/router.js",
       "/app/rules.js",
@@ -1063,11 +1064,14 @@ describe("the screens", () => {
   it("builds the overview only from endpoints that exist, and never contains a real key", async () => {
     const { base } = await start();
     const script = await fetchScripts(base);
+    const preact = await (await fetch(`${base}/preact.js`)).text();
     for (const text of ["Send a request to see activity", "YOUR_API_KEY", "Sample data"])
-      expect(script).toContain(text);
+      expect(preact).toContain(text);
     // No request counts exist for a project, so nothing may read or invent them.
-    expect(script).not.toMatch(/decisions|allow_count|deny_count|allowCount|denyCount/);
-    expect(script).not.toMatch(/gk_(?:live|test)_[A-Za-z0-9]{8}_/);
+    for (const text of [script, preact]) {
+      expect(text).not.toMatch(/decisions|allow_count|deny_count|allowCount|denyCount/);
+      expect(text).not.toMatch(/gk_(?:live|test)_[A-Za-z0-9]{8}_/);
+    }
   });
 
   it("serves nothing else from disk", async () => {
