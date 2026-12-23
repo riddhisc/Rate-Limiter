@@ -865,7 +865,11 @@ describe("the screens", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const next = new URL(`${entry.name}${entry.isDirectory() ? "/" : ""}`, dir);
         if (entry.isDirectory()) walk(next);
-        else if (/\.(?:ts|tsx)$/.test(entry.name)) sources.push(readFileSync(next, "utf8"));
+        else if (/\.(?:ts|tsx)$/.test(entry.name)) {
+          const text = readFileSync(next, "utf8");
+          expect(text.split("\n").length, entry.name).toBeLessThan(350);
+          sources.push(text);
+        }
       }
     };
     walk(srcDir);
@@ -895,13 +899,39 @@ describe("the screens", () => {
     for (const url of urls) {
       expect(url.startsWith("http://www.w3.org/")).toBe(true);
     }
+
+    // Shared modules (/app/* and /paths.js) must stay external so state, ApiError and router are singletons.
+    for (const spec of ["/app/api.js", "/app/router.js", "/app/state.js", "/app/layout.js"]) {
+      expect(bundle).toContain(`"${spec}"`);
+    }
+    // Never leave filesystem/source paths external (e.g. /app/node_modules/... when built in Docker WORKDIR /app).
+    expect(bundle).not.toContain("/app/node_modules");
+    expect(bundle).not.toMatch(/from\s*["']\.\/[^"']+\.tsx["']/);
+    for (const marker of [
+      "request_not_verified",
+      "the page has no #app element",
+      "Skip to content",
+      "This page does not exist",
+      "Could not send",
+    ]) {
+      expect(bundle).not.toContain(marker);
+    }
   });
 
   it("has the two-step screens, built without any markup-parsing sink", async () => {
     const { base } = await start();
     const script = await fetchScripts(base);
+    const preact = await (await fetch(`${base}/preact.js`)).text();
     for (const path of [
       "/api/auth/login/mfa",
+      "/api/auth/login",
+      "/api/auth/signup",
+      "/api/auth/forgot",
+      "/api/auth/reset",
+      "/api/auth/verify",
+    ])
+      expect(preact).toContain(path);
+    for (const path of [
       "/api/mfa/setup",
       "/api/mfa/enable",
       "/api/mfa/disable",

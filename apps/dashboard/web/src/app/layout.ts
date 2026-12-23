@@ -276,7 +276,18 @@ function appHeader(): HTMLElement {
   return header;
 }
 
+let activeUnmount: (() => void) | null = null;
+
+/** Registers a cleanup function (such as unmounting a Preact tree) to run before the next mount(). */
+export function setUnmount(fn: (() => void) | null): void {
+  activeUnmount = fn;
+}
+
 export function mount(...nodes: Child[]): void {
+  if (activeUnmount !== null) {
+    activeUnmount();
+    activeUnmount = null;
+  }
   if (ui.guestTimer !== null) clearInterval(ui.guestTimer);
   ui.guestTimer = null;
   const header = appHeader();

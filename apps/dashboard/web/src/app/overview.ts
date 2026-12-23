@@ -1,7 +1,6 @@
 // A project's overview page and its activity card.
 import { projectPath } from "/paths.js";
-import { api } from "./api.js";
-import { loadMe } from "./auth.js";
+import { api, loadMe } from "./api.js";
 import { API_URL } from "./config.js";
 import { button, crumbs, h, link, notice, table, when } from "./dom.js";
 import { mount } from "./layout.js";
