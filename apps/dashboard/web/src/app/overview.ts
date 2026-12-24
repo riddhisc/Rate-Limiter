@@ -1,9 +1,8 @@
 // Dispatches a project's sections; overview itself lives in Preact.
-import { keysSection, overviewPage, rulesSection, settingsSection } from "/preact.js";
+import { keysSection, listsSection, overviewPage, rulesSection, settingsSection } from "/preact.js";
 import { api, loadMe, roleIn, type OrgProject } from "./api.js";
 import { crumbs, h, link, notice } from "./dom.js";
 import { mount } from "./layout.js";
-import { listsSection } from "./lists.js";
 import { state } from "./state.js";
 
 export async function projectPage(orgId: string, projectId: string, section = ""): Promise<void> {
