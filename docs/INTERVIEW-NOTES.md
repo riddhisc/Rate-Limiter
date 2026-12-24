@@ -15,7 +15,7 @@ Gatekeeper is a service that tells an application whether a request should go th
 | A rule edit reaches enforcement in about 30 ms (27 to 38 ms); with pub/sub dropped, a 2 second poll recovers it | `tests/integration/src/exit-check.test.ts` |
 | A revoked key is rejected within 5 seconds, despite a 30 second cache | the same file, and `apps/api/src/auth.test.ts` |
 | A guest session lasts one hour and is limited to 3 projects, 10 rules, 5 test keys and 50 list entries | `packages/control-plane/src/guest-policy.ts`; checked against the docs by `scripts/check-docs-facts.mjs` |
-| 22 architecture decision records | `ls docs/adr`; checked by `scripts/check-docs-facts.mjs` |
+| 23 architecture decision records | `ls docs/adr`; checked by `scripts/check-docs-facts.mjs` |
 | 8 database migrations | `ls packages/db/migrations` |
 | Guessing one dashboard account is capped at about 1800 attempts an hour, from any number of addresses | 3600 seconds divided by the 2 second delay; the delay, cap and queue are in `apps/dashboard/src/app.ts` and tested in "guessing one account from many addresses" |
 

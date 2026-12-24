@@ -24,3 +24,4 @@ One file per significant decision. Status values: Proposed, Accepted, Superseded
 - ADR-020: A separate database role for accounts
 - ADR-021: Optional TOTP second factor
 - ADR-022: Guest organizations
+- ADR-023: Preact and Vite for dashboard screens
