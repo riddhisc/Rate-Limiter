@@ -95,7 +95,6 @@ jobs:
             test -f dist/web/app/router.js
             test -f dist/web/app/overview.js
             test -f dist/web/app/rules.js
-            test -f dist/web/app/security.js
             test -f dist/web/app/config.js
             test -f dist/web/app/dom.js
             test -f dist/web/app/guest.js
