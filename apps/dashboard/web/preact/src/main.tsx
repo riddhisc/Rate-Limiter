@@ -6,6 +6,7 @@ import { type Rule } from "/app/rules.js";
 import { signedIn, state, type Org } from "/app/state.js";
 import { render, type VNode } from "preact";
 import { AuthScreen } from "./auth.js";
+import { ListsCard, type ListsData } from "./lists.js";
 import { OrgScreen } from "./org-detail.js";
 import { OrgSectionScreen } from "./org-section-page.js";
 import { OrgsScreen } from "./orgs.js";
@@ -176,4 +177,9 @@ export async function keysSection(base: string, canWrite: boolean): Promise<HTML
 export async function rulesSection(base: string, canWrite: boolean): Promise<HTMLElement> {
   const { rules } = (await api("GET", `${base}/rules`)) as { rules: Rule[] };
   return renderCard(<RulesCard key={base} base={base} canWrite={canWrite} rules={rules} />);
+}
+
+export async function listsSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const lists = (await api("GET", `${base}/lists`)) as ListsData;
+  return renderCard(<ListsCard key={base} base={base} canWrite={canWrite} initial={lists} />);
 }

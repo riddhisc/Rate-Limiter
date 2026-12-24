@@ -948,6 +948,8 @@ describe("the screens", () => {
       "Delete project",
       "/rules",
       "/simulate",
+      "/lists",
+      "Save lists",
     ])
       expect(preact).toContain(path);
     for (const path of [
