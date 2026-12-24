@@ -11,6 +11,7 @@ import { OrgSectionScreen } from "./org-section-page.js";
 import { OrgsScreen } from "./orgs.js";
 import { OverviewScreen, type OverviewKey, type OverviewLists } from "./overview.js";
 import { ForgotScreen, ResetScreen, VerifyScreen } from "./recovery.js";
+import { KeysCard, SettingsCard, type ApiKey } from "./settings.js";
 
 /** Mounts a Preact screen inside #app via layout.ts, unmounting it when it leaves #app. */
 function mountPreact(view: VNode): void {
@@ -18,6 +19,15 @@ function mountPreact(view: VNode): void {
   mount(host);
   render(view, host);
   registerPreactHost(host, () => render(null, host));
+}
+
+/** Renders a Preact card directly inside a <section class="card"> host with no extra wrapper. */
+function renderCard(view: VNode): HTMLElement {
+  const section = document.createElement("section");
+  section.className = "card";
+  render(view, section);
+  registerPreactHost(section, () => render(null, section));
+  return section;
 }
 
 export function authPage(mode: "login" | "signup", demoOn: boolean): void {
@@ -144,4 +154,20 @@ export async function overviewPage(
       auditEntries={audit.entries}
     />,
   );
+}
+
+export function settingsSection(
+  orgId: string,
+  project: OrgProject,
+  role: string,
+  base: string,
+): HTMLElement {
+  return renderCard(
+    <SettingsCard key={project.id} orgId={orgId} project={project} role={role} base={base} />,
+  );
+}
+
+export async function keysSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const { keys } = (await api("GET", `${base}/keys`)) as { keys: ApiKey[] };
+  return renderCard(<KeysCard key={base} base={base} canWrite={canWrite} keys={keys} />);
 }
