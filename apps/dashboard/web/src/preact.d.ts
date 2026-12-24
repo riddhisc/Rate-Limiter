@@ -15,3 +15,10 @@ export declare function overviewPage(
   role: string,
   base: string,
 ): Promise<void>;
+export declare function settingsSection(
+  orgId: string,
+  project: OrgProject,
+  role: string,
+  base: string,
+): HTMLElement;
+export declare function keysSection(base: string, canWrite: boolean): Promise<HTMLElement>;
