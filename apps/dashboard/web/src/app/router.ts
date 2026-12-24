@@ -7,6 +7,7 @@ import {
   orgSectionPage,
   orgsPage,
   resetPage,
+  securityPage,
   verifyPage,
 } from "/preact.js";
 import { ApiError, api } from "./api.js";
@@ -14,7 +15,6 @@ import { errorNotice, h, link } from "./dom.js";
 import { demoIsOn, tryPage, welcomePage } from "./guest.js";
 import { currentProject, loadProjects, mount, where } from "./layout.js";
 import { projectPage } from "./overview.js";
-import { securityPage } from "./security.js";
 import { state, ui, type Me, type User } from "./state.js";
 
 /** Opens a screen without reloading the page: History API paths, not #/ routes. */

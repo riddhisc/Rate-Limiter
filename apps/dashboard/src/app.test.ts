@@ -950,16 +950,13 @@ describe("the screens", () => {
       "/simulate",
       "/lists",
       "Save lists",
-    ])
-      expect(preact).toContain(path);
-    for (const path of [
       "/api/mfa/setup",
       "/api/mfa/enable",
       "/api/mfa/disable",
       "/api/mfa/recovery-codes",
-      "/account/security",
     ])
-      expect(script).toContain(path);
+      expect(preact).toContain(path);
+    expect(script).toContain("/account/security");
     // The strict CSP forbids inline script; these are the ways script or markup sneaks in anyway.
     for (const sink of [
       "innerHTML",

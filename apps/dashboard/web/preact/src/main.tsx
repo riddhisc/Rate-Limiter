@@ -13,6 +13,7 @@ import { OrgsScreen } from "./orgs.js";
 import { OverviewScreen, type OverviewKey, type OverviewLists } from "./overview.js";
 import { ForgotScreen, ResetScreen, VerifyScreen } from "./recovery.js";
 import { RulesCard } from "./rules.js";
+import { SecurityScreen } from "./security.js";
 import { KeysCard, SettingsCard, type ApiKey } from "./settings.js";
 
 /** Mounts a Preact screen inside #app via layout.ts, unmounting it when it leaves #app. */
@@ -182,4 +183,9 @@ export async function rulesSection(base: string, canWrite: boolean): Promise<HTM
 export async function listsSection(base: string, canWrite: boolean): Promise<HTMLElement> {
   const lists = (await api("GET", `${base}/lists`)) as ListsData;
   return renderCard(<ListsCard key={base} base={base} canWrite={canWrite} initial={lists} />);
+}
+
+export async function securityPage(): Promise<void> {
+  await loadMe();
+  mountPreact(<SecurityScreen initialEnabled={state.mfaEnabled} />);
 }
