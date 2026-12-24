@@ -11,6 +11,7 @@ import { OrgSectionScreen } from "./org-section-page.js";
 import { OrgsScreen } from "./orgs.js";
 import { OverviewScreen, type OverviewKey, type OverviewLists } from "./overview.js";
 import { ForgotScreen, ResetScreen, VerifyScreen } from "./recovery.js";
+import { RulesCard } from "./rules.js";
 import { KeysCard, SettingsCard, type ApiKey } from "./settings.js";
 
 /** Mounts a Preact screen inside #app via layout.ts, unmounting it when it leaves #app. */
@@ -170,4 +171,9 @@ export function settingsSection(
 export async function keysSection(base: string, canWrite: boolean): Promise<HTMLElement> {
   const { keys } = (await api("GET", `${base}/keys`)) as { keys: ApiKey[] };
   return renderCard(<KeysCard key={base} base={base} canWrite={canWrite} keys={keys} />);
+}
+
+export async function rulesSection(base: string, canWrite: boolean): Promise<HTMLElement> {
+  const { rules } = (await api("GET", `${base}/rules`)) as { rules: Rule[] };
+  return renderCard(<RulesCard key={base} base={base} canWrite={canWrite} rules={rules} />);
 }

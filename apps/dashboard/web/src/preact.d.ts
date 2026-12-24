@@ -22,3 +22,4 @@ export declare function settingsSection(
   base: string,
 ): HTMLElement;
 export declare function keysSection(base: string, canWrite: boolean): Promise<HTMLElement>;
+export declare function rulesSection(base: string, canWrite: boolean): Promise<HTMLElement>;
