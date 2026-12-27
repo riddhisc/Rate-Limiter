@@ -17,6 +17,8 @@ export interface ExpressLikeResponse {
   statusCode: number;
   setHeader(name: string, value: string): unknown;
   end(body?: string): unknown;
+  once?(event: string, listener: () => void): unknown;
+  on?(event: string, listener: () => void): unknown;
 }
 export type NextFunction = (error?: unknown) => void;
 
@@ -51,6 +53,19 @@ export function expressMiddleware(gk: Gatekeeper, options: ExpressOptions = {}) 
       options.onDecision?.(decision, req);
       for (const [k, v] of Object.entries(rateLimitHeaders(decision))) res.setHeader(k, v);
       if (decision.allowed) {
+        const lease = decision.lease;
+        if (lease !== undefined && (res.once !== undefined || res.on !== undefined)) {
+          let released = false;
+          const release = () => {
+            if (released) return;
+            released = true;
+            void gk.release(lease);
+          };
+          const subscribe = (ev: string) =>
+            res.once !== undefined ? res.once(ev, release) : res.on?.(ev, release);
+          subscribe("finish");
+          subscribe("close");
+        }
         next();
         return;
       }

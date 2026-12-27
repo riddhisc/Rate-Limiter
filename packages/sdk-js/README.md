@@ -35,7 +35,19 @@ export const gatekeeper = new Gatekeeper({
 - **open**: the local in-memory `fallback` rules apply if one matches the route; otherwise the request is allowed.
 - **closed**: the request is denied (HTTP 503 with `Retry-After`).
 
-After `failureThreshold` consecutive failures (default 5) a circuit breaker stops calling the API for `resetMs` (default 10s), then lets one probe through. Every degraded decision has `source !== "api"` and `degradedBecause`, and is sent to `onError`. A 401/403 never trips the breaker but is reported loudly: a revoked key must not hide behind fail-open.
+`failMode` applies to the whole `Gatekeeper` instance, so routes that need different policies (for example, `closed` on `/api/login` and `open` on public routes) need separate `Gatekeeper` instances.
+
+After `failureThreshold` consecutive failures (default 5) a circuit breaker stops calling the API for `resetMs` (default 10s), then lets one probe through. Every degraded decision has `source !== "api"` and `degradedBecause`, and is sent to `onError`.
+
+A wrong or revoked API key (HTTP 401/403) never trips the breaker, and because `failMode` defaults to `"open"`, it fails open by default. Catch it in `onError` so a misconfigured key does not go unnoticed:
+
+```ts
+onError: (e) => {
+  if (e.code === "http_4xx" && (e.status === 401 || e.status === 403)) {
+    console.error("[gatekeeper] invalid or revoked API key", e.status);
+  }
+}
+```
 
 ## Client IP
 

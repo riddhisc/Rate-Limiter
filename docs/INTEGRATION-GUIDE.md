@@ -226,10 +226,10 @@ With a limit of 5 per minute you should see five normal responses, then `429`. F
 ## 10. Before you go live
 
 - **Key safety:** server-side environment variable only, never in git, never in browser code. Rotate it if it leaks.
-- **Failure mode:** `open` keeps your site up if Gatekeeper is down (with the coarse local fallback), `closed` blocks instead. Login and payment routes often justify `closed`; public pages usually want `open`.
+- **Failure mode:** `open` keeps your site up if Gatekeeper is down (with the coarse local fallback), `closed` blocks instead. `failMode` applies to the whole `Gatekeeper` instance, so if login or payment routes need `closed` while public pages use `open`, create separate `Gatekeeper` instances.
 - **Timeout:** keep it small. The check itself is fast, so a timeout of 100 to 200 ms mostly covers the network.
 - **Free hosting sleeps:** a free Render instance can take about a minute to wake after being idle. The SDK's timeout and fallback keep your site responsive meanwhile, but for a real site use an instance that stays on, or host the API yourself.
-- **Watch for degraded answers:** every decision carries a `source`. Anything other than `api` means the SDK is running degraded, so log it with the `onError` callback.
+- **Watch for degraded answers:** every decision carries a `source`. Anything other than `api` means the SDK is running degraded, so log it with the `onError` callback. A wrong or revoked API key (HTTP 401/403) also fails open by default (`failMode: "open"`), so check for `e.code === "http_4xx"` and `e.status === 401 || e.status === 403` in `onError` (for example, `onError: (e) => { if (e.code === "http_4xx" && (e.status === 401 || e.status === 403)) console.error("bad Gatekeeper key", e.status); }`).
 - **Metrics:** the API exposes `/metrics` with allow and deny counts. Set `METRICS_TOKEN` (required in production) so only requests with that bearer token can read it.
 - **Redis persistence:** the free and development Redis forget everything on restart, including bans and monthly quotas. For a real site use a Redis with persistence and `maxmemory-policy noeviction`. See [REDIS-OPERATIONS.md](REDIS-OPERATIONS.md).
 

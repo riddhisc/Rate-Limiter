@@ -30,6 +30,8 @@ const api =
     );
 const gkWith = (f: typeof fetch, opts: Partial<ConstructorParameters<typeof Gatekeeper>[0]> = {}) =>
   new Gatekeeper({ apiUrl: "http://gk", apiKey: "k", fetch: f, trustedProxyDepth: 1, ...opts });
+const parseLease = (init?: RequestInit): string =>
+  (JSON.parse(String(init?.body)) as { lease: string }).lease;
 
 describe("rateLimitHeaders", () => {
   it("emits IETF headers and Retry-After rounded up", () => {
@@ -118,6 +120,39 @@ describe("expressMiddleware", () => {
     expect(out.status).toBe(503);
     expect(out.headers["retry-after"]).toBe("1");
   });
+  it("releases a concurrency lease once when the response finishes or closes", async () => {
+    const releases: string[] = [];
+    const gk = gkWith((url, init) => {
+      if (String(url).endsWith("/v1/check/release")) {
+        releases.push(parseLease(init));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return api("allow", { lease: "L1" })("", undefined);
+    });
+    const listeners = new Map<string, Array<() => void>>();
+    const res: ExpressLikeResponse & { once: (ev: string, fn: () => void) => void } = {
+      statusCode: 200,
+      setHeader() {},
+      end() {},
+      once(ev, fn) {
+        const list = listeners.get(ev) ?? [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+    };
+    await new Promise<void>((resolve) => {
+      expressMiddleware(gk)(
+        { method: "GET", url: "/x", headers: { "x-forwarded-for": "203.0.113.4" } },
+        res,
+        () => resolve(),
+      );
+    });
+    expect(releases).toEqual([]);
+    for (const fn of listeners.get("finish") ?? []) fn();
+    for (const fn of listeners.get("close") ?? []) fn();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(releases).toEqual(["L1"]);
+  });
 });
 
 describe("fetch adapters (Next.js route handlers and middleware)", () => {
@@ -165,6 +200,67 @@ describe("fetch adapters (Next.js route handlers and middleware)", () => {
     await guard(gk, request({}));
     await guard(gk, request({}));
     expect(seen).toEqual(["unknown_client_ip"]);
+  });
+  it("withGatekeeper releases a concurrency lease after a non-streaming response", async () => {
+    const releases: string[] = [];
+    const gk = gkWith((url, init) => {
+      if (String(url).endsWith("/v1/check/release")) {
+        releases.push(parseLease(init));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return api("allow", { lease: "L2" })("", undefined);
+    });
+    const wrapped = withGatekeeper(gk, () => new Response(null, { status: 204 }));
+    await wrapped(request(), {});
+    expect(releases).toEqual(["L2"]);
+  });
+  it("withGatekeeper releases a concurrency lease when the handler throws", async () => {
+    const releases: string[] = [];
+    const gk = gkWith((url, init) => {
+      if (String(url).endsWith("/v1/check/release")) {
+        releases.push(parseLease(init));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return api("allow", { lease: "L3" })("", undefined);
+    });
+    const wrapped = withGatekeeper(gk, () => {
+      throw new Error("boom");
+    });
+    await expect(wrapped(request(), {})).rejects.toThrow("boom");
+    expect(releases).toEqual(["L3"]);
+  });
+  it("withGatekeeper releases a concurrency lease when a streaming response ends or is cancelled", async () => {
+    const releases: string[] = [];
+    let nextLease = 0;
+    const gk = gkWith((url, init) => {
+      if (String(url).endsWith("/v1/check/release")) {
+        releases.push(parseLease(init));
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      nextLease += 1;
+      return api("allow", { lease: `S${nextLease}` })("", undefined);
+    });
+    const wrapped = withGatekeeper(
+      gk,
+      () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode("chunk"));
+              c.close();
+            },
+          }),
+        ),
+    );
+    const res1 = await wrapped(request(), {});
+    expect(releases).toEqual([]);
+    expect(await res1.text()).toBe("chunk");
+    expect(releases).toEqual(["S1"]);
+
+    const res2 = await wrapped(request(), {});
+    expect(releases).toEqual(["S1"]);
+    await res2.body?.cancel();
+    expect(releases).toEqual(["S1", "S2"]);
   });
 });
 

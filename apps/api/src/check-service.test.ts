@@ -16,6 +16,7 @@ import {
   type RespClient,
 } from "@riddhisc/gatekeeper-core/testing";
 import { KeyAuthenticator } from "./auth.js";
+import { handleVerifyChallenge } from "./challenge.js";
 import { CheckService } from "./check-service.js";
 import { handleCheck, handleRelease, type HandlerDeps } from "./handlers.js";
 import { Metrics } from "./metrics.js";
@@ -215,6 +216,87 @@ describe("CheckService decisions", () => {
     );
     await service.release(project, first.lease ?? "");
     expect((await service.check(project, req())).decision).toBe("allow");
+  });
+
+  it("releases dry-run concurrency leases from trial state", async () => {
+    const project = makeProject({
+      rules: [makeRule({ algorithm: "concurrency", limit: 1, mode: "dry_run" })],
+    });
+    const { service } = setup(project, new MemoryLimiter());
+    const first = await service.check(project, req());
+    expect(first.lease).toBeTruthy();
+    expect(first.dryRun?.decision).toBe("allow");
+    expect((await service.check(project, req())).dryRun?.decision).toBe("deny");
+    await service.release(project, first.lease ?? "");
+    expect((await service.check(project, req())).dryRun?.decision).toBe("allow");
+  });
+
+  it("groups composite subjects by IPv6 /64 while keeping original parts for lists", async () => {
+    const project = makeProject({
+      allowlist: [{ type: "ip", value: "2001:db8:1:2::1" }],
+      rules: [makeRule({ limit: 1 })],
+    });
+    const { service } = setup(project, new MemoryLimiter());
+    const a = {
+      type: "composite",
+      value: "",
+      parts: { ip: "2001:db8:1:2::2", user: "u" },
+    } as const;
+    const b = {
+      type: "composite",
+      value: "",
+      parts: { ip: "2001:db8:1:2:aaaa:bbbb:cccc:dddd", user: "u" },
+    } as const;
+    const allowed = {
+      type: "composite",
+      value: "",
+      parts: { ip: "2001:db8:1:2::1", user: "u" },
+    } as const;
+    expect((await service.check(project, req({ subject: allowed }))).reason).toBe("allowlisted");
+    expect((await service.check(project, req({ subject: a }))).decision).toBe("allow");
+    expect((await service.check(project, req({ subject: b }))).decision).toBe("deny");
+  });
+
+  it("matches challenge tokens for composite subjects across the same IPv6 /64", async () => {
+    const project = makeProject({
+      rules: [
+        makeRule({ id: "login", routes: ["/login"], limit: 2, challenge: { multiplier: 3 } }),
+      ],
+    });
+    const { service, metrics } = setup(project, new MemoryLimiter());
+    const solved = await handleVerifyChallenge(
+      {
+        auth: new KeyAuthenticator({ redis, pepper: PEPPER }),
+        projects: { get: () => project },
+        verifier: { verify: () => Promise.resolve({ success: true, errorCodes: [] }) },
+        challengeSecret: SECRET,
+        metrics,
+      },
+      {
+        authorization: `Bearer ${API_KEY}`,
+        body: {
+          route: "/login",
+          method: "POST",
+          turnstileToken: "turnstile-ok",
+          subject: { type: "composite", value: "", parts: { ip: "2001:db8:1:2::1", user: "u" } },
+        },
+      },
+    );
+    expect(solved.status).toBe(200);
+    const challengeToken = (solved.body as { token: string }).token;
+    const res = await service.check(
+      project,
+      req({
+        route: "/login",
+        challengeToken,
+        subject: {
+          type: "composite",
+          value: "",
+          parts: { ip: "2001:db8:1:2:ffff::9", user: "u" },
+        },
+      }),
+    );
+    expect(res.limit).toBe(6);
   });
 });
 

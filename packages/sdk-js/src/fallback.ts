@@ -16,6 +16,14 @@ function matches(pattern: string, route: string): boolean {
   return p.length === r.length;
 }
 
+function subjectKey(subject: CheckParams["subject"]): string {
+  if (subject.type === "composite" && subject.parts && Object.keys(subject.parts).length > 0) {
+    const sorted = Object.entries(subject.parts).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return JSON.stringify(sorted);
+  }
+  return subject.value;
+}
+
 /**
  * Coarse in-process limiter used when the API is unreachable (fail-open mode). It is per-process and
  * forgets on restart, so it is a safety net, not a replacement. Subject count is capped so an
@@ -37,7 +45,7 @@ export class LocalFallback {
     const rule = this.rules.find((r) => r.routes.some((pattern) => matches(pattern, params.route)));
     if (rule === undefined) return null;
 
-    const id = `${rule.id}:${params.subject.type}:${params.subject.value}`;
+    const id = `${rule.id}:${params.subject.type}:${subjectKey(params.subject)}`;
     if (!this.subjects.has(id)) {
       if (this.subjects.size >= this.maxSubjects) {
         this.limiter = new MemoryLimiter();

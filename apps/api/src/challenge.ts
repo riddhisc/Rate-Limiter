@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { signChallengeToken, subjectTag } from "@riddhisc/gatekeeper-core";
 import type { KeyAuthenticator } from "./auth.js";
+import { compositeValue } from "./check-service.js";
 import { problem, type HttpResult, type ProjectDirectory } from "./handlers.js";
 import { selectRule } from "./route-match.js";
 import type { Metrics } from "./metrics.js";
@@ -124,13 +125,7 @@ export async function handleVerifyChallenge(
   }
 
   const subject = input.body.subject;
-  const value =
-    subject.type === "composite"
-      ? Object.keys(subject.parts ?? {})
-          .sort()
-          .map((k) => `${k}=${subject.parts?.[k] ?? ""}`)
-          .join("|")
-      : subject.value;
+  const value = subject.type === "composite" ? compositeValue(subject.parts ?? {}) : subject.value;
   const nowMs = (deps.clock ?? Date.now)();
   const exp = Math.floor(nowMs / 1000) + (deps.tokenTtlSeconds ?? 300);
   const token = signChallengeToken(deps.challengeSecret, {

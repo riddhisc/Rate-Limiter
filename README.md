@@ -153,16 +153,16 @@ sequenceDiagram
   App->>API: POST /v1/check (Bearer key, subject, route)
   API->>R: Look up hashed key projection
   R-->>API: project, scopes, status
-  API->>API: Match route to a rule (in memory)
-  API->>R: One Lua script: lists, penalty, quota, limiter
+  API->>API: Check allow/deny lists and match rule (in memory)
+  API->>R: One Lua script: penalty, quota, limiter
   R-->>API: decision, remaining, reset time
   API-->>App: allow / deny / challenge + RateLimit headers
   API--)S: Decision event (fire and forget)
 ~~~
 
 1. **Authenticate.** The Bearer key is hashed with HMAC-SHA256 and looked up in a Redis projection. No Postgres call.
-2. **Match a rule.** Rules for the project are held in process memory and refreshed live. The route and method pick the rule.
-3. **Decide in one round trip.** A single Lua script runs the allow and deny lists, the penalty state, the quota and the chosen algorithm. It uses Redis `TIME` as the clock, so servers with skewed clocks cannot disagree.
+2. **Check lists and match a rule.** Allow/deny lists and rules for the project are held in process memory (`check-service.ts`) and refreshed live. An allowlist or denylist match decides immediately; otherwise the route and method pick the rule.
+3. **Decide in one round trip.** A single Lua script runs the penalty state, the quota and the chosen algorithm. It uses Redis `TIME` as the clock, so servers with skewed clocks cannot disagree.
 4. **Answer and record.** The caller gets the decision with `Retry-After` and `RateLimit-*` information. A decision event is added to a capped stream without waiting for it.
 
 ### What the caller gets back

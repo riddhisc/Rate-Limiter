@@ -184,3 +184,26 @@ describe("fallback memory bound", () => {
     expect((await call("a")).allowed).toBe(true);
   });
 });
+
+describe("fallback composite subjects", () => {
+  it("isolates buckets by composite parts regardless of value or key order", async () => {
+    const { gk } = make(() => Promise.reject(new Error("down")), { fallback: FALLBACK });
+    const check = (parts: Record<string, string>) =>
+      gk.check({ ...params, subject: { type: "composite", value: "", parts } });
+
+    expect((await check({ ip: "1.1.1.1", user: "alice" })).allowed).toBe(true);
+    expect((await check({ ip: "1.1.1.1", user: "alice" })).allowed).toBe(true);
+    expect((await check({ ip: "1.1.1.1", user: "alice" })).allowed).toBe(false);
+
+    const bob1 = await check({ ip: "1.1.1.1", user: "bob" });
+    expect(bob1.allowed).toBe(true);
+    expect(bob1.source).toBe("fallback");
+    expect(bob1.remaining).toBe(1);
+
+    const bob2 = await check({ user: "bob", ip: "1.1.1.1" });
+    expect(bob2.allowed).toBe(true);
+    expect(bob2.remaining).toBe(0);
+
+    expect((await check({ ip: "1.1.1.1", user: "bob" })).allowed).toBe(false);
+  });
+});

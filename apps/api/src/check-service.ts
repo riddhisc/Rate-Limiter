@@ -8,6 +8,7 @@ import type {
 } from "@riddhisc/gatekeeper-core";
 import {
   buildKeys,
+  limiterIp,
   monthlyPeriod,
   subjectTag,
   verifyChallengeToken,
@@ -96,6 +97,7 @@ export class CheckService {
       throw new HttpError(403, "lease_forbidden", "lease belongs to another project");
     const keys = buildKeys(tag, ruleId, "0");
     await this.limiter.release(keys.state, id);
+    await this.limiter.release(`${keys.state}:dry`, id);
   }
 
   private async decide(project: ProjectConfig, req: CheckRequest): Promise<CheckResponse> {
@@ -213,17 +215,24 @@ export class CheckService {
   }
 }
 
+/** Canonical composite subject value; groups parts.ip by IPv6 /64 without mutating parts. */
+export function compositeValue(parts: Readonly<Record<string, string>>): string {
+  return Object.keys(parts)
+    .sort()
+    .map((k) => {
+      const v = parts[k] ?? "";
+      return `${k}=${k === "ip" ? limiterIp(v) : v}`;
+    })
+    .join("|");
+}
+
 function resolveSubject(subject: Subject): Subject {
   if (subject.type !== "composite") return subject;
   const parts = subject.parts;
   if (parts === undefined || Object.keys(parts).length === 0) {
     throw new HttpError(400, "invalid_subject", "composite subject requires parts");
   }
-  const value = Object.keys(parts)
-    .sort()
-    .map((k) => `${k}=${parts[k] ?? ""}`)
-    .join("|");
-  return { type: "composite", value, parts };
+  return { type: "composite", value: compositeValue(parts), parts };
 }
 
 /** Penalties are off while a rule is on trial: no challenge, no ban, and violations forgotten after a second. */
